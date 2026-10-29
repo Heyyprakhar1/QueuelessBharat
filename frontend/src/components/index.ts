@@ -1,4 +1,4 @@
-export { Header } from './Header'
+export { Header, type Workspace } from './Header'
 export { Sidebar } from './Sidebar'
 export { IndiaDemoExplorer } from './IndiaDemoExplorer'
 export { CitizenTokenDesk } from './CitizenTokenDesk'

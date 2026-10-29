@@ -305,6 +305,9 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
     await expect(page.locator('#btn-open-auth')).toHaveCount(0)
 
+    // Verify logout cleared citizen session from localStorage
+    expect(await page.evaluate(() => localStorage.getItem('queless_active_session_id'))).toBeNull()
+
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', opEmail)
@@ -314,12 +317,13 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#auth-user-badge')).toContainText('Desk Operator Rajesh')
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
 
-    // If in operator workspace, switch to citizen portal to operate on active ticket or use operator desk
-    if (await page.locator('#tab-view-citizen').isVisible()) {
-      await page.click('#tab-view-citizen')
-    }
-
+    // Operator is routed directly into Operator Workspace
     await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
+
+    // Citizen session is visible in waiting queue
+    const waitingQueueList = page.locator('#operator-waiting-queue-list')
+    await expect(waitingQueueList).toBeVisible()
+    await expect(waitingQueueList).toContainText(sessionId.slice(0, 8))
 
     // Step 3: Operator starts service (200 OK)
     const startPromise = page.waitForResponse(
@@ -328,7 +332,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-operator-start')
     await startPromise
 
-    await expect(page.getByText('NOW AT COUNTER (IN SERVICE)', { exact: true })).toBeVisible()
+    await expect(page.locator('text=COUNTER ACTIVE: IN SERVICE')).toBeVisible()
 
     // Step 4: Operator marks service completed (200 OK)
     const completePromise = page.waitForResponse(
@@ -337,8 +341,15 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-operator-complete')
     await completePromise
 
-    await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible()
-    await expect(page.locator('button:has-text("Take New Token")')).toBeVisible()
+    await expect(page.getByText('No active participant currently seated at this desk')).toBeVisible()
+
+    // Verify DB reflects COMPLETED
+    const dbStatus = await (
+      await request.get(`${BACKEND_URL}/api/v1/queue/${sessionId}/status`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json()
+    expect(dbStatus.session.status).toBe('COMPLETED')
   })
 
   test('Scenario 6: Unauthorized resource access (BOLA/IDOR) is rejected', async ({
@@ -479,6 +490,11 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-join-queue')
     await expect(page.getByText('WAITING IN LINE', { exact: true })).toBeVisible()
 
+    const sessionId = await page.evaluate(() =>
+      localStorage.getItem('queless_active_session_id')
+    )
+    expect(sessionId).toBeTruthy()
+
     // 2. Switch to Operator assigned to this service
     await page.click('#btn-logout')
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
@@ -491,22 +507,25 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-submit-login')
 
     await expect(page.locator('#auth-user-badge')).toContainText('Desk Operator Rajesh')
-
-    if (await page.locator('#tab-view-citizen').isVisible()) {
-      await page.click('#tab-view-citizen')
-    }
-
     await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
 
-    // 3. Operator starts service
+    // 3. Operator starts service in Operator Workspace
     await page.click('#btn-operator-start')
-    await expect(page.getByText('NOW AT COUNTER (IN SERVICE)', { exact: true })).toBeVisible()
+    await expect(page.locator('text=COUNTER ACTIVE: IN SERVICE')).toBeVisible()
 
     // 4. Operator completes service
     await page.click('#btn-operator-complete')
-    await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible()
+    await expect(page.getByText('No active participant currently seated at this desk')).toBeVisible()
 
-    // 5. Citizen takes new token (dismiss ticket)
+    // 5. Citizen logs back in, and loads their completed ticket
+    await page.click('#btn-logout')
+    await loginAsCitizenHelper(page)
+    await page.evaluate((sid) => {
+      localStorage.setItem('queless_active_session_id', sid!)
+    }, sessionId)
+    await page.reload()
+
+    await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible()
     await page.click('button:has-text("Take New Token")')
     await expect(page.locator('#btn-join-queue')).toBeVisible()
   })
@@ -583,7 +602,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     ).toBeVisible()
   })
 
-  test('Scenario 14: Direct URL route checking fails closed for unauthorized or deprecated workspaces', async ({
+  test('Scenario 14: Direct URL route checking enforces fail-closed RBAC across citizen, operator and admin workspaces', async ({
     page,
   }) => {
     // 1. Unauthenticated direct access to /#admin fails closed
@@ -592,12 +611,12 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(alert).toBeVisible()
     await expect(alert).toContainText('Please sign in with an Administrator account')
 
-    // 2. Direct access to /#operator shows operator workspace is deprecated
+    // 2. Unauthenticated direct access to /#operator fails closed
     await page.goto('/#operator')
     await expect(alert).toBeVisible()
-    await expect(alert).toContainText('Operator Workspace is not active in this release')
+    await expect(alert).toContainText('Please sign in with an Operator or Administrator account')
 
-    // 3. Authenticate as Citizen and verify /#admin is still blocked
+    // 3. Authenticate as Citizen and verify both /#admin and /#operator are blocked
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
@@ -609,7 +628,11 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(alert).toBeVisible()
     await expect(alert).toContainText('Administrator credentials required')
 
-    // 4. Authenticate as Admin and verify Admin Workspace loads
+    await page.goto('/#operator')
+    await expect(alert).toBeVisible()
+    await expect(alert).toContainText('Operator credentials required')
+
+    // 4. Authenticate as Admin and verify Admin Workspace and Operator Desk load
     await page.click('#btn-logout')
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
     await expect(page.locator('#btn-open-auth')).toHaveCount(0)
@@ -622,5 +645,34 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     await page.goto('/#admin')
     await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+
+    await page.goto('/#operator')
+    await expect(page.locator('#operator-role-indicator')).toBeVisible()
+  })
+
+  test('Scenario 15: No duplicate token rendering and clean operator login without citizen token', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    // In citizen view on default tab, exactly one token desk exists in DOM (Column 3)
+    await expect(page.locator('#citizen-token-desk-section')).toHaveCount(1)
+
+    // Switch to myTokens tab: exactly one token desk exists in DOM (Column 2)
+    await page.click('button:has-text("My Tokens")')
+    await expect(page.locator('#citizen-token-desk-section')).toHaveCount(1)
+
+    // Clean login as operator without any citizen token in browser
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'operator@queless.gov.in')
+    await page.fill('#input-login-password', 'OperatorPass123!')
+    await page.click('#btn-submit-login')
+
+    await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
+    // Dedicated Operator Desk is mounted at top-level
+    await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
+    await expect(page.getByRole('strong')).toContainText('Admissions & Merit List Verification')
+    // Token desk is NOT in DOM while in operator workspace
+    await expect(page.locator('#citizen-token-desk-section')).toHaveCount(0)
   })
 })

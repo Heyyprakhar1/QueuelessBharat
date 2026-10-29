@@ -37,6 +37,7 @@ import {
   Sidebar,
   SmartVisitPlanner,
   TricolourWatermarkFlow,
+  type Workspace,
 } from './components'
 import type { SidebarTab } from './components/Sidebar'
 import { ThemeProvider } from './context/ThemeContext'
@@ -56,7 +57,7 @@ function AppContent() {
 
   // Auth & Identity State
   const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser())
-  const [currentWorkspace, setCurrentWorkspace] = useState<'citizen' | 'staff'>('citizen')
+  const [currentWorkspace, setCurrentWorkspace] = useState<Workspace>('citizen')
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false)
   const [authTab, setAuthTab] = useState<'citizen' | 'staff' | 'register'>('citizen')
   const [authEmail, setAuthEmail] = useState<string>('')
@@ -112,6 +113,14 @@ function AppContent() {
           if (user.email && !citizenEmail) setCitizenEmail(user.email)
           if (user.role === 'ADMIN') {
             setCurrentWorkspace('staff')
+            localStorage.removeItem('queless_active_session_id')
+            setActiveSessionId('')
+            setUserStatus(null)
+          } else if (user.role === 'OPERATOR') {
+            setCurrentWorkspace('operator')
+            localStorage.removeItem('queless_active_session_id')
+            setActiveSessionId('')
+            setUserStatus(null)
           } else {
             setCurrentWorkspace('citizen')
           }
@@ -124,7 +133,7 @@ function AppContent() {
     }
   }, [])
 
-  // Direct URL route checking (e.g. #admin, /admin, #operator, /operator)
+  // Direct URL route checking (e.g. #admin, /admin, #operator, /operator, #citizen, /citizen)
   useEffect(() => {
     const handleUrlRoute = () => {
       if (typeof window === 'undefined') return
@@ -141,6 +150,10 @@ function AppContent() {
         hash === '#operator' ||
         path === '/operator' ||
         search.includes('workspace=operator')
+      const isCitizenTarget =
+        hash === '#citizen' ||
+        path === '/citizen' ||
+        search.includes('workspace=citizen')
 
       if (isAdminTarget) {
         if (currentUser?.role === 'ADMIN') {
@@ -155,8 +168,20 @@ function AppContent() {
           )
         }
       } else if (isOperatorTarget) {
+        if (currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN') {
+          setCurrentWorkspace('operator')
+          setRouteAccessNotice(null)
+        } else {
+          setCurrentWorkspace('citizen')
+          setRouteAccessNotice(
+            currentUser
+              ? 'Operator credentials required to access the Operator Desk.'
+              : 'Please sign in with an Operator or Administrator account to access the Operator Desk.'
+          )
+        }
+      } else if (isCitizenTarget) {
         setCurrentWorkspace('citizen')
-        setRouteAccessNotice('Operator Workspace is not active in this release.')
+        setRouteAccessNotice(null)
       }
     }
 
@@ -346,14 +371,14 @@ function AppContent() {
   }
 
   useEffect(() => {
-    if (selectedDemoServiceId) {
+    if (selectedDemoServiceId && currentWorkspace === 'citizen') {
       loadDemoQueueStatus(selectedDemoServiceId)
       const queueInterval = setInterval(() => {
         loadDemoQueueStatus(selectedDemoServiceId)
       }, 15000)
       return () => clearInterval(queueInterval)
     }
-  }, [selectedDemoServiceId])
+  }, [selectedDemoServiceId, currentWorkspace])
 
   // Single-shot load ticket status with 404 recovery
   const loadUserStatus = async (sessionId: string) => {
@@ -413,6 +438,13 @@ function AppContent() {
               clearInterval(timerId)
               timerId = null
             }
+          } else if (err instanceof ApiError && err.status === 403) {
+            // Stop polling unauthorized session
+            setCitizenError(err.message || 'You are not authorized to view this queue session')
+            if (timerId) {
+              clearInterval(timerId)
+              timerId = null
+            }
           } else {
             setCitizenError(err instanceof Error ? err.message : 'Failed to fetch ticket status')
           }
@@ -443,6 +475,19 @@ function AppContent() {
       setAuthPassword('')
       if (resp.user.role === 'ADMIN') {
         setCurrentWorkspace('staff')
+        localStorage.removeItem('queless_active_session_id')
+        setActiveSessionId('')
+        setUserStatus(null)
+        setCitizenError(null)
+      } else if (resp.user.role === 'OPERATOR') {
+        setCurrentWorkspace('operator')
+        // Cleanly isolate operator workspace from previous citizen ticket state
+        localStorage.removeItem('queless_active_session_id')
+        setActiveSessionId('')
+        setUserStatus(null)
+        setCitizenError(null)
+      } else {
+        setCurrentWorkspace('citizen')
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Login failed')
@@ -461,6 +506,7 @@ function AppContent() {
       setShowAuthModal(false)
       setCitizenName(resp.user.full_name)
       setCitizenEmail(resp.user.email)
+      setCurrentWorkspace('citizen')
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Google sign-in failed')
     } finally {
@@ -485,6 +531,7 @@ function AppContent() {
       setAuthPassword('')
       setCitizenName(resp.user.full_name || authFullName)
       setCitizenEmail(resp.user.email)
+      setCurrentWorkspace('citizen')
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Registration failed')
     } finally {
@@ -500,6 +547,13 @@ function AppContent() {
     setDeskData(null)
     setCitizenError(null)
     setOperatorMessage(null)
+    // Clear citizen ticket state from state and localStorage
+    setActiveSessionId('')
+    setUserStatus(null)
+    setCitizenName('')
+    setCitizenEmail('')
+    setSessionNotice(null)
+    localStorage.removeItem('queless_active_session_id')
   }
 
   // --- Queue Ticket Actions ---
@@ -573,26 +627,33 @@ function AppContent() {
     if (!currentUser || (currentUser.role !== 'OPERATOR' && currentUser.role !== 'ADMIN')) {
       return
     }
+    // If operator has no assigned service, do not attempt to load desk
+    if (currentUser.role === 'OPERATOR' && !currentUser.assigned_service_id) {
+      setDeskData(null)
+      return
+    }
     const svcId =
       targetSvcId ||
       currentUser.assigned_service_id ||
       selectedServiceId ||
       selectedDemoServiceId
-    if (!svcId) return
     try {
-      const data = await fetchOperatorDesk(svcId)
+      const data = await fetchOperatorDesk(svcId || undefined)
       setDeskData(data)
     } catch {
       // Keep existing state
     }
   }
 
-  // Polling for Operator Desk when in staff workspace
+  // Polling for Operator Desk when in operator or staff workspace
   useEffect(() => {
     if (
-      currentWorkspace === 'staff' &&
+      (currentWorkspace === 'operator' || currentWorkspace === 'staff') &&
       (currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN')
     ) {
+      if (currentUser?.role === 'OPERATOR' && !currentUser.assigned_service_id) {
+        return
+      }
       loadOperatorDesk()
       const timer = setInterval(() => {
         loadOperatorDesk()
@@ -765,6 +826,42 @@ function AppContent() {
               }}
             />
           </main>
+        ) : currentWorkspace === 'operator' &&
+          (currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN') ? (
+          <main className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-5xl mx-auto w-full">
+            {currentUser.role === 'OPERATOR' && !currentUser.assigned_service_id ? (
+              <div
+                id="operator-unassigned-notice"
+                className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 space-y-2"
+              >
+                <h3 className="font-bold text-base">Unassigned Operator Account</h3>
+                <p className="text-sm">
+                  Your account is registered as an Operator, but has not yet been assigned to a specific service desk counter.
+                  Please contact a System Administrator to assign your desk.
+                </p>
+              </div>
+            ) : (
+              <OperatorDesk
+                currentUser={currentUser}
+                deskData={deskData}
+                userStatus={userStatus}
+                services={services}
+                selectedServiceId={selectedServiceId}
+                onSelectService={setSelectedServiceId}
+                citizenLoading={citizenLoading}
+                operatorMessage={operatorMessage}
+                operatorIsError={operatorIsError}
+                onStartService={handleOperatorStart}
+                onCompleteService={handleOperatorComplete}
+                onRefreshStatus={() => {
+                  if (activeSessionId) {
+                    loadUserStatus(activeSessionId)
+                  }
+                  loadOperatorDesk()
+                }}
+              />
+            )}
+          </main>
         ) : (
           /* 3-Column Citizen Experience on desktop */
           <main className="flex-1 flex flex-col lg:flex-row">
@@ -778,7 +875,7 @@ function AppContent() {
             {/* Column 2: Center Main Citizen Workspace */}
             <div className="flex-1 min-w-0 border-t lg:border-t-0 lg:border-r border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 lg:p-7 space-y-6">
               {activeNav === 'myTokens' ? (
-                <div className="space-y-6">
+                <div id="citizen-token-desk-section" className="space-y-6">
                   <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                     <div>
                       <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -822,24 +919,7 @@ function AppContent() {
                     onCancelTicket={handleCancelTicket}
                     onDismissTicket={handleDismissTicket}
                     onRefreshTicket={() => loadUserStatus(activeSessionId)}
-                  >
-                    {activeSessionId && userStatus && (currentUser?.role === 'ADMIN' || currentUser?.role === 'OPERATOR') && (
-                      <OperatorDesk
-                        currentUser={currentUser}
-                        deskData={deskData}
-                        userStatus={userStatus}
-                        citizenLoading={citizenLoading}
-                        operatorMessage={operatorMessage}
-                        operatorIsError={operatorIsError}
-                        onStartService={handleOperatorStart}
-                        onCompleteService={handleOperatorComplete}
-                        onRefreshStatus={() => {
-                          loadUserStatus(activeSessionId)
-                          loadOperatorDesk()
-                        }}
-                      />
-                    )}
-                  </CitizenTokenDesk>
+                  />
                 </div>
               ) : (
                 <>
@@ -897,57 +977,42 @@ function AppContent() {
               )}
             </div>
 
-            {/* Column 3: Right Persistent Token Panel ("My Queue Token") */}
-            <div
-              id="citizen-token-desk-section"
-              className="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 lg:p-6 bg-slate-50/40 dark:bg-slate-900/40"
-            >
-              <CitizenTokenDesk
-                compact={true}
-                onViewFullDesk={() => setActiveNav('myTokens')}
-                currentUser={currentUser}
-                onOpenSignIn={() => {
-                  setAuthTab('citizen')
-                  setShowAuthModal(true)
-                  setAuthError(null)
-                }}
-                services={services}
-                selectedServiceId={selectedServiceId}
-                onSelectService={setSelectedServiceId}
-                citizenName={citizenName}
-                onChangeCitizenName={setCitizenName}
-                citizenEmail={citizenEmail}
-                onChangeCitizenEmail={setCitizenEmail}
-                activeSessionId={activeSessionId}
-                userStatus={userStatus}
-                citizenLoading={citizenLoading}
-                citizenError={citizenError}
-                sessionNotice={sessionNotice}
-                onClearSessionNotice={() => setSessionNotice(null)}
-                selectedDemoServiceId={selectedDemoServiceId}
-                onJoinQueue={handleJoinQueue}
-                onCancelTicket={handleCancelTicket}
-                onDismissTicket={handleDismissTicket}
-                onRefreshTicket={() => loadUserStatus(activeSessionId)}
+            {/* Column 3: Right Persistent Token Panel ("My Queue Token") - only shown when not on myTokens to prevent duplicate rendering */}
+            {activeNav !== 'myTokens' && (
+              <div
+                id="citizen-token-desk-section"
+                className="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 lg:p-6 bg-slate-50/40 dark:bg-slate-900/40"
               >
-                {activeSessionId && userStatus && (currentUser?.role === 'ADMIN' || currentUser?.role === 'OPERATOR') && (
-                  <OperatorDesk
-                    currentUser={currentUser}
-                    deskData={deskData}
-                    userStatus={userStatus}
-                    citizenLoading={citizenLoading}
-                    operatorMessage={operatorMessage}
-                    operatorIsError={operatorIsError}
-                    onStartService={handleOperatorStart}
-                    onCompleteService={handleOperatorComplete}
-                    onRefreshStatus={() => {
-                      loadUserStatus(activeSessionId)
-                      loadOperatorDesk()
-                    }}
-                  />
-                )}
-              </CitizenTokenDesk>
-            </div>
+                <CitizenTokenDesk
+                  compact={true}
+                  onViewFullDesk={() => setActiveNav('myTokens')}
+                  currentUser={currentUser}
+                  onOpenSignIn={() => {
+                    setAuthTab('citizen')
+                    setShowAuthModal(true)
+                    setAuthError(null)
+                  }}
+                  services={services}
+                  selectedServiceId={selectedServiceId}
+                  onSelectService={setSelectedServiceId}
+                  citizenName={citizenName}
+                  onChangeCitizenName={setCitizenName}
+                  citizenEmail={citizenEmail}
+                  onChangeCitizenEmail={setCitizenEmail}
+                  activeSessionId={activeSessionId}
+                  userStatus={userStatus}
+                  citizenLoading={citizenLoading}
+                  citizenError={citizenError}
+                  sessionNotice={sessionNotice}
+                  onClearSessionNotice={() => setSessionNotice(null)}
+                  selectedDemoServiceId={selectedDemoServiceId}
+                  onJoinQueue={handleJoinQueue}
+                  onCancelTicket={handleCancelTicket}
+                  onDismissTicket={handleDismissTicket}
+                  onRefreshTicket={() => loadUserStatus(activeSessionId)}
+                />
+              </div>
+            )}
           </main>
         )}
       </div>

@@ -5,10 +5,12 @@ import { type Language, useLanguage } from '../i18n'
 import type { User } from '../types/auth'
 import { IndianFlag } from './ui'
 
+export type Workspace = 'citizen' | 'operator' | 'staff'
+
 interface HeaderProps {
   currentUser: User | null
-  currentWorkspace: 'citizen' | 'staff'
-  onSelectWorkspace: (ws: 'citizen' | 'staff') => void
+  currentWorkspace: Workspace
+  onSelectWorkspace: (ws: Workspace) => void
   onLogout: () => void
   onOpenCitizenAccess: () => void
 }
@@ -26,6 +28,7 @@ export const Header: React.FC<HeaderProps> = ({
   const profileRef = useRef<HTMLDivElement>(null)
 
   const isAdmin = currentUser?.role === 'ADMIN'
+  const isOperator = currentUser?.role === 'OPERATOR'
 
   // Close profile dropdown on outside click
   useEffect(() => {
@@ -75,9 +78,12 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Center / Navigation Switcher (strictly for Admin role) */}
-        {isAdmin && (
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">
+        {/* Center / Navigation Switcher (strictly for Admin and Operator roles) */}
+        {(isAdmin || isOperator) && (
+          <nav
+            aria-label="Workspace Navigation"
+            className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+          >
             <button
               id="tab-view-citizen"
               type="button"
@@ -91,18 +97,32 @@ export const Header: React.FC<HeaderProps> = ({
               {t('header.citizenPortal')}
             </button>
             <button
-              id="tab-view-staff"
+              id="tab-view-operator"
               type="button"
-              onClick={() => onSelectWorkspace('staff')}
+              onClick={() => onSelectWorkspace('operator')}
               className={`px-3 py-1 rounded-lg transition cursor-pointer select-none ${
-                currentWorkspace === 'staff'
+                currentWorkspace === 'operator'
                   ? 'bg-white dark:bg-slate-700 text-blue-800 dark:text-blue-200 shadow-xs font-bold'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              {t('header.adminWorkspace')}
+              {t('header.operatorDesk')}
             </button>
-          </div>
+            {isAdmin && (
+              <button
+                id="tab-view-staff"
+                type="button"
+                onClick={() => onSelectWorkspace('staff')}
+                className={`px-3 py-1 rounded-lg transition cursor-pointer select-none ${
+                  currentWorkspace === 'staff'
+                    ? 'bg-white dark:bg-slate-700 text-blue-800 dark:text-blue-200 shadow-xs font-bold'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {t('header.adminWorkspace')}
+              </button>
+            )}
+          </nav>
         )}
 
         {/* Right Section: Indian Flag, Language, Theme, and FAR RIGHT Profile Area */}
@@ -267,22 +287,46 @@ export const Header: React.FC<HeaderProps> = ({
                     </p>
                   </div>
 
-                  {isAdmin && (
-                    <div className="py-1 border-b border-slate-100 dark:border-slate-700/80">
+                  {(isAdmin || isOperator) && (
+                    <div className="py-1 border-b border-slate-100 dark:border-slate-700/80 space-y-0.5">
                       <button
                         type="button"
                         onClick={() => {
-                          onSelectWorkspace(
-                            currentWorkspace === 'citizen' ? 'staff' : 'citizen'
-                          )
+                          onSelectWorkspace('citizen')
                           setProfileOpen(false)
                         }}
-                        className="w-full text-left px-3.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 font-medium cursor-pointer"
+                        className={`w-full text-left px-3.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 font-medium cursor-pointer ${
+                          currentWorkspace === 'citizen' ? 'text-blue-700 dark:text-blue-300 font-bold' : ''
+                        }`}
                       >
-                        {currentWorkspace === 'citizen'
-                          ? t('header.adminWorkspace')
-                          : t('header.citizenPortal')}
+                        {t('header.citizenPortal')}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectWorkspace('operator')
+                          setProfileOpen(false)
+                        }}
+                        className={`w-full text-left px-3.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 font-medium cursor-pointer ${
+                          currentWorkspace === 'operator' ? 'text-blue-700 dark:text-blue-300 font-bold' : ''
+                        }`}
+                      >
+                        {t('header.operatorDesk')}
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectWorkspace('staff')
+                            setProfileOpen(false)
+                          }}
+                          className={`w-full text-left px-3.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 font-medium cursor-pointer ${
+                            currentWorkspace === 'staff' ? 'text-blue-700 dark:text-blue-300 font-bold' : ''
+                          }`}
+                        >
+                          {t('header.adminWorkspace')}
+                        </button>
+                      )}
                     </div>
                   )}
 

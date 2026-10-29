@@ -192,14 +192,16 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     await expect(page.getByText('WAITING IN LINE', { exact: true })).toBeVisible()
     await expect(page.getByText('#1', { exact: true })).toBeVisible()
 
-    // Step A: Operator calls into service
+    // Step A: Operator advances queue from Operator Desk
+    await page.click('#tab-view-operator')
     const startPromise = page.waitForResponse(
       (resp) => resp.url().includes('/start') && resp.status() === 200
     )
     await page.click('#btn-operator-start')
     await startPromise
 
-    // Verify UI reflects IN_SERVICE state
+    // Verify UI reflects IN_SERVICE state in citizen portal
+    await page.click('#tab-view-citizen')
     await expect(page.getByText('NOW AT COUNTER (IN SERVICE)', { exact: true })).toBeVisible()
     await expect(page.locator('text=currently being served')).toBeVisible()
 
@@ -212,14 +214,16 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     expect(inServiceDb.session.status).toBe('IN_SERVICE')
     expect(inServiceDb.position).toBeNull()
 
-    // Step B: Operator completes service
+    // Step B: Operator completes service from Operator Desk
+    await page.click('#tab-view-operator')
     const completePromise = page.waitForResponse(
       (resp) => resp.url().includes('/complete') && resp.status() === 200
     )
     await page.click('#btn-operator-complete')
     await completePromise
 
-    // Verify UI reflects COMPLETED terminal state
+    // Verify UI reflects COMPLETED terminal state in citizen portal
+    await page.click('#tab-view-citizen')
     await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible()
     await expect(page.locator('text=lifecycle completed')).toBeVisible()
     await expect(page.locator('button:has-text("Take New Token")')).toBeVisible()
