@@ -84,10 +84,13 @@ export async function fetchQueueStatus(serviceId: string): Promise<QueueStatusRe
 
 /**
  * Checks in a citizen into a service queue (idempotent, authenticated).
+ * @param serviceId Target service identifier
+ * @param displayName Participant display name (defaults to account full name if omitted)
+ * @param idempotencyKey Client deduplication key
  */
 export async function checkInQueue(
   serviceId: string,
-  userId?: string,
+  displayName?: string,
   idempotencyKey?: string
 ): Promise<QueueSession> {
   const response = await fetchWithTimeout(`${API_BASE_URL}/api/v1/queue/check-in`, {
@@ -99,7 +102,7 @@ export async function checkInQueue(
     },
     body: JSON.stringify({
       service_id: serviceId,
-      user_id: userId || null,
+      user_id: displayName || null,
       idempotency_key: idempotencyKey || null,
     }),
   })

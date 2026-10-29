@@ -23,15 +23,17 @@ async def create_counter(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> CounterResponse:
     """Register a physical or logical counter window (Operator / Admin only)."""
-    if (
-        current_user.role == UserRole.OPERATOR
-        and current_user.assigned_service_id
-        and data.service_id != current_user.assigned_service_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden: Operator is not assigned to this service",
-        )
+    if current_user.role == UserRole.OPERATOR:
+        if not current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if data.service_id != current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator is not assigned to this service",
+            )
 
     catalog = CatalogService(db)
     counter = await catalog.create_counter(data)

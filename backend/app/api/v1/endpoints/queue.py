@@ -34,9 +34,10 @@ def _verify_session_access(session: QueueSession, user: User, action: str = "vie
         return
 
     if user.role == UserRole.CITIZEN:
-        is_owner = (session.user_uuid is not None and session.user_uuid == user.id) or (
-            session.user_id is not None and session.user_id == user.email
-        )
+        # Authenticated citizens must only access sessions explicitly bound to their
+        # trusted user_uuid. A session with user_uuid=None (such as walk-ins) must never
+        # become citizen-accessible solely because its user_id matches a citizen's email.
+        is_owner = session.user_uuid is not None and session.user_uuid == user.id
         if not is_owner:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -45,12 +46,22 @@ def _verify_session_access(session: QueueSession, user: User, action: str = "vie
         return
 
     if user.role == UserRole.OPERATOR:
-        if user.assigned_service_id and session.service_id != user.assigned_service_id:
+        if not user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if session.service_id != user.assigned_service_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Operator is not assigned to this service",
             )
         return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Forbidden: Unauthorized access",
+    )
 
 
 @router.post(
@@ -65,11 +76,47 @@ async def check_in(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> QueueSessionResponse:
     """Check a participant into a service queue bound to the authenticated user identity."""
+    if current_user.role == UserRole.CITIZEN:
+        # Server-enforced citizen ownership: strictly bound to the authenticated account UUID.
+        bound_user_uuid = current_user.id
+
+        # Determine participant display name: separate identity from display name.
+        # Do not use raw email as a participant's display name unless full_name is empty.
+        if data.user_id and data.user_id.strip():
+            provided = data.user_id.strip()
+            if "@" in provided and provided.lower() != current_user.email.lower():
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden: Citizens cannot specify another user's identity",
+                )
+            if provided.lower() == current_user.email.lower():
+                bound_user_id = current_user.full_name or "Citizen Participant"
+            else:
+                bound_user_id = provided
+        else:
+            bound_user_id = current_user.full_name or "Citizen Participant"
+    elif current_user.role == UserRole.OPERATOR:
+        if not current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if data.service_id != current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator is not assigned to this service",
+            )
+        bound_user_id = data.user_id or "Walk-in Participant"
+        bound_user_uuid = None
+    else:  # Admin
+        bound_user_id = data.user_id or current_user.full_name or "Walk-in Participant"
+        bound_user_uuid = None if data.user_id else current_user.id
+
     service = QueueService(db)
     queue_session = await service.check_in(
         service_id=data.service_id,
-        user_id=data.user_id or current_user.email,
-        user_uuid=current_user.id,
+        user_id=bound_user_id,
+        user_uuid=bound_user_uuid,
         idempotency_key=data.idempotency_key,
     )
     return QueueSessionResponse.model_validate(queue_session)
@@ -83,7 +130,12 @@ async def list_waiting_sessions(
 ) -> list[QueueSessionResponse]:
     """List all waiting queue sessions for a service in arrival order (Operator / Admin only)."""
     if current_user.role == UserRole.OPERATOR:
-        if current_user.assigned_service_id and service_id != current_user.assigned_service_id:
+        if not current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if service_id != current_user.assigned_service_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Operator is not assigned to this service",
@@ -109,7 +161,12 @@ async def get_operator_desk(
     (Operator / Admin only).
     """
     if current_user.role == UserRole.OPERATOR:
-        if current_user.assigned_service_id and service_id != current_user.assigned_service_id:
+        if not current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if service_id != current_user.assigned_service_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Operator is not assigned to this service",
@@ -145,21 +202,24 @@ async def get_my_operator_desk(
     """Retrieve operator desk state for current operator's assigned service
     (or query service_id).
     """
-    target_service_id = service_id or current_user.assigned_service_id
-    if not target_service_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="service_id must be specified when operator has no assigned service",
-        )
-
     if current_user.role == UserRole.OPERATOR:
-        if (
-            current_user.assigned_service_id
-            and target_service_id != current_user.assigned_service_id
-        ):
+        if not current_user.assigned_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Forbidden: Operator has no assigned service",
+            )
+        if service_id and service_id != current_user.assigned_service_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Forbidden: Operator is not assigned to this service",
+            )
+        target_service_id = current_user.assigned_service_id
+    else:  # Admin
+        target_service_id = service_id or current_user.assigned_service_id
+        if not target_service_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="service_id must be specified when operator has no assigned service",
             )
 
     catalog = CatalogService(db)

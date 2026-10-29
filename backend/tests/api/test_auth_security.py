@@ -1,12 +1,13 @@
 """Milestone 4 Security Suite: Authentication, RBAC, and BOLA Authorization."""
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
 from app.core.security import create_access_token
-from app.domain.enums import UserRole
+from app.domain.enums import QueueSessionStatus, UserRole
+from app.domain.models import QueueSession
 
 
 class TestAuthenticationSecurity:
@@ -394,7 +395,7 @@ class TestRoleBasedAuthorization:
         ).status_code == 201
 
     async def test_operator_only_endpoints(
-        self, client: httpx.AsyncClient, admin_auth, operator_auth, citizen_auth
+        self, client: httpx.AsyncClient, admin_auth, operator_auth, citizen_auth, make_user
     ):
         """Verifies citizens cannot invoke operator desk endpoints (start, complete)."""
         _, _, admin_hdrs = admin_auth
@@ -440,8 +441,19 @@ class TestRoleBasedAuthorization:
         bad_comp = await client.post(f"/api/v1/queue/{ticket['id']}/complete", headers=cit_hdrs)
         assert bad_comp.status_code == 403
 
-        # Operator starts service -> 200 OK
-        good_start = await client.post(f"/api/v1/queue/{ticket['id']}/start", headers=op_hdrs)
+        # Unassigned operator attempts to start service -> 403 Forbidden
+        unassigned_start = await client.post(f"/api/v1/queue/{ticket['id']}/start", headers=op_hdrs)
+        assert unassigned_start.status_code == 403
+
+        # Operator assigned to this service starts service -> 200 OK
+        _, _, assigned_op_hdrs = await make_user(
+            "cardio_assigned_op@queless.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=uuid.UUID(svc["id"]),
+        )
+        good_start = await client.post(
+            f"/api/v1/queue/{ticket['id']}/start", headers=assigned_op_hdrs
+        )
         assert good_start.status_code == 200
         assert good_start.json()["status"] == "IN_SERVICE"
 
@@ -580,3 +592,842 @@ class TestResourceLevelAuthorizationBOLA:
         auth_start = await client.post(f"/api/v1/queue/{ticket_svc1['id']}/start", headers=op1_hdrs)
         assert auth_start.status_code == 200
         assert auth_start.json()["status"] == "IN_SERVICE"
+
+    async def test_citizen_cannot_choose_other_user_identity_on_checkin(
+        self, client: httpx.AsyncClient, admin_auth, make_user
+    ):
+        """Verifies citizens cannot spoof or adopt another user's identity via user_id."""
+        _, _, admin_hdrs = admin_auth
+        user_a, _, hdrs_a = await make_user(
+            "citizen.victim@example.com", role=UserRole.CITIZEN, full_name="Alice Victim"
+        )
+        user_b, _, hdrs_b = await make_user(
+            "citizen.attacker@example.com", role=UserRole.CITIZEN, full_name="Bob Attacker"
+        )
+
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Passport Seva Kendra",
+                    "category": "government_office",
+                    "address": "Ring Road",
+                    "city": "Indore",
+                    "state": "MP",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Passport Renewal"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Attacker Citizen B attempts check-in with Citizen A's email -> 403 Forbidden
+        spoofed_email_resp = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"], "user_id": user_a.email},
+            headers=hdrs_b,
+        )
+        assert spoofed_email_resp.status_code == 403
+        assert "cannot specify another user" in spoofed_email_resp.json()["detail"].lower()
+
+        # Attacker Citizen B attempts check-in with arbitrary third-party email -> 403 Forbidden
+        spoofed_custom_resp = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"], "user_id": "other.citizen@external.org"},
+            headers=hdrs_b,
+        )
+        assert spoofed_custom_resp.status_code == 403
+        assert "cannot specify another user" in spoofed_custom_resp.json()["detail"].lower()
+
+        # Citizen B checks in omitting user_id -> 201 Created; server binds display name
+        valid_omit_resp = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"]},
+            headers=hdrs_b,
+        )
+        assert valid_omit_resp.status_code == 201
+        valid_omit_ticket = valid_omit_resp.json()
+        assert valid_omit_ticket["user_uuid"] == str(user_b.id)
+        assert valid_omit_ticket["user_id"] == user_b.full_name
+
+        # Citizen B checks in supplying their own email -> 201 Created; resolves to display name
+        valid_self_resp = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"], "user_id": user_b.email},
+            headers=hdrs_b,
+        )
+        assert valid_self_resp.status_code == 201
+        valid_self_ticket = valid_self_resp.json()
+        assert valid_self_ticket["user_uuid"] == str(user_b.id)
+        assert valid_self_ticket["user_id"] == user_b.full_name
+
+        # Citizen B checks in supplying custom participant name -> 201 Created
+        valid_name_resp = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"], "user_id": "Custom Participant Name"},
+            headers=hdrs_b,
+        )
+        assert valid_name_resp.status_code == 201
+        valid_name_ticket = valid_name_resp.json()
+        assert valid_name_ticket["user_uuid"] == str(user_b.id)
+        assert valid_name_ticket["user_id"] == "Custom Participant Name"
+
+    async def test_cross_account_session_access_denied(
+        self, client: httpx.AsyncClient, admin_auth, make_user, db_session
+    ):
+        """Verifies cross-account session inspection, polling, and mutation are denied."""
+        _, _, admin_hdrs = admin_auth
+        user_a, _, hdrs_a = await make_user("alice@example.com", role=UserRole.CITIZEN)
+        user_b, _, hdrs_b = await make_user("bob@example.com", role=UserRole.CITIZEN)
+
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Civic Centre",
+                    "category": "municipal_service_centre",
+                    "address": "MG Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Property Tax"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Alice creates session
+        alice_ticket = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"]},
+                headers=hdrs_a,
+            )
+        ).json()
+
+        # Bob attempts to get Alice's session directly
+        bob_get = await client.get(f"/api/v1/queue/{alice_ticket['id']}", headers=hdrs_b)
+        assert bob_get.status_code == 403
+        assert "not authorized" in bob_get.json()["detail"].lower()
+
+        # Bob attempts to get Alice's queue status
+        bob_status = await client.get(f"/api/v1/queue/{alice_ticket['id']}/status", headers=hdrs_b)
+        assert bob_status.status_code == 403
+        assert "not authorized" in bob_status.json()["detail"].lower()
+
+        # Bob attempts to cancel Alice's ticket
+        bob_cancel = await client.post(f"/api/v1/queue/{alice_ticket['id']}/cancel", headers=hdrs_b)
+        assert bob_cancel.status_code == 403
+        assert "not authorized" in bob_cancel.json()["detail"].lower()
+
+        # Even if a record has user_uuid=user_a.id and user_id=user_b.email in DB,
+        # user_b cannot access it because user_uuid belongs to user_a
+        forged_session = QueueSession(
+            service_id=uuid.UUID(svc["id"]),
+            user_id=user_b.email,
+            user_uuid=user_a.id,
+            status=QueueSessionStatus.WAITING,
+            checked_in_at=datetime.now(UTC),
+        )
+        db_session.add(forged_session)
+        await db_session.commit()
+        await db_session.refresh(forged_session)
+
+        bob_forged_get = await client.get(f"/api/v1/queue/{forged_session.id}", headers=hdrs_b)
+        assert bob_forged_get.status_code == 403
+        assert "not authorized" in bob_forged_get.json()["detail"].lower()
+
+    async def test_operator_with_no_assignment_denied_all_service_operations(
+        self, client: httpx.AsyncClient, admin_auth, make_user
+    ):
+        """Verifies operators without assigned service cannot view or mutate any service queues."""
+        _, _, admin_hdrs = admin_auth
+
+        # Operator with no assigned service (assigned_service_id=None)
+        _, _, unassigned_op_hdrs = await make_user(
+            "unassigned_op@queless.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=None,
+        )
+
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "District Secretariat",
+                    "category": "government_office",
+                    "address": "Secretariat Rd",
+                    "city": "Hyderabad",
+                    "state": "Telangana",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Revenue Services"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Check in a citizen
+        _, _, cit_hdrs = await make_user("citizen.hyderabad@example.com", role=UserRole.CITIZEN)
+        cit_ticket = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"]},
+                headers=cit_hdrs,
+            )
+        ).json()
+
+        # 1. Waiting sessions list -> 403
+        resp_wait = await client.get(
+            f"/api/v1/queue/services/{svc['id']}/waiting",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_wait.status_code == 403
+        assert "no assigned service" in resp_wait.json()["detail"].lower()
+
+        # 2. Service desk endpoint -> 403
+        resp_desk = await client.get(
+            f"/api/v1/queue/services/{svc['id']}/desk",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_desk.status_code == 403
+        assert "no assigned service" in resp_desk.json()["detail"].lower()
+
+        # 3. /operator/desk endpoint without query param -> 403
+        resp_my_desk = await client.get(
+            "/api/v1/queue/operator/desk",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_my_desk.status_code == 403
+        assert "no assigned service" in resp_my_desk.json()["detail"].lower()
+
+        # 4. /operator/desk endpoint with query param -> 403
+        resp_my_desk_query = await client.get(
+            f"/api/v1/queue/operator/desk?service_id={svc['id']}",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_my_desk_query.status_code == 403
+        assert "no assigned service" in resp_my_desk_query.json()["detail"].lower()
+
+        # 5. Get session details -> 403
+        resp_get_sess = await client.get(
+            f"/api/v1/queue/{cit_ticket['id']}",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_get_sess.status_code == 403
+        assert "no assigned service" in resp_get_sess.json()["detail"].lower()
+
+        # 6. Start service -> 403
+        resp_start = await client.post(
+            f"/api/v1/queue/{cit_ticket['id']}/start",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_start.status_code == 403
+        assert "no assigned service" in resp_start.json()["detail"].lower()
+
+        # 7. Complete service -> 403
+        resp_complete = await client.post(
+            f"/api/v1/queue/{cit_ticket['id']}/complete",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_complete.status_code == 403
+        assert "no assigned service" in resp_complete.json()["detail"].lower()
+
+        # 8. Cancel session -> 403
+        resp_cancel = await client.post(
+            f"/api/v1/queue/{cit_ticket['id']}/cancel",
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_cancel.status_code == 403
+        assert "no assigned service" in resp_cancel.json()["detail"].lower()
+
+        # 9. Create counter -> 403
+        resp_cnt = await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter Unauth"},
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_cnt.status_code == 403
+        assert "no assigned service" in resp_cnt.json()["detail"].lower()
+
+        # 10. Check in queue -> 403
+        resp_checkin = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"]},
+            headers=unassigned_op_hdrs,
+        )
+        assert resp_checkin.status_code == 403
+        assert "no assigned service" in resp_checkin.json()["detail"].lower()
+
+    async def test_operator_wrong_service_access_denied(
+        self, client: httpx.AsyncClient, admin_auth, make_user
+    ):
+        """Verifies operators cannot read or mutate queue sessions outside their assigned
+        service.
+        """
+        _, _, admin_hdrs = admin_auth
+
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "District Hospital North",
+                    "category": "hospital",
+                    "address": "North Bypass",
+                    "city": "Lucknow",
+                    "state": "UP",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svcA = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Cardiology OPD"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        svcB = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Orthopedics OPD"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Operator assigned strictly to svcA
+        _, _, op_a_hdrs = await make_user(
+            "cardio_op@hospital.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=uuid.UUID(svcA["id"]),
+        )
+
+        # Citizen checks into svcB
+        _, _, cit_hdrs = await make_user("patient.ortho@example.com", role=UserRole.CITIZEN)
+        ticket_b = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svcB["id"]},
+                headers=cit_hdrs,
+            )
+        ).json()
+
+        # Operator A attempts to list waiting sessions for svcB -> 403
+        resp_b_wait = await client.get(
+            f"/api/v1/queue/services/{svcB['id']}/waiting",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_wait.status_code == 403
+        assert "not assigned to this service" in resp_b_wait.json()["detail"].lower()
+
+        # Operator A attempts to view desk for svcB -> 403
+        resp_b_desk = await client.get(
+            f"/api/v1/queue/services/{svcB['id']}/desk",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_desk.status_code == 403
+        assert "not assigned to this service" in resp_b_desk.json()["detail"].lower()
+
+        # Operator A attempts to query operator desk for svcB -> 403
+        resp_b_my_desk = await client.get(
+            f"/api/v1/queue/operator/desk?service_id={svcB['id']}",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_my_desk.status_code == 403
+        assert "not assigned to this service" in resp_b_my_desk.json()["detail"].lower()
+
+        # Operator A attempts to view ticket in svcB -> 403
+        resp_b_view = await client.get(
+            f"/api/v1/queue/{ticket_b['id']}",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_view.status_code == 403
+        assert "not assigned to this service" in resp_b_view.json()["detail"].lower()
+
+        # Operator A attempts to view status of ticket in svcB -> 403
+        resp_b_stat = await client.get(
+            f"/api/v1/queue/{ticket_b['id']}/status",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_stat.status_code == 403
+        assert "not assigned to this service" in resp_b_stat.json()["detail"].lower()
+
+        # Operator A attempts to start ticket in svcB -> 403
+        resp_b_start = await client.post(
+            f"/api/v1/queue/{ticket_b['id']}/start",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_start.status_code == 403
+        assert "not assigned to this service" in resp_b_start.json()["detail"].lower()
+
+        # Operator A attempts to cancel ticket in svcB -> 403
+        resp_b_cancel = await client.post(
+            f"/api/v1/queue/{ticket_b['id']}/cancel",
+            headers=op_a_hdrs,
+        )
+        assert resp_b_cancel.status_code == 403
+        assert "not assigned to this service" in resp_b_cancel.json()["detail"].lower()
+
+        # Operator A attempts to create counter for svcB -> 403
+        resp_b_cnt = await client.post(
+            "/api/v1/counters",
+            json={"service_id": svcB["id"], "name": "Counter B"},
+            headers=op_a_hdrs,
+        )
+        assert resp_b_cnt.status_code == 403
+        assert "not assigned to this service" in resp_b_cnt.json()["detail"].lower()
+
+        # Operator A attempts to check in participant to svcB -> 403
+        resp_b_checkin = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svcB["id"]},
+            headers=op_a_hdrs,
+        )
+        assert resp_b_checkin.status_code == 403
+        assert "not assigned to this service" in resp_b_checkin.json()["detail"].lower()
+
+    async def test_authorized_operator_and_admin_behavior(
+        self, client: httpx.AsyncClient, admin_auth, make_user
+    ):
+        """Verifies explicitly authorized operator and administrator workflows function cleanly."""
+        _, _, admin_hdrs = admin_auth
+
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Regional Transport Office",
+                    "category": "rto",
+                    "address": "Ring Road Phase 1",
+                    "city": "Nagpur",
+                    "state": "Maharashtra",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svcA = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Commercial License"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        svcB = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Private License"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Operator assigned to svcA
+        _, _, op_a_hdrs = await make_user(
+            "rto_op_a@nagpur.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=uuid.UUID(svcA["id"]),
+        )
+
+        # 1. Operator A creates a counter for svcA -> 201 Created
+        cnt_a = (
+            await client.post(
+                "/api/v1/counters",
+                json={"service_id": svcA["id"], "name": "Counter 1"},
+                headers=op_a_hdrs,
+            )
+        ).json()
+        assert cnt_a["name"] == "Counter 1"
+
+        # 2. Operator A checks in a walk-in citizen to svcA -> 201 Created
+        walkin_a = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svcA["id"], "user_id": "Walk-in Participant 1"},
+                headers=op_a_hdrs,
+            )
+        ).json()
+        assert walkin_a["status"] == "WAITING"
+        assert walkin_a["user_id"] == "Walk-in Participant 1"
+
+        # 3. Operator A views desk for svcA via /operator/desk -> 200 OK
+        desk_a = (await client.get("/api/v1/queue/operator/desk", headers=op_a_hdrs)).json()
+        assert desk_a["service"]["id"] == svcA["id"]
+        assert desk_a["waiting_count"] == 1
+
+        # 4. Operator A views waiting list -> 200 OK
+        waiting_a = (
+            await client.get(f"/api/v1/queue/services/{svcA['id']}/waiting", headers=op_a_hdrs)
+        ).json()
+        assert len(waiting_a) == 1
+        assert waiting_a[0]["id"] == walkin_a["id"]
+
+        # 5. Operator A advances session to IN_SERVICE -> 200 OK
+        started_a = (
+            await client.post(
+                f"/api/v1/queue/{walkin_a['id']}/start",
+                json={"counter_id": cnt_a["id"]},
+                headers=op_a_hdrs,
+            )
+        ).json()
+        assert started_a["status"] == "IN_SERVICE"
+
+        # 6. Operator A completes session -> 200 OK
+        completed_a = (
+            await client.post(
+                f"/api/v1/queue/{walkin_a['id']}/complete",
+                headers=op_a_hdrs,
+            )
+        ).json()
+        assert completed_a["status"] == "COMPLETED"
+
+        # =====================================================================
+        # Admin explicit authorization across services
+        # =====================================================================
+        # 7. Admin checks in participants to svcB with custom walk-in user_id -> 201 Created
+        admin_checkin_b = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svcB["id"], "user_id": "VIP Walk-in"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert admin_checkin_b["status"] == "WAITING"
+        assert admin_checkin_b["user_id"] == "VIP Walk-in"
+
+        # 8. Admin queries desk for svcB via query param -> 200 OK
+        admin_desk_b = (
+            await client.get(
+                f"/api/v1/queue/operator/desk?service_id={svcB['id']}",
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert admin_desk_b["service"]["id"] == svcB["id"]
+        assert admin_desk_b["waiting_count"] == 1
+
+        # 9. Admin calling /operator/desk without service_id gets 400 Bad Request
+        admin_desk_no_svc = await client.get(
+            "/api/v1/queue/operator/desk",
+            headers=admin_hdrs,
+        )
+        assert admin_desk_no_svc.status_code == 400
+
+        # 10. Admin creates counter for svcB -> 201 Created
+        cnt_b = (
+            await client.post(
+                "/api/v1/counters",
+                json={"service_id": svcB["id"], "name": "Admin Counter B"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert cnt_b["name"] == "Admin Counter B"
+
+        # 11. Admin starts service for participant in svcB -> 200 OK
+        admin_start_b = (
+            await client.post(
+                f"/api/v1/queue/{admin_checkin_b['id']}/start",
+                json={"counter_id": cnt_b["id"]},
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert admin_start_b["status"] == "IN_SERVICE"
+
+        # 12. Admin completes service in svcB -> 200 OK
+        admin_comp_b = (
+            await client.post(
+                f"/api/v1/queue/{admin_checkin_b['id']}/complete",
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert admin_comp_b["status"] == "COMPLETED"
+
+        # 13. Admin checks in another participant and cancels it -> 200 OK
+        admin_cancel_ticket = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svcB["id"], "user_id": "Cancel Me"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        admin_cancel = (
+            await client.post(
+                f"/api/v1/queue/{admin_cancel_ticket['id']}/cancel",
+                json={"reason": "Admin administrative override"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        assert admin_cancel["status"] == "CANCELLED"
+
+    async def test_explicit_citizen_uuid_ownership_and_walkin_isolation(
+        self, client: httpx.AsyncClient, admin_auth, make_user, db_session
+    ):
+        """Regression suite proving explicit citizen UUID ownership and walk-in isolation:
+        1. Citizen can access their own UUID-bound session.
+        2. Another citizen cannot access it, even if session user_id matches their email.
+        3. Citizen cannot access unlinked walk-in session, even if user_id matches email.
+        4. Authorized operator can manage a walk-in session in their assigned service.
+        5. Operator assigned to another service cannot access that session.
+        """
+        _, _, admin_hdrs = admin_auth
+
+        # Provision Location and two Services
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Central Citizen Facilitation Centre",
+                    "category": "municipal_service_centre",
+                    "address": "MG Road Block 5",
+                    "city": "Bengaluru",
+                    "state": "Karnataka",
+                },
+                headers=admin_hdrs,
+            )
+        ).json()
+        svc_a = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Aadhaar Seva"},
+                headers=admin_hdrs,
+            )
+        ).json()
+        svc_b = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Voter ID Seva"},
+                headers=admin_hdrs,
+            )
+        ).json()
+
+        # Users
+        user_a, _, hdrs_a = await make_user(
+            "citizen.alice@example.com", role=UserRole.CITIZEN, full_name="Alice Citizen"
+        )
+        user_b, _, hdrs_b = await make_user(
+            "citizen.bob@example.com", role=UserRole.CITIZEN, full_name="Bob Citizen"
+        )
+        _, _, op_a_hdrs = await make_user(
+            "op.aadhaar@queless.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=uuid.UUID(svc_a["id"]),
+            full_name="Aadhaar Desk Operator",
+        )
+        _, _, op_b_hdrs = await make_user(
+            "op.voter@queless.gov.in",
+            role=UserRole.OPERATOR,
+            assigned_service_id=uuid.UUID(svc_b["id"]),
+            full_name="Voter Desk Operator",
+        )
+
+        # Counter for Service A
+        cnt_a = (
+            await client.post(
+                "/api/v1/counters",
+                json={"service_id": svc_a["id"], "name": "Aadhaar Counter 1"},
+                headers=op_a_hdrs,
+            )
+        ).json()
+
+        # ---------------------------------------------------------------------
+        # 1. A citizen can access their own UUID-bound session
+        # ---------------------------------------------------------------------
+        alice_checkin = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc_a["id"]},
+            headers=hdrs_a,
+        )
+        assert alice_checkin.status_code == 201
+        alice_session = alice_checkin.json()
+        assert alice_session["user_uuid"] == str(user_a.id)
+
+        # Alice accesses own session details -> 200 OK
+        resp_alice_get = await client.get(f"/api/v1/queue/{alice_session['id']}", headers=hdrs_a)
+        assert resp_alice_get.status_code == 200
+        assert resp_alice_get.json()["id"] == alice_session["id"]
+
+        # Alice accesses own session status -> 200 OK
+        resp_alice_stat = await client.get(
+            f"/api/v1/queue/{alice_session['id']}/status", headers=hdrs_a
+        )
+        assert resp_alice_stat.status_code == 200
+
+        # Alice can cancel own session -> 200 OK
+        resp_alice_cancel = await client.post(
+            f"/api/v1/queue/{alice_session['id']}/cancel",
+            json={"reason": "Self cancelled"},
+            headers=hdrs_a,
+        )
+        assert resp_alice_cancel.status_code == 200
+        assert resp_alice_cancel.json()["status"] == "CANCELLED"
+
+        # ---------------------------------------------------------------------
+        # 2. Another citizen cannot access it, even if user_id matches their email
+        # ---------------------------------------------------------------------
+        # Alice creates a new active session
+        alice_sess_2 = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc_a["id"]},
+                headers=hdrs_a,
+            )
+        ).json()
+
+        # Simulate legacy/forged record where user_uuid belongs to Alice, but user_id is Bob's email
+        db_forged = QueueSession(
+            service_id=uuid.UUID(svc_a["id"]),
+            user_id=user_b.email,
+            user_uuid=user_a.id,
+            status=QueueSessionStatus.WAITING,
+            checked_in_at=datetime.now(UTC),
+        )
+        db_session.add(db_forged)
+        await db_session.commit()
+        await db_session.refresh(db_forged)
+
+        # Bob attempts access to Alice's legitimate session -> 403 Forbidden
+        bob_get_alice = await client.get(f"/api/v1/queue/{alice_sess_2['id']}", headers=hdrs_b)
+        assert bob_get_alice.status_code == 403
+        assert "not authorized" in bob_get_alice.json()["detail"].lower()
+
+        bob_stat_alice = await client.get(
+            f"/api/v1/queue/{alice_sess_2['id']}/status", headers=hdrs_b
+        )
+        assert bob_stat_alice.status_code == 403
+        assert "not authorized" in bob_stat_alice.json()["detail"].lower()
+
+        bob_cancel_alice = await client.post(
+            f"/api/v1/queue/{alice_sess_2['id']}/cancel", headers=hdrs_b
+        )
+        assert bob_cancel_alice.status_code == 403
+        assert "not authorized" in bob_cancel_alice.json()["detail"].lower()
+
+        # Bob attempts access to forged record where user_id matches bob.email -> 403 Forbidden
+        bob_get_forged = await client.get(f"/api/v1/queue/{db_forged.id}", headers=hdrs_b)
+        assert bob_get_forged.status_code == 403
+        assert "not authorized" in bob_get_forged.json()["detail"].lower()
+
+        bob_stat_forged = await client.get(f"/api/v1/queue/{db_forged.id}/status", headers=hdrs_b)
+        assert bob_stat_forged.status_code == 403
+        assert "not authorized" in bob_stat_forged.json()["detail"].lower()
+
+        bob_cancel_forged = await client.post(
+            f"/api/v1/queue/{db_forged.id}/cancel", headers=hdrs_b
+        )
+        assert bob_cancel_forged.status_code == 403
+        assert "not authorized" in bob_cancel_forged.json()["detail"].lower()
+
+        # Alice (actual owner by user_uuid) CAN access the forged record -> 200 OK
+        alice_get_forged = await client.get(f"/api/v1/queue/{db_forged.id}", headers=hdrs_a)
+        assert alice_get_forged.status_code == 200
+
+        # ---------------------------------------------------------------------
+        # 3. Citizen cannot access unlinked walk-in, even if user_id matches email
+        # ---------------------------------------------------------------------
+        # Operator A creates a walk-in ticket where user_id is Bob's email, user_uuid is None
+        walkin_checkin = await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc_a["id"], "user_id": user_b.email},
+            headers=op_a_hdrs,
+        )
+        assert walkin_checkin.status_code == 201
+        walkin_sess = walkin_checkin.json()
+        assert walkin_sess["user_uuid"] is None
+        assert walkin_sess["user_id"] == user_b.email
+
+        # Bob attempts to inspect, poll, or cancel the walk-in session -> 403 Forbidden
+        bob_get_walkin = await client.get(f"/api/v1/queue/{walkin_sess['id']}", headers=hdrs_b)
+        assert bob_get_walkin.status_code == 403
+        assert "not authorized" in bob_get_walkin.json()["detail"].lower()
+
+        bob_stat_walkin = await client.get(
+            f"/api/v1/queue/{walkin_sess['id']}/status", headers=hdrs_b
+        )
+        assert bob_stat_walkin.status_code == 403
+        assert "not authorized" in bob_stat_walkin.json()["detail"].lower()
+
+        bob_cancel_walkin = await client.post(
+            f"/api/v1/queue/{walkin_sess['id']}/cancel", headers=hdrs_b
+        )
+        assert bob_cancel_walkin.status_code == 403
+        assert "not authorized" in bob_cancel_walkin.json()["detail"].lower()
+
+        # ---------------------------------------------------------------------
+        # 4. An authorized operator can still manage a walk-in session in assigned service
+        # ---------------------------------------------------------------------
+        # Operator A views walk-in session -> 200 OK
+        op_a_get_walkin = await client.get(f"/api/v1/queue/{walkin_sess['id']}", headers=op_a_hdrs)
+        assert op_a_get_walkin.status_code == 200
+
+        # Operator A starts service for walk-in session -> 200 OK
+        op_a_start_walkin = await client.post(
+            f"/api/v1/queue/{walkin_sess['id']}/start",
+            json={"counter_id": cnt_a["id"]},
+            headers=op_a_hdrs,
+        )
+        assert op_a_start_walkin.status_code == 200
+        assert op_a_start_walkin.json()["status"] == "IN_SERVICE"
+
+        # Operator A completes service for walk-in session -> 200 OK
+        op_a_comp_walkin = await client.post(
+            f"/api/v1/queue/{walkin_sess['id']}/complete",
+            headers=op_a_hdrs,
+        )
+        assert op_a_comp_walkin.status_code == 200
+        assert op_a_comp_walkin.json()["status"] == "COMPLETED"
+
+        # ---------------------------------------------------------------------
+        # 5. An operator assigned to another service cannot access that session
+        # ---------------------------------------------------------------------
+        # Create a fresh waiting walk-in session in Service A
+        walkin_a_fresh = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc_a["id"], "user_id": "Walk-in Participant X"},
+                headers=op_a_hdrs,
+            )
+        ).json()
+
+        # Operator B (assigned to Service B) attempts to view session in Service A -> 403 Forbidden
+        op_b_get = await client.get(f"/api/v1/queue/{walkin_a_fresh['id']}", headers=op_b_hdrs)
+        assert op_b_get.status_code == 403
+        assert "not assigned to this service" in op_b_get.json()["detail"].lower()
+
+        # Operator B attempts to view status -> 403 Forbidden
+        op_b_stat = await client.get(
+            f"/api/v1/queue/{walkin_a_fresh['id']}/status", headers=op_b_hdrs
+        )
+        assert op_b_stat.status_code == 403
+        assert "not assigned to this service" in op_b_stat.json()["detail"].lower()
+
+        # Operator B attempts to start service -> 403 Forbidden
+        op_b_start = await client.post(
+            f"/api/v1/queue/{walkin_a_fresh['id']}/start", headers=op_b_hdrs
+        )
+        assert op_b_start.status_code == 403
+        assert "not assigned to this service" in op_b_start.json()["detail"].lower()
+
+        # Operator B attempts to complete service -> 403 Forbidden
+        op_b_comp = await client.post(
+            f"/api/v1/queue/{walkin_a_fresh['id']}/complete", headers=op_b_hdrs
+        )
+        assert op_b_comp.status_code == 403
+        assert "not assigned to this service" in op_b_comp.json()["detail"].lower()
+
+        # Operator B attempts to cancel session -> 403 Forbidden
+        op_b_cancel = await client.post(
+            f"/api/v1/queue/{walkin_a_fresh['id']}/cancel", headers=op_b_hdrs
+        )
+        assert op_b_cancel.status_code == 403
+        assert "not assigned to this service" in op_b_cancel.json()["detail"].lower()
