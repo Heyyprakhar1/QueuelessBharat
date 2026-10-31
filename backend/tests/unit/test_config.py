@@ -28,6 +28,110 @@ def test_environment_validation() -> None:
         Settings(ENVIRONMENT="invalid_env_name")
 
 
+@pytest.mark.parametrize(
+    "env_input,expected_canonical",
+    [
+        ("development", "development"),
+        ("test", "test"),
+        ("staging", "staging"),
+        ("production", "production"),
+        ("DEVELOPMENT", "development"),
+        ("Test", "test"),
+        ("  STAGING  ", "staging"),
+        ("Production", "production"),
+        # Aliases
+        ("dev", "development"),
+        ("local", "development"),
+        ("testing", "test"),
+        ("DEV", "development"),
+        ("Local", "development"),
+        ("TESTING", "test"),
+    ],
+)
+def test_canonical_and_alias_environments(env_input: str, expected_canonical: str) -> None:
+    """Verifies all canonical environment names and aliases are accepted and normalized."""
+    settings = Settings(
+        ENVIRONMENT=env_input,
+        AUTH_SECRET_KEY="dummy-secure-test-token-at-least-32-characters-long!",
+    )
+    assert settings.ENVIRONMENT == expected_canonical
+
+
+@pytest.mark.parametrize(
+    "invalid_env",
+    [
+        "",
+        "   ",
+        "unknown",
+        "prod",
+        "stage",
+        "sandbox",
+        "production-1",
+        "dev-test",
+        "qa",
+        "demo",
+    ],
+)
+def test_unknown_environments_fail_validation(invalid_env: str) -> None:
+    """Verifies that empty, unknown, or partial environment names fail validation."""
+    with pytest.raises(ValidationError) as exc:
+        Settings(ENVIRONMENT=invalid_env)
+    assert "ENVIRONMENT must be one of canonical environments" in str(exc.value)
+
+
+@pytest.mark.parametrize("target_env", ["production", "staging"])
+@pytest.mark.parametrize(
+    "placeholder_secret",
+    [
+        "REPLACE_WITH_NEW_CRYPTOGRAPHICALLY_SECURE_SECRET_MIN_32_CHARS",
+        "your_cryptographically_secure_auth_secret_key_min_32_chars!",
+        "replace-with-secret-reference-value",
+        "replace-with-secrets-manager-value",
+        "changeme-super-secret-auth-key-min-32-chars-long!",
+        "placeholder-secret-auth-key-min-32-chars-long!",
+        "example-secret-auth-key-minimum-32-chars-long!",
+    ],
+)
+def test_production_secret_template_placeholders_fail(
+    target_env: str, placeholder_secret: str
+) -> None:
+    """Verifies that any template placeholder secret fails closed in production and staging."""
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            ENVIRONMENT=target_env,
+            AUTH_SECRET_KEY=placeholder_secret,
+        )
+    assert "AUTH_SECRET_KEY" in str(exc.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disallowed_env", ["production", "staging"])
+async def test_seed_execution_strictly_rejected_in_production_staging(
+    monkeypatch: pytest.MonkeyPatch, disallowed_env: str
+) -> None:
+    """Verifies that seed_data.seed() fails closed when ENVIRONMENT is production or staging."""
+    from app.core.config import get_settings
+    from scripts.seed_data import ALLOWED_SEED_ENVIRONMENTS, seed
+
+    # Ensure production and staging are not in ALLOWED_SEED_ENVIRONMENTS
+    assert "production" not in ALLOWED_SEED_ENVIRONMENTS
+    assert "staging" not in ALLOWED_SEED_ENVIRONMENTS
+
+    monkeypatch.setenv("ENVIRONMENT", disallowed_env)
+    monkeypatch.setenv(
+        "AUTH_SECRET_KEY",
+        "production-valid-secret-token-min-32-chars-long!",
+    )
+    get_settings.cache_clear()
+
+    try:
+        with pytest.raises(RuntimeError) as exc:
+            await seed()
+        assert f"Seed execution prohibited in '{disallowed_env}' environment!" in str(exc.value)
+    finally:
+        get_settings.cache_clear()
+
+
 def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verifies production and staging fail closed if AUTH_SECRET_KEY is default or too short."""
     monkeypatch.delenv("AUTH_SECRET_KEY", raising=False)

@@ -10,7 +10,7 @@ test.beforeAll(async ({ request }) => {
   const loginResp = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
     data: {
       email: 'admin@queless.gov.in',
-      password: 'AdminPass123!',
+      password: 'queuelessbharat',
     },
   })
   const loginData = await loginResp.json()
@@ -61,7 +61,7 @@ async function loginAsCitizen(page: any) {
   await page.click('#btn-open-citizen-access')
   await page.click('#tab-login')
   await page.fill('#input-login-email', 'citizen@queless.gov.in')
-  await page.fill('#input-login-password', 'CitizenPass123!')
+  await page.fill('#input-login-password', 'queuelessbharat')
   await page.click('#btn-submit-login')
   await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
   if (await page.locator('#tab-view-citizen').isVisible()) {
@@ -73,7 +73,7 @@ async function loginAsAdmin(page: any) {
   await page.click('#btn-open-citizen-access')
   await page.click('#tab-login')
   await page.fill('#input-login-email', 'admin@queless.gov.in')
-  await page.fill('#input-login-password', 'AdminPass123!')
+  await page.fill('#input-login-password', 'queuelessbharat')
   await page.click('#btn-submit-login')
   await expect(page.locator('#auth-user-badge')).toContainText('System Administrator')
   if (await page.locator('#tab-view-citizen').isVisible()) {

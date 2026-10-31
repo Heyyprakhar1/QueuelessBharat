@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.domain.exceptions import DomainError, ResourceNotFoundError
 from app.domain.models import User
 from app.schemas.auth import (
+    AdminActivateUserRequest,
     AdminCreateUserRequest,
     CitizenAccessRequest,
     CitizenRegisterRequest,
@@ -170,8 +171,19 @@ async def create_privileged_user(
     try:
         user = await auth_svc.create_privileged_user(data)
     except DomainError as exc:
+        err_msg = str(exc)
+        if "already exists" in err_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=err_msg,
+            ) from exc
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=err_msg,
+        ) from exc
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc),
         ) from exc
     return UserResponse.model_validate(user)
@@ -202,14 +214,30 @@ async def activate_user(
     user_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
     current_admin: Annotated[User, Depends(get_current_admin)],
+    data: AdminActivateUserRequest | None = None,
 ) -> UserResponse:
     """Administrator-only: approve/activate a pending staff or inactive user account."""
+    if current_admin.id == user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Administrators cannot approve their own account",
+        )
     auth_svc = AuthService(db)
+    assigned_service_id = data.assigned_service_id if data else None
     try:
-        user = await auth_svc.activate_user(user_id)
+        user = await auth_svc.activate_user(
+            user_id,
+            assigned_service_id=assigned_service_id,
+            approver=current_admin,
+        )
     except ResourceNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except DomainError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
     return UserResponse.model_validate(user)

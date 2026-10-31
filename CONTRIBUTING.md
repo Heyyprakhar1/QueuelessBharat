@@ -8,9 +8,9 @@ To maintain code quality, security, and architectural integrity, all contributor
 
 ## 1. Getting Started & Principles
 
-- **Read the Architecture:** Before implementing features or making significant changes, review the foundational documentation in [`docs/architecture/`](file:///home/prakhar/Queless-Bharat/docs/architecture/) and [`docs/decisions/`](file:///home/prakhar/Queless-Bharat/docs/decisions/).
+- **Read the Architecture:** Before implementing features or making significant changes, review the foundational documentation in [`docs/architecture/`](file:///home/prakhar/QueuelessBharat/docs/architecture/) and [`docs/decisions/`](file:///home/prakhar/QueuelessBharat/docs/decisions/).
 - **Small, Focused Changes:** Submit small, incremental pull requests addressing one specific problem or feature rather than sprawling, monolithic changes.
-- **Architectural Alignment:** Significant architectural or technology changes must be proposed via an Architectural Decision Record (ADR) under [`docs/decisions/`](file:///home/prakhar/Queless-Bharat/docs/decisions/).
+- **Architectural Alignment:** Significant architectural or technology changes must be proposed via an Architectural Decision Record (ADR) under [`docs/decisions/`](file:///home/prakhar/QueuelessBharat/docs/decisions/).
 
 ---
 
@@ -69,4 +69,4 @@ When opening a Pull Request:
 
 - **Tests Required:** Any new domain logic, queue estimation changes, or API endpoints must be accompanied by unit and integration tests.
 - **Queue Correctness:** Tests must verify edge cases (zero active counters, concurrent updates, boundary values, transaction rollbacks).
-- **Keep Documentation Synchronized:** If code changes modify API schemas, configurations, or operational assumptions, update the corresponding documents under [`docs/`](file:///home/prakhar/Queless-Bharat/docs/).
+- **Keep Documentation Synchronized:** If code changes modify API schemas, configurations, or operational assumptions, update the corresponding documents under [`docs/`](file:///home/prakhar/QueuelessBharat/docs/).

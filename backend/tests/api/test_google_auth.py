@@ -212,12 +212,12 @@ class TestGoogleCitizenAuthentication:
     ):
         """Verifies staff accounts (OPERATOR/ADMIN) cannot login via citizen Google endpoint."""
         # Create an existing OPERATOR staff account
-        await make_user("operator.rajesh@queless.gov.in", role=UserRole.OPERATOR)
+        await make_user("operator.staff@queless.gov.in", role=UserRole.OPERATOR)
 
         payload = _mock_google_payload(
             sub="google-sub-operator-hacker",
-            email="operator.rajesh@queless.gov.in",
-            name="Operator Rajesh",
+            email="operator.staff@queless.gov.in",
+            name="Operator Staff",
         )
 
         with patch("google.oauth2.id_token.verify_oauth2_token", return_value=payload):

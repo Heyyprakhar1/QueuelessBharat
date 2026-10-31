@@ -3,22 +3,88 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  /* Slate neutral extensions */
   --color-slate-750: #26354a;
   --color-slate-850: #172033;
+
+  /* Ashoka Navy Civic Brand Palette */
+  --color-civic-navy-50: #f0f4f9;
+  --color-civic-navy-100: #d9e2ec;
+  --color-civic-navy-200: #bcccdc;
+  --color-civic-navy-300: #9fb3c8;
+  --color-civic-navy-400: #829ab1;
+  --color-civic-navy-500: #627d98;
+  --color-civic-navy-600: #486581;
+  --color-civic-navy-700: #334e68;
+  --color-civic-navy-800: #1b3554;
+  --color-civic-navy-900: #0b2545;
+  --color-civic-navy-950: #06152b;
+
+  /* Indian Civic Accents */
+  --color-civic-saffron: #ff9933;
+  --color-civic-saffron-muted: #ea580c;
+  --color-civic-saffron-subtle: #fff7ed;
+
+  --color-civic-green: #138808;
+  --color-civic-green-muted: #15803d;
+  --color-civic-green-subtle: #f0fdf4;
+
+  --color-civic-ashoka: #000080;
+
+  /* Semantic Dynamic Surfaces */
+  --color-surface-bg: var(--color-surface-bg);
+  --color-surface-card: var(--color-surface-card);
+  --color-surface-card-subtle: var(--color-surface-card-subtle);
+  --color-surface-border: var(--color-surface-border);
+  --color-surface-border-subtle: var(--color-surface-border-subtle);
+  --color-surface-border-strong: var(--color-surface-border-strong);
 }
 
 :root {
   font-family: 'Inter', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Nirmala UI', 'Mangal', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   color-scheme: light;
+
+  /* Light Theme Surface and Contrast Tokens */
+  --color-surface-bg: #f8fafc;
+  --color-surface-card: #ffffff;
+  --color-surface-card-subtle: #f8fafc;
+  --color-surface-border: #e2e8f0;
+  --color-surface-border-subtle: #f1f5f9;
+  --color-surface-border-strong: #cbd5e1;
+  --color-ring-focus: #1d4ed8;
+  --color-ring-offset: #ffffff;
 }
 
-:root.dark {
+:root.dark,
+.dark {
   color-scheme: dark;
+
+  /* Dark Theme Surface and Contrast Tokens */
+  --color-surface-bg: #0b1120;
+  --color-surface-card: #0f172a;
+  --color-surface-card-subtle: #172033;
+  --color-surface-border: #1e293b;
+  --color-surface-border-subtle: #334155;
+  --color-surface-border-strong: #475569;
+  --color-ring-focus: #3b82f6;
+  --color-ring-offset: #0f172a;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
+}
+
+/* Accessible prefers-reduced-motion treatment */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Subtle Indian Civic Tricolour Ambient Mesh Treatment */

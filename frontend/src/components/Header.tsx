@@ -41,14 +41,34 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  // Resolve visible display name with role-based neutral fallback if name is absent
+  const getDisplayName = (user: User): string => {
+    if (user.full_name?.trim()) {
+      return user.full_name.trim()
+    }
+    if (user.role === 'OPERATOR') {
+      return 'Operator'
+    }
+    if (user.role === 'ADMIN') {
+      return 'Administrator'
+    }
+    return user.email || 'Citizen'
+  }
+
   // Initials for avatar
-  const getInitials = (name?: string, email?: string): string => {
-    if (name) {
+  const getInitials = (name?: string, email?: string, role?: string): string => {
+    if (name?.trim()) {
       const parts = name.trim().split(/\s+/)
       if (parts.length >= 2) {
         return (parts[0][0] + parts[1][0]).toUpperCase()
       }
-      return name.slice(0, 2).toUpperCase()
+      return name.trim().slice(0, 2).toUpperCase()
+    }
+    if (role === 'OPERATOR') {
+      return 'OP'
+    }
+    if (role === 'ADMIN') {
+      return 'AD'
     }
     if (email) {
       return email.slice(0, 2).toUpperCase()
@@ -88,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
               id="tab-view-citizen"
               type="button"
               onClick={() => onSelectWorkspace('citizen')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer select-none ${
+              className={`px-3 py-1 rounded-lg transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                 currentWorkspace === 'citizen'
                   ? 'bg-white dark:bg-slate-700 text-blue-800 dark:text-blue-200 shadow-xs font-bold'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -100,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
               id="tab-view-operator"
               type="button"
               onClick={() => onSelectWorkspace('operator')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer select-none ${
+              className={`px-3 py-1 rounded-lg transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                 currentWorkspace === 'operator'
                   ? 'bg-white dark:bg-slate-700 text-blue-800 dark:text-blue-200 shadow-xs font-bold'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -113,7 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="tab-view-staff"
                 type="button"
                 onClick={() => onSelectWorkspace('staff')}
-                className={`px-3 py-1 rounded-lg transition cursor-pointer select-none ${
+                className={`px-3 py-1 rounded-lg transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 ${
                   currentWorkspace === 'staff'
                     ? 'bg-white dark:bg-slate-700 text-blue-800 dark:text-blue-200 shadow-xs font-bold'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -142,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
               value={language}
               onChange={(e) => setLanguage(e.target.value as Language)}
               aria-label={t('header.selectLanguage')}
-              className="text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5 font-medium transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5 font-medium transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
             >
               <option value="en">EN &bull; English</option>
               <option value="hi">HI &bull; हिन्दी</option>
@@ -165,7 +185,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? t('header.themeToggleToLight')
                 : t('header.themeToggleToDark')
             }
-            className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400"
           >
             {theme === 'dark' ? (
               <svg
@@ -204,7 +224,7 @@ export const Header: React.FC<HeaderProps> = ({
           {currentUser ? (
             <div ref={profileRef} className="relative">
               <div
-                className="flex items-center space-x-2 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-750 py-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 transition cursor-pointer select-none"
+                className="flex items-center space-x-2 bg-slate-100/90 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-750 py-1 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 onClick={() => setProfileOpen((prev) => !prev)}
                 role="button"
                 tabIndex={0}
@@ -219,16 +239,16 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 {/* Avatar with initials */}
                 <div className="w-6 h-6 rounded-full bg-blue-700 dark:bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 shadow-2xs">
-                  {getInitials(currentUser.full_name, currentUser.email)}
+                  {getInitials(currentUser.full_name, currentUser.email, currentUser.role)}
                 </div>
 
-                {/* Actual User Name */}
+                {/* Actual User Name / Role Fallback */}
                 <span
                   id="auth-user-badge"
                   className="text-xs font-semibold text-slate-800 dark:text-slate-200 max-w-[120px] truncate"
-                  title={currentUser.full_name || currentUser.email}
+                  title={getDisplayName(currentUser)}
                 >
-                  {currentUser.full_name || currentUser.email}
+                  {getDisplayName(currentUser)}
                 </span>
 
                 {/* Role Badge */}
@@ -266,7 +286,7 @@ export const Header: React.FC<HeaderProps> = ({
                     e.stopPropagation()
                     onLogout()
                   }}
-                  className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 ml-1.5 pl-1.5 border-l border-slate-300 dark:border-slate-600 cursor-pointer transition select-none"
+                  className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 ml-1.5 pl-1.5 border-l border-slate-300 dark:border-slate-600 cursor-pointer transition select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-500 rounded"
                 >
                   {t('common.signOut')}
                 </button>
@@ -280,7 +300,7 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <div className="px-3.5 py-2 border-b border-slate-100 dark:border-slate-700/80">
                     <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                      {currentUser.full_name || 'Citizen'}
+                      {getDisplayName(currentUser)}
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono">
                       {currentUser.email}
@@ -352,7 +372,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="btn-open-citizen-access"
                 type="button"
                 onClick={onOpenCitizenAccess}
-                className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white font-medium text-xs rounded-xl transition shadow-xs cursor-pointer select-none"
+                className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 active:bg-blue-900 dark:bg-blue-600 dark:hover:bg-blue-700 text-white font-medium text-xs rounded-xl transition shadow-xs cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 {t('header.citizenAccess')}
               </button>

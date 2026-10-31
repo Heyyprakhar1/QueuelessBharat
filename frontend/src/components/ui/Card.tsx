@@ -1,28 +1,43 @@
 import type React from 'react'
 
-interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: 'elevated' | 'flat' | 'outline' | 'subtle'
+  padding?: 'none' | 'sm' | 'md' | 'lg'
+  interactive?: boolean
   className?: string
   children: React.ReactNode
 }
 
 export const Card: React.FC<CardProps> = ({
   variant = 'elevated',
+  padding = 'md',
+  interactive = false,
   className = '',
   children,
   ...props
 }) => {
   const variantStyles = {
     elevated:
-      'bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors',
+      'bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs',
     flat: 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800',
     outline: 'bg-transparent border border-slate-300 dark:border-slate-750',
-    subtle: 'bg-slate-50 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-800',
+    subtle: 'bg-slate-50 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-800',
   }[variant]
+
+  const paddingStyles = {
+    none: 'p-0',
+    sm: 'p-3 sm:p-4',
+    md: 'p-5 sm:p-6',
+    lg: 'p-6 sm:p-8',
+  }[padding]
+
+  const interactiveStyles = interactive
+    ? 'cursor-pointer hover:shadow-sm hover:border-blue-400 dark:hover:border-blue-600 active:scale-[0.99] transition-all duration-150'
+    : 'transition-colors duration-150'
 
   return (
     <div
-      className={`rounded-2xl p-6 ${variantStyles} ${className}`}
+      className={`rounded-2xl ${variantStyles} ${paddingStyles} ${interactiveStyles} ${className}`}
       {...props}
     >
       {children}

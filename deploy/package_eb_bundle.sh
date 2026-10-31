@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Queueless Bharat — Elastic Beanstalk Bundle Packaging Script
+# QueuelessBharat — Elastic Beanstalk Bundle Packaging Script
 # ==============================================================================
 set -euo pipefail
 
@@ -21,7 +21,7 @@ TARGET_ZIP="${DIST_DIR}/${BUNDLE_NAME}"
 mkdir -p "${DIST_DIR}"
 
 echo "===================================================================="
-echo " Packaging Queueless Bharat Elastic Beanstalk Source Bundle"
+echo " Packaging QueuelessBharat Elastic Beanstalk Source Bundle"
 echo " Version: ${VERSION_TAG}"
 echo " Staging Directory: ${STAGE_DIR}"
 echo " Output Archive:    ${TARGET_ZIP}"

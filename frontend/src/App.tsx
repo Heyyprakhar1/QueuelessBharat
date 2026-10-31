@@ -26,6 +26,7 @@ import {
 } from './api/queue'
 import {
   AdminWorkspace,
+  Alert,
   AuthModal,
   ChakraWatermark,
   CitizenTokenDesk,
@@ -792,23 +793,16 @@ function AppContent() {
 
         {/* Route Access Notice Alert */}
         {routeAccessNotice && (
-          <div
-            id="route-access-notice"
-            role="alert"
-            className="m-4 sm:m-6 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/80 text-amber-900 dark:text-amber-200 text-xs sm:text-sm flex items-center justify-between gap-3 shadow-xs"
-          >
-            <div className="flex items-center space-x-2">
-              <span className="font-bold shrink-0">Access Restricted:</span>
-              <span>{routeAccessNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRouteAccessNotice(null)}
-              className="text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-100 font-bold px-2 py-1 rounded cursor-pointer"
-              aria-label="Dismiss notice"
+          <div className="m-4 sm:m-6">
+            <Alert
+              id="route-access-notice"
+              variant="warning"
+              onClose={() => setRouteAccessNotice(null)}
+              className="shadow-xs"
             >
-              ✕
-            </button>
+              <span className="font-bold shrink-0 mr-1">Access Restricted:</span>
+              <span>{routeAccessNotice}</span>
+            </Alert>
           </div>
         )}
 
@@ -830,16 +824,15 @@ function AppContent() {
           (currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN') ? (
           <main className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-5xl mx-auto w-full">
             {currentUser.role === 'OPERATOR' && !currentUser.assigned_service_id ? (
-              <div
+              <Alert
                 id="operator-unassigned-notice"
-                className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 space-y-2"
+                variant="warning"
+                title="Unassigned Operator Account"
+                className="p-6"
               >
-                <h3 className="font-bold text-base">Unassigned Operator Account</h3>
-                <p className="text-sm">
-                  Your account is registered as an Operator, but has not yet been assigned to a specific service desk counter.
-                  Please contact a System Administrator to assign your desk.
-                </p>
-              </div>
+                Your account is registered as an Operator, but has not yet been assigned to a specific service desk counter.
+                Please contact a System Administrator to assign your desk.
+              </Alert>
             ) : (
               <OperatorDesk
                 currentUser={currentUser}

@@ -204,15 +204,25 @@ export async function listUsers(isActive?: boolean): Promise<User[]> {
   return response.json()
 }
 
-export async function activateUser(userId: string): Promise<User> {
+export async function activateUser(
+  userId: string,
+  assignedServiceId?: string | null
+): Promise<User> {
   const token = getAuthToken()
-  const response = await fetchWithTimeout(`${API_BASE_URL}/api/v1/auth/admin/users/${userId}/activate`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  })
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/v1/auth/admin/users/${userId}/activate`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(
+        assignedServiceId ? { assigned_service_id: assignedServiceId } : {}
+      ),
+    }
+  )
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)

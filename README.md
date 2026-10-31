@@ -1,6 +1,6 @@
-# Queueless Bharat
+# QueuelessBharat
 
-**Know before you go.** Queueless Bharat is a civic-tech queue intelligence and management platform for discovering public service facilities, exploring services and counter capacities, and tracking wait-time projections across Indian administrative centers.
+**Know before you go.** QueuelessBharat is a civic-tech queue intelligence and management platform for discovering public service facilities, exploring services and counter capacities, and tracking wait-time projections across Indian administrative centers.
 
 ---
 
@@ -10,6 +10,7 @@
 - [Technology Stack](#technology-stack)
 - [Architecture & Request Flow](#architecture--request-flow)
 - [Local Development Setup](#local-development-setup)
+- [Local Demo Login Credentials](#local-demo-login-credentials)
 - [Configuration & Environment Variables](#configuration--environment-variables)
 - [Validation, Testing & Linting](#validation-testing--linting)
 - [CI/CD & Security Scanning](#cicd--security-scanning)
@@ -22,7 +23,7 @@
 
 ## Overview & Key Features
 
-Queueless Bharat empowers citizens with visibility into service queues and helps public administrators manage counter loads with transparent, deterministic metrics:
+QueuelessBharat empowers citizens with visibility into service queues and helps public administrators manage counter loads with transparent, deterministic metrics:
 
 - **Facility & Service Directory:** Discover municipal corporations, regional transport offices, and civil hospitals with structured service categories, active counters, and operating hours.
 - **Queue Lifecycle & Token Tracking:** Manage token states (`WAITING`, `CALLED`, `SERVING`, `COMPLETED`, `CANCELLED`) with role-based checks, idempotency, and Broken Object Level Authorization (BOLA) safeguards.
@@ -124,6 +125,21 @@ Citizens & Staff (Browser)
 
 ---
 
+## Local Demo Login Credentials
+
+> [!NOTE]
+> **Development & Testing Only:**
+> The following credentials are configured exclusively for seeded local development and automated testing environments. Production and staging environments strictly require unique, vaulted credentials.
+
+| Role | Email | Password | Access Scope |
+| :--- | :--- | :--- | :--- |
+| **Administrator** | `admin@queless.gov.in` | `queuelessbharat` | Full admin workspace, facility/service provisioning, user management |
+| **Operator** | `operator@queless.gov.in` | `queuelessbharat` | Assigned operator desk, token queue processing |
+| **Citizen (Password)** | `citizen@queless.gov.in` | `queuelessbharat` | Citizen portal token desk, tracking, and queue joins |
+| **Citizen (Google)** | Any verified Google account | *Passwordless* | OIDC verified citizen queue access (when enabled) |
+
+---
+
 ## Configuration & Environment Variables
 
 The application relies on environment variables for runtime configuration. Use safe placeholders and never commit production credentials or `.env` files to source control.
@@ -152,17 +168,31 @@ The application relies on environment variables for runtime configuration. Use s
 
 ### Backend Tests & Verification
 
-The backend test suite includes unit, API, concurrency, security, and database-backed integration tests. Database tests run against an isolated test database (e.g. `queless_test`) with fail-closed safety guards:
+The backend test suite includes unit, API, concurrency, security, and database-backed integration tests. Database tests run against an isolated test database (e.g. `queless_test`) with fail-closed safety guards.
+
+A repeatable test-container runner is provided to automatically provision an isolated test PostgreSQL container, apply migrations, run pytest, and clean up:
+
+```bash
+# Run all backend tests in an isolated ephemeral test container
+./scripts/run_test_db.sh
+
+# Or pass specific pytest arguments/paths
+./scripts/run_test_db.sh test tests/api/test_auth_security.py
+./scripts/run_test_db.sh test -k "auth"
+```
+
+Manual test execution against an existing running test database:
 
 ```bash
 cd backend
 
 # Execute all pytest suites
 TESTING=true \
-POSTGRES_PORT=5432 \
+POSTGRES_PORT=5433 \
 POSTGRES_DB=queless_test \
 POSTGRES_USER=queless_user \
-POSTGRES_PASSWORD=queless_password \
+POSTGRES_PASSWORD=queuelessbharat \
+EXPECTED_TEST_DB=queless_test \
 AUTH_SECRET_KEY=test-secret-key-at-least-32-characters-for-ci-tests! \
 ENVIRONMENT=development \
 pytest
@@ -207,7 +237,7 @@ The GitHub Actions workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.y
 
 ## Production Deployment Strategy
 
-Queueless Bharat supports containerized deployment on **AWS Elastic Beanstalk** (Docker on Amazon Linux 2023) paired with **Amazon RDS PostgreSQL**:
+QueuelessBharat supports containerized deployment on **AWS Elastic Beanstalk** (Docker on Amazon Linux 2023) paired with **Amazon RDS PostgreSQL**:
 
 ### Deployment Package Architecture
 
@@ -272,4 +302,4 @@ Contributions are welcome. Before submitting pull requests, ensure that:
 3. Frontend TypeScript compiles cleanly (`npm run build`).
 4. Sensitive credentials, real passwords, and local `.env` files are never committed.
 
-All rights reserved by the Queueless Bharat contributors.
+All rights reserved by the QueuelessBharat contributors.

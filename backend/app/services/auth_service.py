@@ -76,7 +76,16 @@ class AuthService:
         return user
 
     async def create_privileged_user(self, data: AdminCreateUserRequest) -> User:
-        """Administrator-only provisioning for privileged (OPERATOR, ADMIN) or scoped identities."""
+        """Administrator-only provisioning for privileged (OPERATOR, CITIZEN) or scoped identities.
+
+        Direct creation of ADMIN accounts is prohibited.
+        """
+        if data.role == UserRole.ADMIN:
+            raise DomainError(
+                "Direct administrator provisioning is prohibited. Administrator accounts "
+                "must be created through the secure bootstrap CLI or invitation lifecycle."
+            )
+
         # 1. Uniqueness check
         stmt = select(User).where(User.email == data.email.lower())
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
@@ -284,13 +293,50 @@ class AuthService:
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def activate_user(self, user_id: uuid.UUID) -> User:
-        """Activates a pending or inactive user identity."""
+    async def activate_user(
+        self,
+        user_id: uuid.UUID,
+        assigned_service_id: uuid.UUID | None = None,
+        approver: User | None = None,
+    ) -> User:
+        """Activates a pending or inactive user identity with atomic service assignment.
+
+        Invariants:
+        1. Approver cannot self-approve.
+        2. Target user identity must exist.
+        3. If target user is an OPERATOR, assigned_service_id is strictly required.
+        4. If assigned_service_id is provided, the referenced Service must exist.
+        5. Service assignment and account activation are committed atomically in one transaction.
+           If commit fails, the session is rolled back so neither change persists.
+        """
+        # Self-approval guard
+        if approver and approver.id == user_id:
+            raise DomainError("Administrators cannot self-approve their own account")
+
         stmt = select(User).where(User.id == user_id)
         user = (await self.session.execute(stmt)).scalar_one_or_none()
         if not user:
             raise ResourceNotFoundError("User", str(user_id))
+
+        # Enforce that OPERATOR accounts must be assigned to an operational service
+        if user.role == UserRole.OPERATOR:
+            if not assigned_service_id:
+                raise DomainError("Service assignment is required to activate an operator account")
+
+        if assigned_service_id:
+            svc_stmt = select(Service).where(Service.id == assigned_service_id)
+            service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
+            if not service:
+                raise ResourceNotFoundError("Service", str(assigned_service_id))
+            user.assigned_service_id = assigned_service_id
+
         user.is_active = True
-        await self.session.commit()
-        await self.session.refresh(user)
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(user)
+        except Exception:
+            await self.session.rollback()
+            raise
+
         return user

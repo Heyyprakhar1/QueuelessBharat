@@ -255,3 +255,19 @@ async def test_guard_passes_when_engine_binding_and_connection_match():
 
     result = await assert_safe_test_database(mock_session, settings=settings, testing_flag="true")
     assert result == "queless_demo_test"
+
+
+def test_guard_enforces_expected_test_db_match(monkeypatch):
+    """Passes when configured database matches EXPECTED_TEST_DB."""
+    monkeypatch.setenv("EXPECTED_TEST_DB", "queless_test")
+    settings = _build_test_settings(db_name="queless_test")
+    validated = validate_test_database_config(settings=settings, testing_flag="true")
+    assert validated == "queless_test"
+
+
+def test_guard_rejects_expected_test_db_mismatch(monkeypatch):
+    """Fails when configured database differs from EXPECTED_TEST_DB."""
+    monkeypatch.setenv("EXPECTED_TEST_DB", "queless_test")
+    settings = _build_test_settings(db_name="queless_demo_test")
+    with pytest.raises(UnsafeDatabaseOperationError, match="does not match EXPECTED_TEST_DB"):
+        validate_test_database_config(settings=settings, testing_flag="true")

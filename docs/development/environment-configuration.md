@@ -32,7 +32,7 @@ QueuelessBharat follows the [Twelve-Factor App](https://12factor.net/config) met
 ### Local Development
 - A version-controlled template file, `.env.example`, documents all required configuration variables, acceptable formats, and safe local default values.
 - Developers copy `.env.example` to `.env` for local execution.
-- The `.env` file is explicitly ignored in [`.gitignore`](file:///home/prakhar/Queless-Bharat/.gitignore) and is never committed to Git.
+- The `.env` file is explicitly ignored in [`.gitignore`](file:///home/prakhar/QueuelessBharat/.gitignore) and is never committed to Git.
 
 ### Staging and Production Cloud Deployments
 - Cloud runtime environments receive configuration through environment properties managed by AWS Elastic Beanstalk.

@@ -71,3 +71,29 @@ def decode_access_token(token: str) -> dict[str, Any]:
         options={"require": ["exp", "sub", "role"]},
         leeway=10,
     )
+
+
+def validate_admin_password_strength(password: str) -> None:
+    """Validates that an administrator password meets high-entropy security criteria.
+
+    Policy:
+    - Minimum length: 12 characters
+    - Maximum length: 128 characters
+    - At least one uppercase letter (A-Z)
+    - At least one lowercase letter (a-z)
+    - At least one numeric digit (0-9)
+    - At least one special symbol (!@#$%^&*()_+-=[]{}|;:,.<>?/~`'"\\)
+    """
+    if len(password) < 12:
+        raise ValueError("Admin password must be at least 12 characters long.")
+    if len(password) > 128:
+        raise ValueError("Admin password cannot exceed 128 characters.")
+    if not any(c.isupper() for c in password):
+        raise ValueError("Admin password must contain at least one uppercase letter.")
+    if not any(c.islower() for c in password):
+        raise ValueError("Admin password must contain at least one lowercase letter.")
+    if not any(c.isdigit() for c in password):
+        raise ValueError("Admin password must contain at least one numeric digit.")
+    special_chars = set("!@#$%^&*()_+-=[]{}|;:,.<>?/~`'\"\\")
+    if not any(c in special_chars for c in password):
+        raise ValueError("Admin password must contain at least one special character.")

@@ -81,7 +81,7 @@ async def make_user():
         full_name: str = "Test User",
         assigned_service_id: uuid.UUID | None = None,
         is_active: bool = True,
-        password: str = "testpassword123",
+        password: str = "queuelessbharat",
     ) -> tuple[User, str, dict[str, str]]:
         async with async_session_factory() as session:
             await assert_safe_test_database(session)

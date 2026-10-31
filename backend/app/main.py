@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.router import api_router
@@ -283,6 +283,12 @@ app.add_api_route("/health", check_health, methods=["GET"], include_in_schema=Fa
 
 # Mount versioned API routes
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+
+@app.api_route("/docs", methods=["GET", "HEAD"], include_in_schema=False)
+async def docs_redirect() -> RedirectResponse:
+    """Convenience redirect to Swagger documentation."""
+    return RedirectResponse(url=f"{settings.API_V1_STR}/docs")
 
 
 @app.get("/", include_in_schema=False)

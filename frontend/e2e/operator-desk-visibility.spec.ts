@@ -9,7 +9,7 @@ test.beforeAll(async ({ request }) => {
   const loginResp = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
     data: {
       email: 'admin@queless.gov.in',
-      password: 'AdminPass123!',
+      password: 'queuelessbharat',
     },
   })
   expect(loginResp.status()).toBe(200)
@@ -71,7 +71,7 @@ async function setupIsolatedServiceWithOperator(request: any, name: string) {
   })
 
   const opEmail = `op.desk.${svc.id.slice(0, 8)}@queless.gov.in`
-  const opPass = 'OperatorPass123!'
+  const opPass = 'queuelessbharat'
   await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
     headers: { Authorization: `Bearer ${adminToken}` },
     data: {
@@ -102,7 +102,7 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
-    await page.fill('#input-login-password', 'CitizenPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
@@ -168,10 +168,11 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'operator@queless.gov.in')
-    await page.fill('#input-login-password', 'OperatorPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
 
-    await expect(page.locator('#auth-user-badge')).toContainText('Desk Operator Rajesh')
+    await expect(page.locator('#auth-user-badge')).toHaveText('Operator')
+    await expect(page.locator('#auth-user-badge')).not.toContainText('Rajesh')
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
 
     // Operator Desk displays assigned service
@@ -222,7 +223,7 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
-    await page.fill('#input-login-password', 'CitizenPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -246,6 +247,7 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await page.fill('#input-login-password', opPass)
     await page.click('#btn-submit-login')
 
+    await expect(page.locator('#auth-user-badge')).toHaveText('Desk Operator Isolated')
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
 
     // Operator Desk displays empty active desk and 1 waiting session

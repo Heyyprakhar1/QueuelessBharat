@@ -11,6 +11,9 @@ Use a Compose-capable Elastic Beanstalk Docker platform branch (for example, a s
 ## Secrets and environment
 Never put a real `.env` file in Git or the EB ZIP. Use EB environment properties for non-secret configuration and supported Secrets Manager / Parameter Store references for sensitive values. The EB EC2 instance profile needs least-privilege read permissions. Variable names must match those referenced in Compose.
 
+**Non-Deployable Placeholders & Secret Safety**:
+All placeholder secrets in example files (such as `REPLACE_WITH_NEW_CRYPTOGRAPHICALLY_SECURE_SECRET_MIN_32_CHARS`) are strictly non-deployable. Backend startup enforces fail-closed validation: if `AUTH_SECRET_KEY` is empty, short (<32 chars), an insecure default, or contains template placeholder terms (e.g. `replace`, `placeholder`, `changeme`, `your_`, `example`) in `production` or `staging`, the application terminates immediately on startup. Operators must generate a new, unique cryptographically secure secret (e.g. via `openssl rand -hex 32`) and inject it via AWS Secrets Manager or EB environment properties. Never log, print, or commit production secrets.
+
 Required: `POSTGRES_SERVER`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `AUTH_SECRET_KEY`, and production `ALLOWED_ORIGINS`. Also set `POSTGRES_PORT`, `POSTGRES_DB`, and any OAuth variables as applicable. Keep `GOOGLE_AUTH_ENABLED=false` unless OAuth is configured. `SEED_DATA=false` is the production default. Review `RUN_MIGRATIONS` before each release.
 
 ## Private RDS

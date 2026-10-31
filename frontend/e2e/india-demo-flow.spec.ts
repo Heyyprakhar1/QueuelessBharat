@@ -8,7 +8,7 @@ test.describe('QueuelessBharat — M6.1 India Demo Coverage E2E Suite', () => {
     const loginResp = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
       data: {
         email: 'admin@queless.gov.in',
-        password: 'AdminPass123!',
+        password: 'queuelessbharat',
       },
     })
     expect(loginResp.status()).toBe(200)

@@ -2,9 +2,9 @@
 
 Populates:
 1. Platform test identities:
-   - Admin: admin@queless.gov.in / AdminPass123!
-   - Operator: operator@queless.gov.in / OperatorPass123!
-   - Citizen: citizen@queless.gov.in / CitizenPass123!
+   - Admin: admin@queless.gov.in / queuelessbharat
+   - Operator: operator@queless.gov.in / queuelessbharat
+   - Citizen: citizen@queless.gov.in / queuelessbharat
 2. Baseline test facility (Bhopal AIIMS Central Hospital)
 3. Verified representative facilities across 8 major Indian cities:
    - Pune (Showcase city)
@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.security import get_password_hash
 from app.db.session import async_session_factory
 from app.domain.enums import (
@@ -1669,8 +1670,27 @@ async def seed_service_scenario(
     )
 
 
+ALLOWED_SEED_ENVIRONMENTS: frozenset[str] = frozenset(
+    {"development", "dev", "test", "testing", "local"}
+)
+
+
 async def seed() -> None:
-    """Executes deterministic seed population."""
+    """Executes deterministic seed population.
+
+    Fail-closed security policy:
+    Seeding is strictly limited to explicitly recognized development and test environments.
+    Missing, empty, unknown, staging, or production environments immediately raise RuntimeError.
+    """
+    settings = get_settings()
+    raw_env = (getattr(settings, "ENVIRONMENT", None) or "").strip().lower()
+    if not raw_env or raw_env not in ALLOWED_SEED_ENVIRONMENTS:
+        raise RuntimeError(
+            f"Seed execution prohibited in '{settings.ENVIRONMENT}' environment! "
+            "Seeding is permitted only in explicitly recognized development/test environments. "
+            "Production/staging data must be bootstrapped via CLI or administrative tools."
+        )
+
     async with async_session_factory() as session:
         now = datetime.now(UTC)
 
@@ -1732,7 +1752,7 @@ async def seed() -> None:
         if not admin:
             admin = User(
                 email="admin@queless.gov.in",
-                hashed_password=get_password_hash("AdminPass123!"),
+                hashed_password=get_password_hash("queuelessbharat"),
                 full_name="System Administrator",
                 role=UserRole.ADMIN,
                 is_active=True,
@@ -1740,16 +1760,18 @@ async def seed() -> None:
             session.add(admin)
             print("Created admin: admin@queless.gov.in")
         else:
-            admin.hashed_password = get_password_hash("AdminPass123!")
-            admin.full_name = "System Administrator"
+            print(
+                "Admin account 'admin@queless.gov.in' already exists. "
+                "Preserving existing credentials."
+            )
 
         op_stmt = select(User).where(User.email == "operator@queless.gov.in")
         op = (await session.execute(op_stmt)).scalars().first()
         if not op:
             op = User(
                 email="operator@queless.gov.in",
-                hashed_password=get_password_hash("OperatorPass123!"),
-                full_name="Desk Operator Rajesh",
+                hashed_password=get_password_hash("queuelessbharat"),
+                full_name="",
                 role=UserRole.OPERATOR,
                 is_active=True,
                 assigned_service_id=bhopal_svc.id,
@@ -1757,15 +1779,15 @@ async def seed() -> None:
             session.add(op)
             print("Created operator: operator@queless.gov.in")
         else:
-            op.hashed_password = get_password_hash("OperatorPass123!")
-            op.full_name = "Desk Operator Rajesh"
+            op.hashed_password = get_password_hash("queuelessbharat")
+            op.full_name = ""
 
         cit_stmt = select(User).where(User.email == "citizen@queless.gov.in")
         cit = (await session.execute(cit_stmt)).scalars().first()
         if not cit:
             cit = User(
                 email="citizen@queless.gov.in",
-                hashed_password=get_password_hash("CitizenPass123!"),
+                hashed_password=get_password_hash("queuelessbharat"),
                 full_name="Citizen Amit Sharma",
                 role=UserRole.CITIZEN,
                 is_active=True,
@@ -1773,7 +1795,7 @@ async def seed() -> None:
             session.add(cit)
             print("Created citizen: citizen@queless.gov.in")
         else:
-            cit.hashed_password = get_password_hash("CitizenPass123!")
+            cit.hashed_password = get_password_hash("queuelessbharat")
             cit.full_name = "Citizen Amit Sharma"
 
         await session.flush()
@@ -1864,7 +1886,7 @@ async def seed() -> None:
                         now=now,
                     )
 
-        # Assign operator Rajesh to Admissions & Merit List Verification service
+        # Assign operator to Admissions & Merit List Verification service
         # for Pune showcase desk
         admissions_stmt = select(Service).where(
             Service.name == "Admissions & Merit List Verification"
@@ -1872,9 +1894,7 @@ async def seed() -> None:
         admissions_svc = (await session.execute(admissions_stmt)).scalars().first()
         if admissions_svc:
             op.assigned_service_id = admissions_svc.id
-            print(
-                f"Assigned operator Rajesh to service: {admissions_svc.name} ({admissions_svc.id})"
-            )
+            print(f"Assigned operator to service: {admissions_svc.name} ({admissions_svc.id})")
 
         await session.commit()
         print("\nDatabase seed completed successfully with verified India demo coverage.")

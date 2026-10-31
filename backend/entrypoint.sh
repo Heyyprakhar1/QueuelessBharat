@@ -42,7 +42,26 @@ fi
 
 # Run seed script if requested
 if [ "${SEED_DATA:-false}" = "true" ]; then
-    echo "Seeding initial platform data..."
+    # Fail closed: reject missing, empty, or whitespace-only ENVIRONMENT
+    if [ -z "${ENVIRONMENT:-}" ]; then
+        echo "ERROR: SEED_DATA=true was requested, but ENVIRONMENT is not set or empty." >&2
+        echo "Seed execution fails closed. Specify an explicit development/test environment." >&2
+        exit 1
+    fi
+
+    ENV_LOWER=$(echo "$ENVIRONMENT" | tr '[:upper:]' '[:lower:]' | xargs)
+    case "$ENV_LOWER" in
+        development|dev|test|testing|local)
+            # Explicitly recognized development/test environments
+            ;;
+        *)
+            echo "ERROR: SEED_DATA=true is forbidden in '${ENVIRONMENT}' environment." >&2
+            echo "Seeding is permitted only in explicitly recognized development/test environments." >&2
+            exit 1
+            ;;
+    esac
+
+    echo "Seeding initial platform data for environment: ${ENV_LOWER}..."
     python scripts/seed_data.py
     echo "Platform data seeded successfully."
 fi

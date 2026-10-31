@@ -7,6 +7,7 @@ import type {
   Service,
   UserQueueStatusResponse,
 } from '../types/queue'
+import { Alert, Badge, EmptyState } from './ui'
 
 interface OperatorDeskProps {
   currentUser: User | null
@@ -83,18 +84,16 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
             <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
               {t('operator.heading')}
             </span>
-            <span
+            <Badge
               id="operator-role-indicator"
-              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                isOperatorOrAdmin
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-              }`}
+              variant={isOperatorOrAdmin ? 'success' : 'warning'}
+              size="xs"
+              dot
             >
               {isOperatorOrAdmin
                 ? t('operator.authorized', { role: currentUser?.role || '' })
                 : t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })}
-            </span>
+            </Badge>
           </div>
           <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-1.5">
             <span className="text-slate-400">Desk Service:</span>
@@ -116,7 +115,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
             id="operator-service-select"
             value={selectedServiceId || ''}
             onChange={(e) => onSelectService(e.target.value)}
-            className="text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-1 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100"
+            className="text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-1 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {services.map((svc) => (
               <option key={svc.id} value={svc.id}>
@@ -135,7 +134,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
         {activeSession ? (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 animate-pulse">
+              <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                 COUNTER ACTIVE: IN SERVICE
               </span>
               <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -181,9 +180,11 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
           </div>
 
           {waitingSessions.length === 0 ? (
-            <div className="p-3 text-center rounded-lg bg-slate-100/60 dark:bg-slate-800/40 text-xs text-slate-500 italic">
-              No citizens currently waiting in line for this service.
-            </div>
+            <EmptyState
+              compact
+              title="No citizens waiting"
+              description="No citizens currently waiting in line for this service."
+            />
           ) : (
             <div
               id="operator-waiting-queue-list"
@@ -210,15 +211,15 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
                     </div>
 
                     <div className="flex items-center space-x-2 shrink-0">
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
+                      <Badge variant="warning" size="xs">
                         WAITING
-                      </span>
+                      </Badge>
                       {isOperatorOrAdmin && !activeSession && idx === 0 && (
                         <button
                           type="button"
                           onClick={() => onStartService(session.id)}
                           disabled={citizenLoading}
-                          className="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 transition cursor-pointer"
+                          className="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                         >
                           Call In
                         </button>
@@ -244,7 +245,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
               ? t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })
               : undefined
           }
-          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.callIntoService')}
         </button>
@@ -258,7 +259,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
               ? t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })
               : undefined
           }
-          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 active:bg-blue-900 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.finishService')}
         </button>
@@ -267,7 +268,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
           type="button"
           onClick={onRefreshStatus}
           disabled={citizenLoading}
-          className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
+          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.manualRefresh')}
         </button>
@@ -275,16 +276,12 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
 
       {/* 5. Feedback Notice */}
       {operatorMessage && (
-        <div
+        <Alert
           id="operator-message"
-          className={`p-2.5 rounded-lg text-xs font-medium border ${
-            operatorIsError
-              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-900'
-              : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900'
-          }`}
+          variant={operatorIsError ? 'error' : 'success'}
         >
           {operatorMessage}
-        </div>
+        </Alert>
       )}
     </div>
   )

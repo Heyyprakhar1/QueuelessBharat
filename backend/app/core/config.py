@@ -94,26 +94,49 @@ class Settings(BaseSettings):
     @field_validator("ENVIRONMENT")
     @classmethod
     def validate_environment(cls, v: str) -> str:
-        valid_envs = {"development", "staging", "production"}
-        v_clean = v.lower().strip()
-        if v_clean not in valid_envs:
-            raise ValueError(f"ENVIRONMENT must be one of: {valid_envs}")
+        canonical_envs = {"development", "test", "staging", "production"}
+        env_aliases = {
+            "dev": "development",
+            "local": "development",
+            "testing": "test",
+        }
+        v_clean = (v or "").lower().strip()
+        if v_clean in env_aliases:
+            v_clean = env_aliases[v_clean]
+        if v_clean not in canonical_envs:
+            raise ValueError(
+                f"ENVIRONMENT must be one of canonical environments: {sorted(canonical_envs)} "
+                f"(accepted aliases: {sorted(env_aliases.keys())})"
+            )
         return v_clean
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        """Fail closed if production/staging runs with default or weak secret key."""
+        """Fail closed if production/staging runs with default, weak, or placeholder secret key."""
         insecure_defaults = {
             "dev-insecure-secret-key-replace-in-production-min-32-chars-long!",
+            "your_cryptographically_secure_auth_secret_key_min_32_chars!",
+            "replace-with-secret-reference-value",
+            "replace-with-secrets-manager-value",
+            "replace_with_new_cryptographically_secure_secret_min_32_chars",
             "secret",
             "changeme",
             "password",
         }
         if self.ENVIRONMENT in ("production", "staging"):
-            if not self.AUTH_SECRET_KEY or self.AUTH_SECRET_KEY in insecure_defaults:
+            if not self.AUTH_SECRET_KEY or self.AUTH_SECRET_KEY.strip() in insecure_defaults:
                 raise ValueError(
                     "Production/staging environment requires a non-default, "
-                    "secure AUTH_SECRET_KEY. Current value is insecure or default."
+                    "secure AUTH_SECRET_KEY. Current value is insecure, a template placeholder, "
+                    "or default."
+                )
+            key_lower = self.AUTH_SECRET_KEY.lower().strip()
+            placeholder_patterns = ("replace", "placeholder", "changeme", "your_", "example")
+            if any(pattern in key_lower for pattern in placeholder_patterns):
+                raise ValueError(
+                    "Production/staging environment requires a newly generated, "
+                    "cryptographically secure AUTH_SECRET_KEY. "
+                    "Template placeholders and default strings are strictly non-deployable."
                 )
             if len(self.AUTH_SECRET_KEY) < 32:
                 raise ValueError(

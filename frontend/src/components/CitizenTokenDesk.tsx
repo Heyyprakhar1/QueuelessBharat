@@ -2,7 +2,7 @@ import type React from 'react'
 import { useLanguage } from '../i18n'
 import type { User } from '../types/auth'
 import type { Service, UserQueueStatusResponse } from '../types/queue'
-import { Alert, Badge, Button, Card, ChakraWatermark } from './ui'
+import { Alert, Badge, Button, Card, ChakraWatermark, EmptyState } from './ui'
 
 interface CitizenTokenDeskProps {
   currentUser: User | null
@@ -174,14 +174,11 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
             </div>
 
             {/* Empty State Banner */}
-            <div className="text-center p-3.5 rounded-xl border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-850/40 space-y-1">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {t('tokenPanel.noActiveToken')}
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {t('tokenPanel.noActiveTokenDesc')}
-              </p>
-            </div>
+            <EmptyState
+              compact
+              title={t('tokenPanel.noActiveToken')}
+              description={t('tokenPanel.noActiveTokenDesc')}
+            />
 
             <div className="space-y-3">
               <div>

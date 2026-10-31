@@ -71,7 +71,7 @@ class AdminCreateUserRequest(BaseModel):
 
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128, description="Minimum 8 characters")
-    full_name: str = Field(..., min_length=1, max_length=255)
+    full_name: str = Field(default="", max_length=255)
     role: UserRole = Field(
         default=UserRole.CITIZEN,
         description="Assigned role: CITIZEN, OPERATOR, or ADMIN",
@@ -79,6 +79,19 @@ class AdminCreateUserRequest(BaseModel):
     assigned_service_id: uuid.UUID | None = Field(
         default=None,
         description="Optional service assigned to operator for resource-level authorization",
+    )
+
+
+class AdminActivateUserRequest(BaseModel):
+    """Payload for administrator approving and activating a staff account."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    assigned_service_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "Assigned service identifier. Strictly required when approving an OPERATOR account."
+        ),
     )
 
 

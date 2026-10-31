@@ -34,7 +34,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-queless_password}
       POSTGRES_DB: ${POSTGRES_DB:-queless_db}
       DATABASE_URL: ${DATABASE_URL:-}
-      ENVIRONMENT: ${ENVIRONMENT:-development}
+      ENVIRONMENT: ${ENVIRONMENT:-}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       SEED_DATA: ${SEED_DATA:-false}
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-dev-insecure-secret-key-replace-in-production-min-32-chars-long!}

@@ -158,6 +158,14 @@ def validate_test_database_config(
                 f"'{configured_db}'."
             )
 
+    # 5. If EXPECTED_TEST_DB is specified, enforce strict exact match
+    expected_override = os.environ.get("EXPECTED_TEST_DB", "").strip()
+    if expected_override and configured_db.lower() != expected_override.lower():
+        raise UnsafeDatabaseOperationError(
+            f"Destructive test database operations aborted: Configured database '{configured_db}' "
+            f"does not match EXPECTED_TEST_DB '{expected_override}'."
+        )
+
     return configured_db
 
 
@@ -218,6 +226,13 @@ async def assert_safe_test_database(
         raise UnsafeDatabaseOperationError(
             f"Database target mismatch: Configured test database is '{expected_db}', "
             f"but active connection is connected to '{actual_db_clean}'."
+        )
+
+    expected_override = os.environ.get("EXPECTED_TEST_DB", "").strip()
+    if expected_override and actual_db_clean.lower() != expected_override.lower():
+        raise UnsafeDatabaseOperationError(
+            f"Active database connection is connected to '{actual_db_clean}', "
+            f"which does not match EXPECTED_TEST_DB '{expected_override}'."
         )
 
     return actual_db_clean

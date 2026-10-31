@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { requestStaffAccount } from '../api/auth'
 import { useLanguage } from '../i18n'
 import { GoogleSignInButton } from './GoogleSignInButton'
@@ -54,6 +54,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [staffRequestLoading, setStaffRequestLoading] = useState<boolean>(false)
   const [staffRequestError, setStaffRequestError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!isOpen) {
+      setIsStaffRequestMode(false)
+      setStaffRequestSuccess(null)
+      setStaffRequestError(null)
+    }
+  }, [isOpen])
+
   const handleStaffRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setStaffRequestLoading(true)
@@ -77,13 +85,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const fillOperatorDemo = () => {
     setAuthEmail('operator@queless.gov.in')
-    setAuthPassword('OperatorPass123!')
+    setAuthPassword('queuelessbharat')
     if (onClearAuthError) onClearAuthError()
   }
 
   const fillAdminDemo = () => {
     setAuthEmail('admin@queless.gov.in')
-    setAuthPassword('AdminPass123!')
+    setAuthPassword('queuelessbharat')
     if (onClearAuthError) onClearAuthError()
   }
 
@@ -122,6 +130,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               onClick={() => {
                 if (onClearAuthError) onClearAuthError()
+                setIsStaffRequestMode(false)
+                setStaffRequestSuccess(null)
+                setStaffRequestError(null)
                 onTabChange('staff')
               }}
               className={`text-xs sm:text-sm font-bold pb-1 cursor-pointer transition ${
@@ -269,7 +280,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="ramesh@queless.gov.in"
+                    placeholder="staff@queless.gov.in"
                     className="w-full text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>

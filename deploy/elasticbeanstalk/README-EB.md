@@ -11,6 +11,8 @@ Not inherently mandatory for a Compose-capable Docker platform if default platfo
 ## Secrets
 Never add a real `.env` to Git or the EB ZIP. Configure ordinary values as EB environment properties and secrets as supported Secrets Manager/Parameter Store references. Grant the EB EC2 instance profile least-privilege access. Names must match the variables referenced by Compose. Required secrets include `POSTGRES_PASSWORD` and `AUTH_SECRET_KEY`. Keep Google auth disabled unless configured.
 
+All placeholder values in `.env.example` templates are strictly non-deployable. Backend startup enforces fail-closed validation: if `AUTH_SECRET_KEY` is empty, fewer than 32 characters, an insecure default, or contains template placeholder patterns (such as `replace`, `placeholder`, `changeme`, `your_`, `example`) in `production` or `staging`, the backend will refuse to boot. Operators must generate a new, unique cryptographically secure secret (minimum 32 characters) using `openssl rand -hex 32` or provision it directly in AWS Secrets Manager. Never print or expose secrets in CI logs, issue trackers, or version control.
+
 ## Private RDS
 - RDS inbound TCP 5432 should allow only the EB instance security group.
 - Verify VPC routing and connectivity to the private endpoint.

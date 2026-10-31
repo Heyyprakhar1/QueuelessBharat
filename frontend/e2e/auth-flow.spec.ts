@@ -10,7 +10,7 @@ test.beforeAll(async ({ request }) => {
   const loginResp = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
     data: {
       email: 'admin@queless.gov.in',
-      password: 'AdminPass123!',
+      password: 'queuelessbharat',
     },
   })
   expect(loginResp.status()).toBe(200)
@@ -58,13 +58,13 @@ async function setupIsolatedService(request: any, name: string) {
 
   // Register dedicated operator assigned to this service for testing authorized counter actions
   const opEmail = `op.${svc.id.slice(0, 8)}@queless.gov.in`
-  const opPass = 'OperatorPass123!'
+  const opPass = 'queuelessbharat'
   await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
     headers: { Authorization: `Bearer ${adminToken}` },
     data: {
       email: opEmail,
       password: opPass,
-      full_name: 'Desk Operator Rajesh',
+      full_name: '',
       role: 'OPERATOR',
       assigned_service_id: svc.id,
     },
@@ -82,7 +82,7 @@ async function loginAsCitizenHelper(
   await page.click('#btn-open-citizen-access')
   await page.click('#tab-login')
   await page.fill('#input-login-email', email)
-  await page.fill('#input-login-password', 'CitizenPass123!')
+  await page.fill('#input-login-password', 'queuelessbharat')
   await page.click('#btn-submit-login')
   await expect(page.locator('#auth-user-badge')).toContainText(name)
   await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
@@ -126,7 +126,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
-    await page.fill('#input-login-password', 'CitizenPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
 
     // Verify UI reflects citizen identity and role
@@ -314,7 +314,8 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.fill('#input-login-password', opPass)
     await page.click('#btn-submit-login')
 
-    await expect(page.locator('#auth-user-badge')).toContainText('Desk Operator Rajesh')
+    await expect(page.locator('#auth-user-badge')).toHaveText('Operator')
+    await expect(page.locator('#auth-user-badge')).not.toContainText('Rajesh')
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
 
     // Operator is routed directly into Operator Workspace
@@ -382,7 +383,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#tab-register')
     await page.fill('#input-register-name', 'Citizen B Non-Owner')
     await page.fill('#input-register-email', uniqueB)
-    await page.fill('#input-register-password', 'CitizenBPass123!')
+    await page.fill('#input-register-password', 'queuelessbharat')
     await page.click('#btn-submit-register')
 
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen B Non-Owner')
@@ -506,7 +507,8 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.fill('#input-login-password', opPass)
     await page.click('#btn-submit-login')
 
-    await expect(page.locator('#auth-user-badge')).toContainText('Desk Operator Rajesh')
+    await expect(page.locator('#auth-user-badge')).toHaveText('Operator')
+    await expect(page.locator('#auth-user-badge')).not.toContainText('Rajesh')
     await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
 
     // 3. Operator starts service in Operator Workspace
@@ -620,7 +622,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
-    await page.fill('#input-login-password', 'CitizenPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
 
@@ -639,7 +641,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'admin@queless.gov.in')
-    await page.fill('#input-login-password', 'AdminPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
     await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
 
@@ -665,14 +667,172 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'operator@queless.gov.in')
-    await page.fill('#input-login-password', 'OperatorPass123!')
+    await page.fill('#input-login-password', 'queuelessbharat')
     await page.click('#btn-submit-login')
 
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
+    await expect(page.locator('#auth-user-badge')).toHaveText('Operator')
+    await expect(page.locator('#auth-user-badge')).not.toContainText('Rajesh')
     // Dedicated Operator Desk is mounted at top-level
     await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
     await expect(page.getByRole('strong')).toContainText('Admissions & Merit List Verification')
     // Token desk is NOT in DOM while in operator workspace
     await expect(page.locator('#citizen-token-desk-section')).toHaveCount(0)
+  })
+
+  test('Scenario 16: Operator identity displays neutral "Operator" fallback for unnamed accounts and real name for named profiles', async ({
+    page,
+    request,
+  }) => {
+    // 1. Unnamed operator displays neutral "Operator"
+    await page.goto('/')
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'operator@queless.gov.in')
+    await page.fill('#input-login-password', 'queuelessbharat')
+    await page.click('#btn-submit-login')
+
+    const userBadge = page.locator('#auth-user-badge')
+    await expect(userBadge).toBeVisible()
+    await expect(userBadge).toHaveText('Operator')
+    await expect(userBadge).not.toContainText('Rajesh')
+
+    // 2. Named operator displays their explicitly provided profile name
+    await page.click('#btn-logout')
+
+    const customOpEmail = `operator.custom.${Date.now()}@queless.gov.in`
+    const customOpPass = 'queuelessbharat'
+    const customOpName = 'Priya Sharma'
+    await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: {
+        email: customOpEmail,
+        password: customOpPass,
+        full_name: customOpName,
+        role: 'OPERATOR',
+      },
+    })
+
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', customOpEmail)
+    await page.fill('#input-login-password', customOpPass)
+    await page.click('#btn-submit-login')
+
+    await expect(page.locator('#auth-user-badge')).toHaveText(customOpName)
+    await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
+  })
+
+  test('P0 End-to-End: staff request -> Admin selects service and approves -> operator signs in -> operator desk access succeeds', async ({
+    page,
+    request,
+  }) => {
+    // 1. Setup isolated service for deterministic assignment and assertion
+    const isolatedSvcName = `Licence Counter Track ${Date.now()}`
+    const svcResp = await request.post(`${BACKEND_URL}/api/v1/services`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: {
+        location_id: locationId,
+        name: isolatedSvcName,
+        description: 'P0 Operator Approval Track',
+      },
+    })
+    expect(svcResp.status()).toBe(201)
+    const svc = await svcResp.json()
+    const serviceId = svc.id
+
+    const staffEmail = `staff.approval.${Date.now()}.${Math.random().toString(36).slice(2, 6)}@queless.gov.in`
+    const staffPassword = 'queuelessbharat'
+    const staffName = 'Officer Sunita Rao'
+
+    // 2. Staff self-service request through the UI
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.click('#btn-switch-staff-request')
+
+    await page.fill('#input-staff-request-name', staffName)
+    await page.fill('#input-staff-request-email', staffEmail)
+    await page.fill('#input-staff-request-password', staffPassword)
+    await page.fill('#input-staff-request-note', 'DL Renewal Service Desk')
+    await page.click('#btn-submit-staff-request')
+
+    // Confirmation message shown to requesting staff
+    await expect(page.getByText('Request Submitted', { exact: true })).toBeVisible()
+    await page.click('#btn-close-modal')
+
+    // 3. Pending operator attempts login before approval -> Rejected with 403 Forbidden
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', staffEmail)
+    await page.fill('#input-login-password', staffPassword)
+    await page.click('#btn-submit-login')
+
+    await expect(page.locator('#auth-error-msg')).toBeVisible()
+    await expect(page.locator('#auth-error-msg')).toContainText('Account Pending Approval')
+    await page.click('#btn-close-modal')
+
+    // 4. Admin logs in to approve the staff account
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'admin@queless.gov.in')
+    await page.fill('#input-login-password', 'queuelessbharat')
+    await page.click('#btn-submit-login')
+
+    await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
+
+    // Switch to Admin Workspace if not already active
+    if (await page.locator('#tab-view-staff').isVisible()) {
+      await page.click('#tab-view-staff')
+    }
+
+    // Locate the pending operator row
+    const opRow = page.locator('tr', { hasText: staffEmail })
+    await expect(opRow).toBeVisible()
+    await expect(opRow.locator('text=Pending Approval')).toBeVisible()
+
+    // 5. Admin opens approval modal
+    await opRow.locator('button[id^="btn-approve-"]').click()
+    await expect(page.locator('#approval-modal-title')).toBeVisible()
+    await expect(page.locator('#approval-modal-title')).toContainText('Approve Staff Operator')
+
+    // 6. Validation error: attempt to confirm without selecting a service
+    await page.click('#btn-confirm-approval')
+    await expect(page.locator('#modal-approval-error')).toBeVisible()
+    await expect(page.locator('#modal-approval-error')).toContainText(
+      'Please select a valid service desk before approving this operator.'
+    )
+
+    // 7. Admin selects the valid service and confirms approval
+    await page.selectOption('#select-operator-service', serviceId)
+    await page.click('#btn-confirm-approval')
+
+    // 8. Success feedback banner appears and table updates atomically
+    await expect(page.locator('#admin-success-banner')).toBeVisible()
+    await expect(page.locator('#admin-success-banner')).toContainText(staffName)
+    await expect(page.locator('#admin-success-banner')).toContainText(isolatedSvcName)
+
+    await expect(opRow.getByText('Active').first()).toBeVisible()
+    await expect(opRow.locator(`text=${isolatedSvcName}`)).toBeVisible()
+
+    // 9. Admin logs out
+    await page.click('#btn-logout')
+
+    // 10. Newly approved operator logs in successfully
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', staffEmail)
+    await page.fill('#input-login-password', staffPassword)
+    await page.click('#btn-submit-login')
+
+    // 11. Operator is routed to Operator Desk and access succeeds
+    await expect(page.locator('#auth-user-badge')).toContainText(staffName)
+    await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
+    await expect(page.locator('#operator-role-indicator')).toContainText('Authorized (OPERATOR)')
+
+    // Unassigned warning alert must NOT be present
+    await expect(page.locator('#operator-unassigned-notice')).toHaveCount(0)
+
+    // Assigned service title is visibly rendered at the top of Operator Desk
+    await expect(page.locator(`text=${isolatedSvcName}`)).toBeVisible()
   })
 })
