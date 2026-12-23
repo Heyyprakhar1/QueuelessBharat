@@ -8,8 +8,6 @@ import jwt
 
 from app.core.config import get_settings
 
-settings = get_settings()
-
 
 def get_password_hash(password: str) -> str:
     """Securely hashes plaintext password with salted bcrypt."""
@@ -39,6 +37,7 @@ def create_access_token(
     extra_claims: dict[str, Any] | None = None,
 ) -> str:
     """Creates a cryptographically signed HMAC-SHA256 JWT access token."""
+    settings = get_settings()
     now = datetime.now(UTC)
     if expires_delta:
         expire = now + expires_delta
@@ -64,6 +63,7 @@ def create_access_token(
 
 def decode_access_token(token: str) -> dict[str, Any]:
     """Decodes, verifies signature, and validates claims of an incoming JWT."""
+    settings = get_settings()
     return jwt.decode(
         token,
         settings.AUTH_SECRET_KEY,

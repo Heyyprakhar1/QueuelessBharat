@@ -24,11 +24,17 @@ def _build_test_settings(
     env: str = "development",
     database_url: str | None = None,
 ) -> Settings:
+    origins = (
+        ["https://app.queuelessbharat.gov.in"]
+        if env in ("production", "staging")
+        else ["http://localhost:5173"]
+    )
     return Settings(
         ENVIRONMENT=env,
         POSTGRES_DB=db_name,
         DATABASE_URL=database_url,
         AUTH_SECRET_KEY="mock-secure-test-secret-key-that-is-at-least-32-characters-long!",
+        ALLOWED_ORIGINS=origins,
     )
 
 

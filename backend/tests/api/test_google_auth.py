@@ -414,17 +414,22 @@ class TestGoogleCitizenAuthentication:
             name="Beta User",
         )
 
-        async def sign_in_worker(payload: dict):
+        async def sign_in_worker(token_val: str):
             async with async_session_factory() as session:
                 svc = AuthService(session)
-                with patch("google.oauth2.id_token.verify_oauth2_token", return_value=payload):
-                    return await svc.authenticate_google_user("dummy.id.token")
+                return await svc.authenticate_google_user(token_val)
 
-        results = await asyncio.gather(
-            sign_in_worker(payload_a),
-            sign_in_worker(payload_b),
-            return_exceptions=True,
-        )
+        with patch(
+            "google.oauth2.id_token.verify_oauth2_token",
+            side_effect=lambda tok, *_args, **_kwargs: (
+                payload_a if tok == "token.alpha" else payload_b
+            ),
+        ):
+            results = await asyncio.gather(
+                sign_in_worker("token.alpha"),
+                sign_in_worker("token.beta"),
+                return_exceptions=True,
+            )
 
         # Exactly one must succeed and one must fail with DomainError
         successes = [r for r in results if not isinstance(r, Exception)]
@@ -573,3 +578,271 @@ class TestGoogleCitizenAuthentication:
         assert user_a.role == UserRole.CITIZEN
         assert isinstance(exc_b, DomainError)
         assert "silent account linking is disabled" in str(exc_b).lower()
+
+    async def test_google_verification_non_blocking_bounded_timeout_and_sanitized_errors(
+        self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Google ID token verification runs off the event loop with bounded HTTP timeout
+        and never leaks internal transport or certificate error details to callers.
+        """
+        import threading
+        import time
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS", 0.5)
+
+        seen_thread_ids: list[int] = []
+        seen_timeouts: list[float | None] = []
+        loop_thread_id = threading.get_ident()
+
+        def capturing_verify(token_str: str, request_adapter, audience: str):
+            seen_thread_ids.append(threading.get_ident())
+            # Inspect per-call session request adapter timeout via wrapped Request
+            with patch.object(
+                request_adapter.session,
+                "request",
+                side_effect=lambda *a, **kw: seen_timeouts.append(kw.get("timeout")),
+            ):
+                try:
+                    request_adapter("https://www.googleapis.com/oauth2/v3/certs")
+                except Exception:
+                    pass
+            return _mock_google_payload(
+                sub="google-sub-thread-check",
+                email="thread.citizen@example.com",
+                name="Thread Safe Citizen",
+            )
+
+        with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=capturing_verify):
+            resp = await client.post(
+                "/api/v1/auth/google",
+                json={"id_token": "valid.threaded.token"},
+            )
+
+        assert resp.status_code == 200
+        assert len(seen_thread_ids) == 1
+        assert seen_thread_ids[0] != loop_thread_id
+        assert seen_timeouts == [0.5]
+
+        # Simulate stalled upstream verification exceeding bounded async wait timeout
+        def slow_verify(*_args, **_kwargs):
+            time.sleep(2.0)
+            return _mock_google_payload()
+
+        with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=slow_verify):
+            timeout_resp = await client.post(
+                "/api/v1/auth/google",
+                json={"id_token": "stalled.token"},
+            )
+        assert timeout_resp.status_code == 401
+        assert "network/provider error" in timeout_resp.json()["detail"].lower()
+
+        # Verify internal transport exception text is NOT echoed to clients
+        with patch(
+            "google.oauth2.id_token.verify_oauth2_token",
+            side_effect=TransportError("internal-proxy-secret-hostname.corp:8443 TLS traceback"),
+        ):
+            leak_resp = await client.post(
+                "/api/v1/auth/google",
+                json={"id_token": "transport.leak.token"},
+            )
+        assert leak_resp.status_code == 401
+        detail = leak_resp.json()["detail"]
+        assert "internal-proxy-secret-hostname" not in detail
+        assert "8443" not in detail
+
+    async def test_google_verification_timeout_holds_capacity_until_worker_exits(
+        self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Timing out or hitting capacity limits does not prematurely release worker permits
+        while stalled threads are still executing, and bounds pending waiters deterministically.
+        """
+        import threading
+        import time
+
+        from app.core import google_auth
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS", 0.05)
+        monkeypatch.setattr(google_auth, "_MAX_CONCURRENT_GOOGLE_VERIFICATIONS", 2)
+        monkeypatch.setattr(google_auth, "_MAX_PENDING_GOOGLE_VERIFICATIONS", 1)
+
+        lock = threading.Lock()
+        entered_count = 0
+        active_in_mock = 0
+        max_seen_in_mock = 0
+        both_entered = threading.Event()
+        release_stalled = threading.Event()
+
+        def stalled_verify(*_args, **_kwargs):
+            nonlocal entered_count, active_in_mock, max_seen_in_mock
+            with lock:
+                entered_count += 1
+                active_in_mock += 1
+                max_seen_in_mock = max(max_seen_in_mock, active_in_mock)
+                if entered_count >= 2:
+                    both_entered.set()
+            try:
+                release_stalled.wait(timeout=10.0)
+            finally:
+                with lock:
+                    active_in_mock -= 1
+            return _mock_google_payload(
+                sub="google-sub-recovery",
+                email="recovered.citizen@example.com",
+            )
+
+        try:
+            with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=stalled_verify):
+                t1 = asyncio.create_task(
+                    client.post("/api/v1/auth/google", json={"id_token": "stall-1"})
+                )
+                t2 = asyncio.create_task(
+                    client.post("/api/v1/auth/google", json={"id_token": "stall-2"})
+                )
+                resp1, resp2 = await asyncio.gather(t1, t2)
+
+            assert resp1.status_code == 401
+            assert resp2.status_code == 401
+            assert both_entered.is_set()
+            assert max_seen_in_mock == 2
+
+            # Timed-out workers are still blocked inside stalled_verify -> slots remain occupied.
+            stats_while_stalled = google_auth.get_verification_concurrency_stats()
+            assert stats_while_stalled["active"] == 2
+
+            # Subsequent burst while workers remain stalled must NOT launch additional threads
+            # and must cap pending waiters at max_pending=1.
+            with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=stalled_verify):
+                burst = await asyncio.gather(
+                    client.post("/api/v1/auth/google", json={"id_token": "burst-1"}),
+                    client.post("/api/v1/auth/google", json={"id_token": "burst-2"}),
+                    client.post("/api/v1/auth/google", json={"id_token": "burst-3"}),
+                )
+            assert all(r.status_code == 401 for r in burst)
+            assert entered_count == 2
+            assert max_seen_in_mock == 2
+        finally:
+            release_stalled.set()
+
+        # Wait deterministically until both background workers finish and release their slots.
+        deadline = time.monotonic() + 3.0
+        while google_auth.get_verification_concurrency_stats()["active"] > 0:
+            if time.monotonic() >= deadline:
+                pytest.fail("Timed-out verification workers failed to release capacity slots")
+            await asyncio.sleep(0.02)
+
+        stats_after_release = google_auth.get_verification_concurrency_stats()
+        assert stats_after_release["active"] == 0
+        assert stats_after_release["pending"] == 0
+
+        # Capacity recovered cleanly for valid subsequent authentication.
+        with patch(
+            "google.oauth2.id_token.verify_oauth2_token",
+            return_value=_mock_google_payload(
+                sub="google-sub-post-recovery",
+                email="post.recovery@example.com",
+            ),
+        ):
+            ok_resp = await client.post(
+                "/api/v1/auth/google",
+                json={"id_token": "healthy.after.recovery"},
+            )
+        assert ok_resp.status_code == 200
+
+    async def test_google_verification_cancellation_and_bounded_concurrency(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Cancellation before execution frees pending/queued state while cancellation of an
+        in-flight thread keeps its active slot reserved until thread exit. Normal concurrent
+        requests are throttled within _MAX_CONCURRENT_GOOGLE_VERIFICATIONS without leakage.
+        """
+        import threading
+        import time
+
+        from app.core import google_auth
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "GOOGLE_CLIENT_ID", TEST_CLIENT_ID)
+        monkeypatch.setattr(settings, "GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS", 2.0)
+        monkeypatch.setattr(google_auth, "_MAX_CONCURRENT_GOOGLE_VERIFICATIONS", 1)
+        monkeypatch.setattr(google_auth, "_MAX_PENDING_GOOGLE_VERIFICATIONS", 2)
+
+        started_first = threading.Event()
+        release_first = threading.Event()
+
+        def blocking_first(*_args, **_kwargs):
+            started_first.set()
+            release_first.wait(timeout=10.0)
+            return _mock_google_payload(sub="cancel-sub-1", email="cancel1@example.com")
+
+        try:
+            with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=blocking_first):
+                running_task = asyncio.create_task(
+                    google_auth.async_verify_google_id_token("running-token")
+                )
+                for _ in range(100):
+                    if started_first.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                assert started_first.is_set()
+
+                # Start a pending waiter, then cancel it before it ever touches a worker thread
+                waiter_task = asyncio.create_task(
+                    google_auth.async_verify_google_id_token("queued-token")
+                )
+                await asyncio.sleep(0.02)
+                assert google_auth.get_verification_concurrency_stats()["pending"] == 1
+                waiter_task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiter_task
+                assert google_auth.get_verification_concurrency_stats()["pending"] == 0
+
+                # Cancel the running coroutine while blocking_first is still stuck in worker thread
+                running_task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await running_task
+
+                # Slot MUST still be held because blocking_first has not exited yet!
+                assert google_auth.get_verification_concurrency_stats()["active"] == 1
+        finally:
+            release_first.set()
+
+        deadline = time.monotonic() + 3.0
+        while google_auth.get_verification_concurrency_stats()["active"] > 0:
+            if time.monotonic() >= deadline:
+                pytest.fail("Cancelled in-flight worker failed to release capacity slot")
+            await asyncio.sleep(0.02)
+
+        # Now verify 6 concurrent healthy requests with max_concurrent=2, max_pending=6
+        monkeypatch.setattr(google_auth, "_MAX_CONCURRENT_GOOGLE_VERIFICATIONS", 2)
+        monkeypatch.setattr(google_auth, "_MAX_PENDING_GOOGLE_VERIFICATIONS", 6)
+        conc_lock = threading.Lock()
+        active_workers = 0
+        max_workers_seen = 0
+
+        def valid_slow_verify(token_str: str, _adapter, audience: str):
+            nonlocal active_workers, max_workers_seen
+            with conc_lock:
+                active_workers += 1
+                max_workers_seen = max(max_workers_seen, active_workers)
+            try:
+                time.sleep(0.04)
+            finally:
+                with conc_lock:
+                    active_workers -= 1
+            return _mock_google_payload(
+                sub=f"sub-{token_str}",
+                email=f"{token_str}@example.com",
+            )
+
+        with patch("google.oauth2.id_token.verify_oauth2_token", side_effect=valid_slow_verify):
+            results = await asyncio.gather(
+                *[google_auth.async_verify_google_id_token(f"tok{i}") for i in range(6)]
+            )
+
+        assert len(results) == 6
+        assert max_workers_seen <= 2
+        stats_final = google_auth.get_verification_concurrency_stats()
+        assert stats_final["active"] == 0
+        assert stats_final["pending"] == 0

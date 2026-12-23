@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.google_auth import verify_google_id_token
+from app.core.google_auth import async_verify_google_id_token
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.domain.enums import UserRole
 from app.domain.exceptions import DomainError, ResourceNotFoundError
@@ -153,7 +153,7 @@ class AuthService:
         - Prevents silent account linking on email collision with password accounts.
         - Concurrency-safe: handles race conditions during initial registration.
         """
-        payload = verify_google_id_token(id_token_str)
+        payload = await async_verify_google_id_token(id_token_str)
         sub = payload["sub"]
         email = payload["email"]
         full_name = payload["name"]

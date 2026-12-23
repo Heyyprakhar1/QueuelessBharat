@@ -71,3 +71,25 @@ async def test_hsts_emitted_in_production_https(monkeypatch):
         hsts = response.headers.get("Strict-Transport-Security")
         assert hsts is not None
         assert "max-age=31536000" in hsts
+
+
+@pytest.mark.asyncio
+async def test_hsts_behind_trusted_vs_untrusted_proxy_forwarded_proto(monkeypatch):
+    """X-Forwarded-Proto: https triggers HSTS only when from an explicitly trusted proxy."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ENABLE_HSTS", False)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+    monkeypatch.setattr(settings, "TRUSTED_PROXIES", ["10.0.0.1"])
+
+    untrusted_transport = ASGITransport(app=app, client=("198.51.100.5", 1234))
+    async with AsyncClient(transport=untrusted_transport, base_url="http://test") as client:
+        untrusted_resp = await client.get("/health", headers={"X-Forwarded-Proto": "https"})
+        assert "Strict-Transport-Security" not in untrusted_resp.headers
+
+    trusted_transport = ASGITransport(app=app, client=("10.0.0.1", 1234))
+    async with AsyncClient(transport=trusted_transport, base_url="http://test") as client:
+        trusted_resp = await client.get("/health", headers={"X-Forwarded-Proto": "https"})
+        hsts = trusted_resp.headers.get("Strict-Transport-Security") or ""
+        assert "max-age=31536000" in hsts
+        assert "includeSubDomains" in hsts

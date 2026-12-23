@@ -35,25 +35,81 @@ def is_trusted_proxy(ip_str: str, trusted_proxies: Sequence[str]) -> bool:
     if not ip_str or ip_str == "unknown_client":
         return False
     try:
-        ip = ipaddress.ip_address(ip_str)
+        ip = ipaddress.ip_address(ip_str.strip())
     except ValueError:
         return False
 
     for proxy_pattern in trusted_proxies:
         proxy_pattern = proxy_pattern.strip()
-        if not proxy_pattern:
+        if not proxy_pattern or proxy_pattern == "*":
             continue
         try:
             if "/" in proxy_pattern:
-                if ip in ipaddress.ip_network(proxy_pattern, strict=False):
+                network = ipaddress.ip_network(proxy_pattern, strict=False)
+                if network.prefixlen == 0:
+                    continue
+                if ip in network:
                     return True
             else:
                 if ip == ipaddress.ip_address(proxy_pattern):
                     return True
         except ValueError:
-            if ip_str == proxy_pattern:
-                return True
+            continue
     return False
+
+
+_MAX_FORWARDED_HOPS = 32
+
+
+def resolve_client_ip(request: Request) -> str:
+    """Resolves caller IP conservatively using right-to-left trusted-proxy walking.
+
+    - Discards X-Forwarded-For unless TRUST_PROXY_HEADERS is True AND the direct
+      connecting socket belongs to TRUSTED_PROXIES.
+    - Walks multiple-hop chains from right to left, stripping known trusted proxies
+      and stopping at the first untrusted client IP.
+    - Falls back to direct socket IP on missing, empty, or malformed trailing hops.
+    """
+    settings = get_settings()
+    direct_ip_raw = request.client.host if request.client and request.client.host else ""
+    try:
+        direct_ip = (
+            str(ipaddress.ip_address(direct_ip_raw.strip())) if direct_ip_raw else "unknown_client"
+        )
+    except ValueError:
+        direct_ip = direct_ip_raw.strip() or "unknown_client"
+
+    if not settings.TRUST_PROXY_HEADERS or not is_trusted_proxy(
+        direct_ip, settings.TRUSTED_PROXIES
+    ):
+        return direct_ip
+
+    # Collect all X-Forwarded-For headers consistently (handles repeated headers safely)
+    raw_headers = request.headers.getlist("x-forwarded-for")
+    if not raw_headers:
+        return direct_ip
+
+    hops: list[str] = []
+    for header_val in raw_headers:
+        hops.extend(part.strip() for part in header_val.split(","))
+
+    if not hops or len(hops) > _MAX_FORWARDED_HOPS or any(part == "" for part in hops):
+        return direct_ip
+
+    last_trusted_hop: str | None = None
+    for candidate in reversed(hops):
+        try:
+            normalized = str(ipaddress.ip_address(candidate))
+        except ValueError:
+            # Malformed hop along the trusted boundary cannot be trusted -> fallback to socket
+            return direct_ip
+        if is_trusted_proxy(normalized, settings.TRUSTED_PROXIES):
+            last_trusted_hop = normalized
+            continue
+        return normalized
+
+    # All hops were explicitly trusted proxies; attribute to earliest trusted hop in chain
+    return last_trusted_hop or direct_ip
 
 
 class SlidingWindowRateLimiter:
@@ -89,27 +145,7 @@ class SlidingWindowRateLimiter:
         return evicted
 
     def _get_client_key(self, request: Request) -> str:
-        settings = get_settings()
-        direct_ip = (
-            request.client.host if request.client and request.client.host else "unknown_client"
-        )
-
-        # Explicit Trusted Proxy Enforcement:
-        # Only parse X-Forwarded-For if TRUST_PROXY_HEADERS is explicitly enabled
-        # AND the direct connecting socket IP is within the configured TRUSTED_PROXIES list.
-        if settings.TRUST_PROXY_HEADERS and is_trusted_proxy(direct_ip, settings.TRUSTED_PROXIES):
-            forwarded = request.headers.get("x-forwarded-for")
-            if forwarded:
-                candidate_ip = forwarded.split(",")[0].strip()
-                try:
-                    # Validate candidate is a syntactically valid IP address
-                    ipaddress.ip_address(candidate_ip)
-                    return f"{self.scope}:{candidate_ip}"
-                except ValueError:
-                    # Ignore malformed or spoofed forwarded IP and fallback to direct socket
-                    pass
-
-        return f"{self.scope}:{direct_ip}"
+        return f"{self.scope}:{resolve_client_ip(request)}"
 
     async def __call__(self, request: Request) -> None:
         import os

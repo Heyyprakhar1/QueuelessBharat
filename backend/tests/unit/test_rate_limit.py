@@ -216,3 +216,85 @@ class TestRateLimiter:
         assert "test_evict:old_client_2" not in limiter.records
         assert "test_evict:active_client" in limiter.records
         assert len(limiter.records) == 1
+
+    async def test_forged_leftmost_forwarded_for_does_not_spoof_client_identity(self, monkeypatch):
+        """Client behind trusted proxy cannot spoof IP by prepending forged X-Forwarded-For."""
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        settings = get_settings()
+        monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+        monkeypatch.setattr(settings, "TRUSTED_PROXIES", ["127.0.0.1", "10.0.0.0/8"])
+
+        limiter = SlidingWindowRateLimiter(
+            max_requests=2, window_seconds=60, scope="test_xff_spoof"
+        )
+        # Attacker at real IP 198.51.100.42 sends forged left-most IP, proxy appends 198.51.100.42
+        req1 = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"1.1.1.1, 198.51.100.42, 10.0.0.5")],
+        )
+        req2 = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"8.8.8.8, 198.51.100.42, 10.0.0.9")],
+        )
+        req3 = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"9.9.9.9, 198.51.100.42, 10.0.0.2")],
+        )
+
+        # All 3 share the SAME real client IP 198.51.100.42 regardless of spoofed prefixes!
+        assert limiter._get_client_key(req1) == "test_xff_spoof:198.51.100.42"
+        await limiter(req1)
+        await limiter(req2)
+        with pytest.raises(HTTPException) as exc:
+            await limiter(req3)
+        assert exc.value.status_code == 429
+
+    async def test_multiple_xff_headers_and_malformed_chains(self, monkeypatch):
+        """Duplicate headers, trailing empty entries, trailing bad hops, and long chains
+        are handled conservatively without allowing identity forgery.
+        """
+        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        settings = get_settings()
+        monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+        monkeypatch.setattr(settings, "TRUSTED_PROXIES", ["127.0.0.1", "10.0.0.0/8"])
+
+        limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=60, scope="test_chains")
+
+        # Duplicate headers combined right-to-left resolve real peer hop before trusted ALB
+        req_multi_header = make_mock_request(
+            "127.0.0.1",
+            headers=[
+                (b"x-forwarded-for", b"4.4.4.4"),
+                (b"x-forwarded-for", b"203.0.113.88, 10.0.0.3"),
+            ],
+        )
+        assert limiter._get_client_key(req_multi_header) == "test_chains:203.0.113.88"
+
+        # Empty trailing segment -> fall back to connecting socket
+        req_trailing_comma = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"203.0.113.88, ")],
+        )
+        assert limiter._get_client_key(req_trailing_comma) == "test_chains:127.0.0.1"
+
+        # Malformed hop -> fall back to connecting socket
+        req_bad_hop = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"203.0.113.88, unknown")],
+        )
+        assert limiter._get_client_key(req_bad_hop) == "test_chains:127.0.0.1"
+
+        # Excessively long header chain (> 32 hops) -> fall back to connecting socket
+        excessive_hops = ", ".join(["203.0.113.10"] * 35)
+        req_excessive = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", excessive_hops.encode("ascii"))],
+        )
+        assert limiter._get_client_key(req_excessive) == "test_chains:127.0.0.1"
+
+        # All hops inside TRUSTED_PROXIES -> resolves earliest trusted hop
+        req_all_trusted = make_mock_request(
+            "127.0.0.1",
+            headers=[(b"x-forwarded-for", b"10.0.0.4, 10.0.0.1")],
+        )
+        assert limiter._get_client_key(req_all_trusted) == "test_chains:10.0.0.4"

@@ -53,14 +53,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [staffRequestSuccess, setStaffRequestSuccess] = useState<string | null>(null)
   const [staffRequestLoading, setStaffRequestLoading] = useState<boolean>(false)
   const [staffRequestError, setStaffRequestError] = useState<string | null>(null)
+  const [googleAuthError, setGoogleAuthError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isOpen) {
       setIsStaffRequestMode(false)
       setStaffRequestSuccess(null)
       setStaffRequestError(null)
+      setGoogleAuthError(null)
     }
   }, [isOpen])
+
+  const clearAllAuthErrors = () => {
+    setGoogleAuthError(null)
+    if (onClearAuthError) onClearAuthError()
+  }
+
+  const displayedAuthError = authError || googleAuthError
+
+  const handleGoogleSuccess = async (idToken: string) => {
+    setGoogleAuthError(null)
+    await onGoogleSignIn(idToken)
+  }
 
   const handleStaffRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -83,16 +97,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }
 
-  const fillOperatorDemo = () => {
-    setAuthEmail('operator@queless.gov.in')
+  const fillDemoCredentials = (demoRole: 'operator' | 'admin') => {
+    if (!import.meta.env.DEV) return
+    setAuthEmail(
+      demoRole === 'operator' ? 'operator@queless.gov.in' : 'admin@queless.gov.in'
+    )
     setAuthPassword('queuelessbharat')
-    if (onClearAuthError) onClearAuthError()
-  }
-
-  const fillAdminDemo = () => {
-    setAuthEmail('admin@queless.gov.in')
-    setAuthPassword('queuelessbharat')
-    if (onClearAuthError) onClearAuthError()
+    clearAllAuthErrors()
   }
 
   if (!isOpen) return null
@@ -114,7 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               id="tab-citizen"
               type="button"
               onClick={() => {
-                if (onClearAuthError) onClearAuthError()
+                clearAllAuthErrors()
                 onTabChange('citizen')
               }}
               className={`text-xs sm:text-sm font-bold pb-1 cursor-pointer transition ${
@@ -129,7 +140,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               id="tab-login"
               type="button"
               onClick={() => {
-                if (onClearAuthError) onClearAuthError()
+                clearAllAuthErrors()
                 setIsStaffRequestMode(false)
                 setStaffRequestSuccess(null)
                 setStaffRequestError(null)
@@ -147,7 +158,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               id="tab-register"
               type="button"
               onClick={() => {
-                if (onClearAuthError) onClearAuthError()
+                clearAllAuthErrors()
                 onTabChange('register')
               }}
               className={`text-xs sm:text-sm font-bold pb-1 cursor-pointer transition ${
@@ -171,27 +182,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Error notification */}
-        {authError && (
+        {displayedAuthError && (
           <Alert
             id="auth-error-msg"
             variant={
-              authError.toLowerCase().includes('pending administrator approval') ||
-              authError.toLowerCase().includes('inactive')
+              displayedAuthError.toLowerCase().includes('pending administrator approval') ||
+              displayedAuthError.toLowerCase().includes('inactive')
                 ? 'warning'
                 : 'error'
             }
             title={
-              authError.toLowerCase().includes('pending administrator approval') ||
-              authError.toLowerCase().includes('inactive')
+              displayedAuthError.toLowerCase().includes('pending administrator approval') ||
+              displayedAuthError.toLowerCase().includes('inactive')
                 ? t('authModal.accountPendingTitle')
                 : t('authModal.authNotice')
             }
-            onClose={onClearAuthError}
+            onClose={clearAllAuthErrors}
           >
-            {authError.toLowerCase().includes('pending administrator approval') ||
-            authError.toLowerCase().includes('inactive')
+            {displayedAuthError.toLowerCase().includes('pending administrator approval') ||
+            displayedAuthError.toLowerCase().includes('inactive')
               ? t('authModal.accountPendingDesc')
-              : authError}
+              : displayedAuthError}
           </Alert>
         )}
 
@@ -211,10 +222,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="pt-2">
               <GoogleSignInButton
                 clientId={googleClientId}
-                onSuccess={onGoogleSignIn}
-                onError={(_msg) => {
-                  if (onClearAuthError) onClearAuthError()
-                }}
+                onSuccess={handleGoogleSuccess}
+                onError={(msg) => setGoogleAuthError(msg)}
                 isLoading={authLoading}
                 disabled={authLoading}
               />
@@ -352,30 +361,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <form onSubmit={onSubmitStaffLogin} className="space-y-4">
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 space-y-2">
                   <p>{t('authModal.staffPortalNotice')}</p>
-                  {/* Demo credentials quick-fills */}
-                  <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1">
-                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      {t('authModal.demoCredentialsNote')}
+                  {/* Development-only demo credentials quick-fills */}
+                  {import.meta.env.DEV && (
+                    <div className="pt-1.5 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1">
+                      <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                        {t('authModal.demoCredentialsNote')}
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <button
+                          id="btn-fill-operator-demo"
+                          type="button"
+                          onClick={() => fillDemoCredentials('operator')}
+                          className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-semibold text-[11px] cursor-pointer transition shadow-2xs"
+                        >
+                          ⚡ {t('authModal.fillOperatorDemo')}
+                        </button>
+                        <button
+                          id="btn-fill-admin-demo"
+                          type="button"
+                          onClick={() => fillDemoCredentials('admin')}
+                          className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-semibold text-[11px] cursor-pointer transition shadow-2xs"
+                        >
+                          ⚡ {t('authModal.fillAdminDemo')}
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2 pt-0.5">
-                      <button
-                        id="btn-fill-operator-demo"
-                        type="button"
-                        onClick={fillOperatorDemo}
-                        className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-semibold text-[11px] cursor-pointer transition shadow-2xs"
-                      >
-                        ⚡ {t('authModal.fillOperatorDemo')}
-                      </button>
-                      <button
-                        id="btn-fill-admin-demo"
-                        type="button"
-                        onClick={fillAdminDemo}
-                        className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 font-semibold text-[11px] cursor-pointer transition shadow-2xs"
-                      >
-                        ⚡ {t('authModal.fillAdminDemo')}
-                      </button>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 <div>
@@ -391,7 +402,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="operator@queless.gov.in"
+                    placeholder="staff@department.gov.in"
                     className="w-full text-sm border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>

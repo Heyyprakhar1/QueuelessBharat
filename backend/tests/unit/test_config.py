@@ -21,6 +21,7 @@ def test_environment_validation() -> None:
     valid_settings = Settings(
         ENVIRONMENT="staging",
         AUTH_SECRET_KEY="valid-staging-secret-key-min-32-chars-long!",
+        ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
     )
     assert valid_settings.ENVIRONMENT == "staging"
 
@@ -53,6 +54,7 @@ def test_canonical_and_alias_environments(env_input: str, expected_canonical: st
     settings = Settings(
         ENVIRONMENT=env_input,
         AUTH_SECRET_KEY="dummy-secure-test-token-at-least-32-characters-long!",
+        ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
     )
     assert settings.ENVIRONMENT == expected_canonical
 
@@ -122,6 +124,7 @@ async def test_seed_execution_strictly_rejected_in_production_staging(
         "AUTH_SECRET_KEY",
         "production-valid-secret-token-min-32-chars-long!",
     )
+    monkeypatch.setenv("ALLOWED_ORIGINS", '["https://app.queuelessbharat.gov.in"]')
     get_settings.cache_clear()
 
     try:
@@ -156,25 +159,40 @@ def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
 
     # Staging with short key (< 32 chars) fails
     with pytest.raises(ValidationError) as exc:
-        Settings(ENVIRONMENT="staging", AUTH_SECRET_KEY="short-secret-key")
+        Settings(
+            ENVIRONMENT="staging",
+            AUTH_SECRET_KEY="short-secret-key",
+            ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
+        )
     assert "at least 32 characters" in str(exc.value)
+
+    # Low-entropy repeated-character key fails in production
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="a" * 36,
+            ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+        )
+    assert "entropy" in str(exc.value).lower()
 
     # Development allows default key for local convenience
     dev_settings = Settings(ENVIRONMENT="development")
     assert dev_settings.ENVIRONMENT == "development"
 
-    # Production succeeds with strong key >= 32 chars
+    # Production succeeds with strong key >= 32 chars and valid HTTPS origins
     prod_settings = Settings(
         ENVIRONMENT="production",
         AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+        ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
     )
     assert prod_settings.ENVIRONMENT == "production"
 
-    # Production with GOOGLE_AUTH_ENABLED=True but missing client ID fails closed
+    # Production with GOOGLE_AUTH_ENABLED=True but missing/placeholder client ID fails closed
     with pytest.raises(ValidationError) as exc:
         Settings(
             ENVIRONMENT="production",
             AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+            ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
             GOOGLE_AUTH_ENABLED=True,
             GOOGLE_CLIENT_ID=None,
         )
@@ -184,6 +202,7 @@ def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     prod_google_settings = Settings(
         ENVIRONMENT="production",
         AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+        ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
         GOOGLE_AUTH_ENABLED=True,
         GOOGLE_CLIENT_ID="valid-google-client-id.apps.googleusercontent.com",
     )
@@ -306,3 +325,101 @@ def test_alembic_config_escapes_percent_encoded_credentials() -> None:
     )
     assert engine.url.password == "Dummy#Pass%123"
     assert engine.url.username == "test_admin"
+
+
+@pytest.mark.parametrize(
+    "unsafe_origins",
+    [
+        [],
+        ["*"],
+        ["https://*"],
+        ["http://localhost:5173"],
+        ["https://localhost:5173"],
+        ["https://127.0.0.1"],
+        ["http://app.queuelessbharat.gov.in"],
+        ["https://app.queuelessbharat.gov.in/api"],
+    ],
+)
+def test_production_unsafe_cors_origins_fail_closed(unsafe_origins: list[str]) -> None:
+    """Unsafe CORS configurations (wildcard, HTTP, localhost, paths, empty) fail in production."""
+    with pytest.raises(ValidationError) as exc:
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+            ALLOWED_ORIGINS=unsafe_origins,
+        )
+    assert "ALLOWED_ORIGINS" in str(exc.value)
+
+
+def test_production_debug_rate_limit_and_bounds_fail_closed() -> None:
+    """DEBUG, disabled rate limit, insecure algorithm, and out-of-range bounds fail closed."""
+    with pytest.raises(ValidationError, match="DEBUG must be False"):
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+            ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+            DEBUG=True,
+        )
+
+    with pytest.raises(ValidationError, match="RATE_LIMIT_ENABLED"):
+        Settings(
+            ENVIRONMENT="staging",
+            AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
+            ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
+            RATE_LIMIT_ENABLED=False,
+        )
+
+    with pytest.raises(ValidationError, match="AUTH_ALGORITHM"):
+        Settings(AUTH_ALGORITHM="none")
+
+    with pytest.raises(ValidationError, match="MAX_REQUEST_BODY_BYTES"):
+        Settings(MAX_REQUEST_BODY_BYTES=100)
+
+    with pytest.raises(ValidationError, match="GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS"):
+        Settings(GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS=0.1)
+
+
+def test_trusted_proxy_validation_rejects_unsafe_configs() -> None:
+    """Wildcard, overly broad CIDRs, invalid IPs, and empty trusted proxy lists fail."""
+    for bad_proxy in ["*", "0.0.0.0/0", "::/0", "10.0.0.0/4", "not-a-proxy-ip"]:
+        with pytest.raises(ValidationError, match="TRUSTED_PROXIES"):
+            Settings(TRUSTED_PROXIES=[bad_proxy])
+
+    with pytest.raises(ValidationError, match="TRUST_PROXY_HEADERS"):
+        Settings(TRUST_PROXY_HEADERS=True, TRUSTED_PROXIES=[])
+
+
+def test_production_settings_deployment_template_compatibility() -> None:
+    """Verifies production validation compatibility with deployment templates."""
+    # 1. Elastic Beanstalk template placeholders fail closed until real secrets are injected
+    with pytest.raises(ValidationError, match="AUTH_SECRET_KEY"):
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="REPLACE_WITH_NEW_CRYPTOGRAPHICALLY_SECURE_SECRET_MIN_32_CHARS",
+            ALLOWED_ORIGINS=["https://your-production-domain.example"],
+            GOOGLE_AUTH_ENABLED=False,
+        )
+
+    # 2. Replacing placeholders with genuine secrets & explicit HTTPS/proxy settings passes cleanly
+    eb_settings = Settings(
+        ENVIRONMENT="production",
+        DEBUG=False,
+        RATE_LIMIT_ENABLED=True,
+        AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+        ALLOWED_ORIGINS=["https://queueless-bharat.ap-south-1.elasticbeanstalk.com"],
+        GOOGLE_AUTH_ENABLED=False,
+        TRUST_PROXY_HEADERS=True,
+        TRUSTED_PROXIES=["172.18.0.0/16"],
+    )
+    assert eb_settings.ENVIRONMENT == "production"
+
+    # 3. Legacy HTTP EB origin in deploy/env.production.example intentionally fails closed
+    with pytest.raises(ValidationError, match="https://"):
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+            ALLOWED_ORIGINS=[
+                "http://queueless-bharat.ap-south-1.elasticbeanstalk.com",
+                "https://queueless-bharat.ap-south-1.elasticbeanstalk.com",
+            ],
+        )

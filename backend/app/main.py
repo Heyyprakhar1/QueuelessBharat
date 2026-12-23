@@ -5,10 +5,10 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers, MutableHeaders
 
 from app.api.router import api_router
 from app.api.v1.endpoints.health import check_health
@@ -19,6 +19,7 @@ from app.core.logging import (
     sanitize_sensitive_text,
     setup_logging,
 )
+from app.core.rate_limit import is_trusted_proxy
 from app.domain.exceptions import (
     DomainError,
     DuplicateIdempotencyKeyError,
@@ -45,25 +46,36 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("application_shutdown")
 
 
+_docs_enabled = settings.ENVIRONMENT != "production"
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description=(
         "Queue intelligence platform for predictable waiting across public service touchpoints."
     ),
     version="0.1.0",
-    openapi_url=f"{settings.API_V1_STR}/openapi.json",
-    docs_url=f"{settings.API_V1_STR}/docs",
-    redoc_url=f"{settings.API_V1_STR}/redoc",
+    openapi_url=f"{settings.API_V1_STR}/openapi.json" if _docs_enabled else None,
+    docs_url=f"{settings.API_V1_STR}/docs" if _docs_enabled else None,
+    redoc_url=f"{settings.API_V1_STR}/redoc" if _docs_enabled else None,
     lifespan=lifespan,
 )
+
+
+class _RequestBodyRejectedError(Exception):
+    """Internal control-flow exception for malformed or oversized unbuffered streams."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(detail)
 
 
 class RequestBodyLimitMiddleware:
     """Enforces an application-level maximum request body size (HTTP 413).
 
-    Protects application memory and resources against oversized payloads (default 1 MB).
-    Performs fast-path rejection via Content-Length header, and monitors streaming/chunked bodies.
-    Note: Edge/ALB/WAF limits should additionally be configured in production infrastructure.
+    Protects application memory and prevents truncated-body side effects by
+    validating framing headers and pre-reading bounded request bodies BEFORE
+    invoking downstream routing, dependencies, or mutation handlers.
     """
 
     def __init__(self, app: Any, max_body_size: int | None = None) -> None:
@@ -75,66 +87,192 @@ class RequestBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        settings = get_settings()
+        current_settings = get_settings()
         max_size = (
             self.max_body_size
             if self.max_body_size is not None
-            else settings.MAX_REQUEST_BODY_BYTES
+            else current_settings.MAX_REQUEST_BODY_BYTES
         )
 
-        # 1. Fast-path check via Content-Length header
-        for name, value in scope.get("headers", []):
-            if name.lower() == b"content-length":
-                try:
-                    content_length = int(value.decode("latin1"))
-                    if content_length > max_size:
-                        await self._send_413(send, max_size)
-                        return
-                except ValueError:
-                    pass
-                break
+        response_started = False
 
-        # 2. Streaming check for chunked / unannounced request bodies
-        bytes_received = 0
-        limit_exceeded = False
-
-        async def receive_with_limit() -> Any:
-            nonlocal bytes_received, limit_exceeded
-            message = await receive()
-            if message.get("type") == "http.request":
-                body = message.get("body", b"")
-                bytes_received += len(body)
-                if bytes_received > max_size:
-                    limit_exceeded = True
-            return message
-
-        async def send_wrapper(message: Any) -> None:
-            if limit_exceeded:
-                return
+        async def send_once(message: Any) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                if response_started:
+                    return
+                response_started = True
             await send(message)
 
-        if limit_exceeded:
-            await self._send_413(send, max_size)
+        # 1. Validate framing headers prior to reading body or touching application state
+        raw_headers = Headers(scope=scope)
+        content_length_values = raw_headers.getlist("content-length")
+        transfer_encoding_values = [
+            v.strip() for v in raw_headers.getlist("transfer-encoding") if v.strip()
+        ]
+
+        if content_length_values and transfer_encoding_values:
+            await self._send_error(
+                send_once, 400, "Conflicting Content-Length and Transfer-Encoding headers."
+            )
             return
 
+        declared_length: int | None = None
+        if content_length_values:
+            parsed_lengths: list[int] = []
+            for raw_len in content_length_values:
+                token = raw_len.strip()
+                if not token or not token.isascii() or not token.isdigit():
+                    await self._send_error(send_once, 400, "Invalid Content-Length header.")
+                    return
+                parsed_lengths.append(int(token))
+            if len(set(parsed_lengths)) > 1:
+                await self._send_error(
+                    send_once, 400, "Invalid or conflicting Content-Length header."
+                )
+                return
+            declared_length = parsed_lengths[0]
+            if declared_length > max_size:
+                await self._send_413(send_once, max_size)
+                return
+
+        method = str(scope.get("method", "GET")).upper()
+        may_carry_body = (
+            method not in ("GET", "HEAD", "OPTIONS")
+            or bool(transfer_encoding_values)
+            or (declared_length is not None and declared_length > 0)
+        )
+
+        if may_carry_body:
+            # Pre-buffer up to max_size BEFORE invoking self.app so truncated JSON
+            # prefixes cannot trigger downstream handlers or DB side effects.
+            body_buffer = bytearray()
+            bytes_received = 0
+
+            while True:
+                try:
+                    message = await receive()
+                except Exception:
+                    body_buffer.clear()
+                    await self._send_error(
+                        send_once, 400, "Malformed or incomplete request stream."
+                    )
+                    return
+
+                if not isinstance(message, dict):
+                    body_buffer.clear()
+                    await self._send_error(send_once, 400, "Malformed request stream message.")
+                    return
+
+                msg_type = message.get("type")
+                if msg_type == "http.disconnect":
+                    body_buffer.clear()
+                    await self._send_error(
+                        send_once,
+                        400,
+                        "Client disconnected before completing request body.",
+                    )
+                    return
+
+                if msg_type != "http.request":
+                    body_buffer.clear()
+                    await self._send_error(send_once, 400, "Unexpected request stream message.")
+                    return
+
+                chunk = message.get("body", b"")
+                if not isinstance(chunk, bytes | bytearray):
+                    body_buffer.clear()
+                    await self._send_error(send_once, 400, "Malformed request body chunk.")
+                    return
+
+                more_body = message.get("more_body", False)
+                if not isinstance(more_body, bool):
+                    body_buffer.clear()
+                    await self._send_error(send_once, 400, "Malformed request stream flag.")
+                    return
+
+                bytes_received += len(chunk)
+                if bytes_received > max_size:
+                    body_buffer.clear()
+                    await self._send_413(send_once, max_size)
+                    return
+
+                if chunk:
+                    body_buffer.extend(chunk)
+
+                if not more_body:
+                    break
+
+            complete_body = bytes(body_buffer)
+            body_buffer.clear()
+            body_delivered = False
+
+            async def replay_receive() -> dict[str, Any]:
+                nonlocal body_delivered
+                if not body_delivered:
+                    body_delivered = True
+                    return {
+                        "type": "http.request",
+                        "body": complete_body,
+                        "more_body": False,
+                    }
+                next_msg = await receive()
+                if (
+                    isinstance(next_msg, dict)
+                    and next_msg.get("type") == "http.request"
+                    and next_msg.get("body")
+                ):
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                return next_msg
+
+            await self.app(scope, replay_receive, send_once)
+            return
+
+        # 2. Guarded pass-through for headerless/zero-length safe methods (GET/HEAD/OPTIONS)
+        bytes_seen = 0
+
+        async def guarded_receive() -> Any:
+            nonlocal bytes_seen
+            try:
+                message = await receive()
+            except Exception as exc:
+                raise _RequestBodyRejectedError(
+                    400, "Malformed or incomplete request stream."
+                ) from exc
+
+            if not isinstance(message, dict):
+                raise _RequestBodyRejectedError(400, "Malformed request stream message.")
+            if message.get("type") == "http.request":
+                chunk = message.get("body", b"")
+                if not isinstance(chunk, bytes | bytearray):
+                    raise _RequestBodyRejectedError(400, "Malformed request body chunk.")
+                bytes_seen += len(chunk)
+                if bytes_seen > max_size:
+                    raise _RequestBodyRejectedError(
+                        413,
+                        f"Request body exceeds maximum allowed size of {max_size} bytes",
+                    )
+            return message
+
         try:
-            await self.app(scope, receive_with_limit, send_wrapper)
-            if limit_exceeded:
-                await self._send_413(send, max_size)
-        except Exception:
-            if limit_exceeded:
-                await self._send_413(send, max_size)
-            else:
-                raise
+            await self.app(scope, guarded_receive, send_once)
+        except _RequestBodyRejectedError as exc:
+            if not response_started:
+                await self._send_error(send_once, exc.status_code, exc.detail)
 
     async def _send_413(self, send: Any, max_size: int) -> None:
-        body = json.dumps(
-            {"detail": f"Request body exceeds maximum allowed size of {max_size} bytes"}
-        ).encode("utf-8")
+        await self._send_error(
+            send,
+            413,
+            f"Request body exceeds maximum allowed size of {max_size} bytes",
+        )
+
+    async def _send_error(self, send: Any, status_code: int, detail: str) -> None:
+        body = json.dumps({"detail": detail}).encode("utf-8")
         await send(
             {
                 "type": "http.response.start",
-                "status": 413,
+                "status": status_code,
                 "headers": [
                     (b"content-type", b"application/json"),
                     (b"content-length", str(len(body)).encode("latin1")),
@@ -145,51 +283,116 @@ class RequestBodyLimitMiddleware:
             {
                 "type": "http.response.body",
                 "body": body,
+                "more_body": False,
             }
         )
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Enforces standard HTTP security defense headers on all outgoing responses."""
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com; "
+    "img-src 'self' data: https://fastapi.tiangolo.com https://*.googleusercontent.com; "
+    "font-src 'self' data:; "
+    "connect-src 'self' http: https: ws: wss:; "
+    "frame-src 'self' https://accounts.google.com; "
+    "frame-ancestors 'none'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self';"
+)
 
-    async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        settings = get_settings()
 
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware enforcing standard HTTP security headers on every response."""
 
-        # Content-Security-Policy: restrict origins, allow Swagger UI &
-        # React/Vite development/production
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "img-src 'self' data: https://fastapi.tiangolo.com; "
-            "font-src 'self' data:; "
-            "connect-src 'self' http: https: ws: wss:; "
-            "frame-ancestors 'none'; "
-            "object-src 'none'; "
-            "base-uri 'self'; "
-            "form-action 'self';"
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        current_settings = get_settings()
+        raw_headers = Headers(scope=scope)
+        scheme = scope.get("scheme", "http")
+        client = scope.get("client")
+        direct_ip = client[0] if client else ""
+        forwarded_proto = (raw_headers.get("x-forwarded-proto") or "").strip().lower()
+        is_trusted_https = (
+            current_settings.TRUST_PROXY_HEADERS
+            and is_trusted_proxy(direct_ip, current_settings.TRUSTED_PROXIES)
+            and forwarded_proto == "https"
+        )
+        emit_hsts = current_settings.ENABLE_HSTS or (
+            current_settings.ENVIRONMENT in ("production", "staging")
+            and (scheme == "https" or is_trusted_https)
         )
 
-        # X-XSS-Protection rationale: Modern browsers have deprecated the legacy XSS auditor
-        # in favor of Content-Security-Policy (CSP). Setting it to 0 explicitly disables the
-        # legacy auditor to avoid auditor-based vulnerability exploitation, as recommended by OWASP.
-        response.headers["X-XSS-Protection"] = "0"
+        async def send_with_security_headers(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                headers["Content-Security-Policy"] = _CSP_POLICY
+                headers["X-XSS-Protection"] = "0"
+                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+                if emit_hsts:
+                    headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+            await send(message)
 
-        # HSTS: Strict-Transport-Security ONLY when explicitly enabled or in production with HTTPS
-        if settings.ENABLE_HSTS or (
-            settings.ENVIRONMENT in ("production", "staging") and request.url.scheme == "https"
-        ):
-            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-
-        return response
+        await self.app(scope, receive, send_with_security_headers)
 
 
-# Enforce explicit, configured CORS origins (never unrestricted wildcard)
+class UnhandledExceptionMiddleware:
+    """Catches unhandled exceptions inside CORS/Logging/Security layers so 500 responses
+    remain sanitized and retain security headers, request IDs, and permitted CORS headers.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        response_started = False
+
+        async def send_tracker(message: Any) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_tracker)
+        except _RequestBodyRejectedError:
+            raise
+        except Exception as exc:
+            sanitized_error = sanitize_sensitive_text(str(exc))
+            logger.error(
+                "unhandled_server_error",
+                path=scope.get("path", ""),
+                method=scope.get("method", ""),
+                error=sanitized_error,
+                exc_info=True,
+            )
+            if response_started:
+                raise
+            response = JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": "An internal server error occurred. Please try again later."},
+            )
+            await response(scope, receive, send)
+
+
+# Middleware registration order (LIFO execution: last registered is outermost).
+# Runtime order: SecurityHeaders -> Logging -> CORS -> BodyLimit -> Exception -> App.
+app.add_middleware(UnhandledExceptionMiddleware)
+app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
@@ -197,15 +400,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
-
-# Application-level maximum request body size limit
-app.add_middleware(RequestBodyLimitMiddleware)
-
-# HTTP defense-in-depth security headers middleware
-app.add_middleware(SecurityHeadersMiddleware)
-
-# Structured request/response logging middleware
 app.add_middleware(LoggingMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 # Domain exception handlers for clean RESTful error mapping
@@ -287,15 +483,21 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 
 @app.api_route("/docs", methods=["GET", "HEAD"], include_in_schema=False)
 async def docs_redirect() -> RedirectResponse:
-    """Convenience redirect to Swagger documentation."""
-    return RedirectResponse(url=f"{settings.API_V1_STR}/docs")
+    """Convenience redirect to Swagger documentation (disabled in production)."""
+    current_settings = get_settings()
+    if current_settings.ENVIRONMENT == "production":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return RedirectResponse(url=f"{current_settings.API_V1_STR}/docs")
 
 
 @app.get("/", include_in_schema=False)
 async def root() -> dict[str, str]:
     """Root info response."""
-    return {
-        "service": settings.PROJECT_NAME,
-        "docs_url": f"{settings.API_V1_STR}/docs",
-        "health_url": f"{settings.API_V1_STR}/health",
+    current_settings = get_settings()
+    info = {
+        "service": current_settings.PROJECT_NAME,
+        "health_url": f"{current_settings.API_V1_STR}/health",
     }
+    if current_settings.ENVIRONMENT != "production":
+        info["docs_url"] = f"{current_settings.API_V1_STR}/docs"
+    return info

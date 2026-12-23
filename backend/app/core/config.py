@@ -1,9 +1,10 @@
 """Application configuration and environment settings."""
 
+import ipaddress
 import json
 from functools import lru_cache
 from typing import Annotated, Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from pydantic import BeforeValidator, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
 
     # Runtime metadata
     ENVIRONMENT: str = "development"
+    DEBUG: bool = False
     PROJECT_NAME: str = "QueuelessBharat"
     API_V1_STR: str = "/api/v1"
     HOST: str = "0.0.0.0"
@@ -57,6 +59,7 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: str | None = None
     GOOGLE_AUTH_ENABLED: bool = False
+    GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS: float = 5.0
 
     # Trusted Proxy & Rate Limiting
     TRUST_PROXY_HEADERS: bool = False
@@ -111,8 +114,64 @@ class Settings(BaseSettings):
         return v_clean
 
     @model_validator(mode="after")
-    def validate_production_secrets(self) -> "Settings":
-        """Fail closed if production/staging runs with default, weak, or placeholder secret key."""
+    def validate_security_and_production_settings(self) -> "Settings":
+        """Fail closed on unsafe security, CORS, proxy, secret, or bounds configuration."""
+        # 1. Global bounds and algorithm hygiene across all environments
+        if self.AUTH_ALGORITHM.upper() != "HS256":
+            raise ValueError("AUTH_ALGORITHM must be 'HS256'.")
+        if not 1 <= self.ACCESS_TOKEN_EXPIRE_MINUTES <= 10_080:
+            raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 10080.")
+        if not 1024 <= self.MAX_REQUEST_BODY_BYTES <= 52_428_800:
+            raise ValueError(
+                "MAX_REQUEST_BODY_BYTES must be between 1024 bytes and 52428800 bytes."
+            )
+        if not 0.5 <= self.GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS <= 30.0:
+            raise ValueError("GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS must be between 0.5 and 30.0.")
+
+        rate_limit_values = (
+            self.RATE_LIMIT_LOGIN_MAX,
+            self.RATE_LIMIT_LOGIN_WINDOW,
+            self.RATE_LIMIT_REGISTER_MAX,
+            self.RATE_LIMIT_REGISTER_WINDOW,
+            self.RATE_LIMIT_CHECKIN_MAX,
+            self.RATE_LIMIT_CHECKIN_WINDOW,
+            self.RATE_LIMIT_POLL_SERVICE_MAX,
+            self.RATE_LIMIT_POLL_SERVICE_WINDOW,
+            self.RATE_LIMIT_POLL_SESSION_MAX,
+            self.RATE_LIMIT_POLL_SESSION_WINDOW,
+            self.RATE_LIMIT_VISIT_PLAN_MAX,
+            self.RATE_LIMIT_VISIT_PLAN_WINDOW,
+            self.RATE_LIMIT_OBSERVATION_MAX,
+            self.RATE_LIMIT_OBSERVATION_WINDOW,
+        )
+        if any(val < 1 for val in rate_limit_values):
+            raise ValueError("All rate limit counts and window seconds must be >= 1.")
+
+        # 2. Validate TRUSTED_PROXIES entries and disallow broad/wildcard proxy trust
+        for raw_proxy in self.TRUSTED_PROXIES:
+            proxy = raw_proxy.strip()
+            if not proxy or proxy == "*":
+                raise ValueError("TRUSTED_PROXIES entries cannot be empty or wildcard '*'.")
+            try:
+                if "/" in proxy:
+                    network = ipaddress.ip_network(proxy, strict=False)
+                    if network.prefixlen == 0:
+                        raise ValueError(f"Overly broad proxy network '{proxy}' is forbidden.")
+                    if (network.version == 4 and network.prefixlen < 8) or (
+                        network.version == 6 and network.prefixlen < 16
+                    ):
+                        raise ValueError(f"Overly broad proxy CIDR '{proxy}' is forbidden.")
+                else:
+                    ipaddress.ip_address(proxy)
+            except ValueError as exc:
+                raise ValueError(f"Invalid TRUSTED_PROXIES entry '{raw_proxy}': {exc}") from exc
+
+        if self.TRUST_PROXY_HEADERS and not [p for p in self.TRUSTED_PROXIES if p.strip()]:
+            raise ValueError(
+                "TRUST_PROXY_HEADERS=True requires at least one entry in TRUSTED_PROXIES."
+            )
+
+        # 3. Strict fail-closed validation in staging and production
         insecure_defaults = {
             "dev-insecure-secret-key-replace-in-production-min-32-chars-long!",
             "your_cryptographically_secure_auth_secret_key_min_32_chars!",
@@ -124,13 +183,21 @@ class Settings(BaseSettings):
             "password",
         }
         if self.ENVIRONMENT in ("production", "staging"):
-            if not self.AUTH_SECRET_KEY or self.AUTH_SECRET_KEY.strip() in insecure_defaults:
+            if self.DEBUG:
+                raise ValueError(f"DEBUG must be False in {self.ENVIRONMENT} environment.")
+            if not self.RATE_LIMIT_ENABLED:
+                raise ValueError(
+                    f"RATE_LIMIT_ENABLED must be True in {self.ENVIRONMENT} environment."
+                )
+
+            secret = (self.AUTH_SECRET_KEY or "").strip()
+            if not secret or secret in insecure_defaults:
                 raise ValueError(
                     "Production/staging environment requires a non-default, "
                     "secure AUTH_SECRET_KEY. Current value is insecure, a template placeholder, "
                     "or default."
                 )
-            key_lower = self.AUTH_SECRET_KEY.lower().strip()
+            key_lower = secret.lower()
             placeholder_patterns = ("replace", "placeholder", "changeme", "your_", "example")
             if any(pattern in key_lower for pattern in placeholder_patterns):
                 raise ValueError(
@@ -138,13 +205,54 @@ class Settings(BaseSettings):
                     "cryptographically secure AUTH_SECRET_KEY. "
                     "Template placeholders and default strings are strictly non-deployable."
                 )
-            if len(self.AUTH_SECRET_KEY) < 32:
+            if len(secret) < 32:
                 raise ValueError(
                     f"AUTH_SECRET_KEY must be at least 32 characters in {self.ENVIRONMENT} mode."
                 )
+            if len(set(secret)) < 10:
+                raise ValueError(
+                    "AUTH_SECRET_KEY has insufficient character entropy in "
+                    f"{self.ENVIRONMENT} mode."
+                )
+
+            # Fail closed on missing, wildcard, localhost, non-HTTPS, or malformed CORS origins
+            if not self.ALLOWED_ORIGINS:
+                raise ValueError(
+                    f"ALLOWED_ORIGINS must not be empty in {self.ENVIRONMENT} environment."
+                )
+            disallowed_hosts = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+            for origin in self.ALLOWED_ORIGINS:
+                origin_clean = origin.strip()
+                if not origin_clean or "*" in origin_clean:
+                    raise ValueError(
+                        f"Wildcard or empty ALLOWED_ORIGINS entry '{origin}' is forbidden in "
+                        f"{self.ENVIRONMENT} environment."
+                    )
+                parsed = urlparse(origin_clean)
+                if parsed.scheme != "https" or not parsed.netloc:
+                    raise ValueError(
+                        f"ALLOWED_ORIGINS entry '{origin}' must use explicit https:// origin in "
+                        f"{self.ENVIRONMENT} environment."
+                    )
+                if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+                    raise ValueError(
+                        f"ALLOWED_ORIGINS entry '{origin}' must not contain path, query, or "
+                        "fragment components."
+                    )
+                hostname = (parsed.hostname or "").lower()
+                if hostname in disallowed_hosts or hostname.endswith(".local"):
+                    raise ValueError(
+                        f"Localhost/loopback ALLOWED_ORIGINS entry '{origin}' is forbidden in "
+                        f"{self.ENVIRONMENT} environment."
+                    )
+
             if self.GOOGLE_AUTH_ENABLED:
+                client_id = (self.GOOGLE_CLIENT_ID or "").strip()
                 invalid_google_ids = {"", "your-google-client-id", "placeholder", "changeme"}
-                if not self.GOOGLE_CLIENT_ID or self.GOOGLE_CLIENT_ID.strip() in invalid_google_ids:
+                if client_id.lower() in invalid_google_ids or any(
+                    p in client_id.lower()
+                    for p in ("your-google", "placeholder", "changeme", "replace")
+                ):
                     raise ValueError(
                         f"GOOGLE_CLIENT_ID must be configured in {self.ENVIRONMENT} "
                         "mode when GOOGLE_AUTH_ENABLED is True."

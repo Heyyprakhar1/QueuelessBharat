@@ -8,10 +8,11 @@ import uuid
 from typing import Any
 
 import structlog
-from fastapi import Request, Response
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi import Request
+from starlette.datastructures import MutableHeaders
 
 from app.core.config import get_settings
+from app.core.rate_limit import resolve_client_ip
 
 SENSITIVE_KEYS = {
     "password",
@@ -135,41 +136,67 @@ def get_logger(name: str = "queless") -> structlog.stdlib.BoundLogger:
     return structlog.get_logger(name)
 
 
-class LoggingMiddleware(BaseHTTPMiddleware):
-    """HTTP middleware capturing structured logs per request lifecycle."""
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
-        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+
+def sanitize_request_id(raw_id: str | None) -> str:
+    """Validates caller-supplied X-Request-ID or issues a fresh random UUID hex."""
+    if raw_id:
+        candidate = raw_id.strip()
+        if _REQUEST_ID_PATTERN.fullmatch(candidate):
+            return candidate
+    return uuid.uuid4().hex
+
+
+class LoggingMiddleware:
+    """Pure ASGI middleware capturing structured logs and X-Request-ID across all responses."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope)
+        request_id = sanitize_request_id(request.headers.get("X-Request-ID"))
+        client_ip = resolve_client_ip(request)
         start_time = time.perf_counter()
 
         logger = get_logger("http_access")
         structlog.contextvars.clear_contextvars()
-        structlog.contextvars.bind_contextvars(request_id=request_id)
+        structlog.contextvars.bind_contextvars(request_id=request_id, client_ip=client_ip)
 
-        response: Response
         status_code = 500
+
+        async def send_with_request_id(message: Any) -> None:
+            nonlocal status_code
+            if message.get("type") == "http.response.start":
+                status_code = message.get("status", 500)
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = request_id
+            await send(message)
+
         try:
-            response = await call_next(request)
-            status_code = response.status_code
+            await self.app(scope, receive, send_with_request_id)
         except Exception as exc:
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
             logger.error(
                 "request_failed",
-                path=request.url.path,
-                method=request.method,
+                path=scope.get("path", ""),
+                method=scope.get("method", ""),
                 status=500,
                 duration_ms=duration_ms,
-                error=str(exc),
+                error=sanitize_sensitive_text(str(exc)),
             )
             raise
         else:
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
             logger.info(
                 "request_completed",
-                path=request.url.path,
-                method=request.method,
+                path=scope.get("path", ""),
+                method=scope.get("method", ""),
                 status=status_code,
                 duration_ms=duration_ms,
             )
-            response.headers["X-Request-ID"] = request_id
-            return response

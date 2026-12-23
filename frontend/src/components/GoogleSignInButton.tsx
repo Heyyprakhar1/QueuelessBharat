@@ -35,8 +35,9 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   const [scriptLoaded, setScriptLoaded] = useState<boolean>(false)
   const [scriptError, setScriptError] = useState<boolean>(false)
 
-  // Expose test automation hook for Playwright / E2E test runs
+  // Expose E2E Google authentication hook strictly in development builds
   useEffect(() => {
+    if (!import.meta.env.DEV) return
     window.__queless_simulate_google_auth = async (idToken: string) => {
       try {
         await onSuccess(idToken)
