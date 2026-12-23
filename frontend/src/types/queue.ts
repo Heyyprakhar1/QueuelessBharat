@@ -83,11 +83,33 @@ export interface QueueStateSummary {
   active_counters: number
 }
 
+export type QueueOperationalStatus =
+  | 'IMMEDIATE_SERVICE_AVAILABLE'
+  | 'ALL_COUNTERS_OCCUPIED'
+  | 'COUNTER_AVAILABILITY_UNVERIFIED'
+  | 'QUEUE_ACTIVE'
+  | 'COUNTERS_HALTED'
+  | 'IN_SERVICE'
+  | 'COMPLETED'
+  | 'CANCELLED'
+
+export interface OperationalStatus {
+  status: QueueOperationalStatus
+  is_counter_open: boolean
+  open_counters?: number
+  occupied_counters?: number
+  available_counters?: number | null
+  counter_capacity_verified?: boolean
+  immediate_service_possible: boolean
+  message: string
+}
+
 export interface QueueStatusResponse {
   service: Service
   queue_state: QueueStateSummary
   people_ahead: number
   active_counters: number
+  operational_status?: OperationalStatus | null
   estimated_wait: WaitEstimate
   is_simulated?: boolean
 }
@@ -98,6 +120,7 @@ export interface UserQueueStatusResponse {
   position: number | null
   people_ahead: number
   queue_state: QueueStateSummary
+  operational_status?: OperationalStatus | null
   estimated_wait: WaitEstimate
   is_simulated?: boolean
 }

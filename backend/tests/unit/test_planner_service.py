@@ -6,10 +6,15 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.domain.enums import EstimateConfidence
+from app.domain.enums import EstimateConfidence, QueueOperationalStatus
 from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import Location, Service
-from app.schemas.queue import QueueStateSummary, QueueStatusResponse, WaitEstimatePayload
+from app.schemas.queue import (
+    OperationalStatusPayload,
+    QueueStateSummary,
+    QueueStatusResponse,
+    WaitEstimatePayload,
+)
 from app.schemas.service import ServiceResponse
 from app.services.planner_service import PlannerService
 
@@ -28,6 +33,8 @@ def _build_mock_queue_status(
     reason: str | None = None,
     sample_size: int = 15,
     supporting_signals: dict[str, object] | None = None,
+    in_service_count: int = 0,
+    operational_status: OperationalStatusPayload | None = None,
 ) -> QueueStatusResponse:
     now = datetime.now(UTC)
     service_resp = ServiceResponse(
@@ -57,11 +64,12 @@ def _build_mock_queue_status(
         service=service_resp,
         queue_state=QueueStateSummary(
             waiting_count=people_ahead,
-            in_service_count=2,
+            in_service_count=in_service_count,
             active_counters=active_counters,
         ),
         people_ahead=people_ahead,
         active_counters=active_counters,
+        operational_status=operational_status,
         estimated_wait=est_payload,
         is_simulated=True,
     )
@@ -830,3 +838,99 @@ def test_arrival_window_omits_fabricated_duration_when_signal_absent():
     assert recommendation.is_recommended is True
     assert all("5.0" not in a for a in recommendation.assumptions)
     assert all("empirical service throughput" not in a for a in recommendation.assumptions)
+
+
+def test_arrival_window_rejects_unverified_counter_capacity():
+    """Planner refuses recommendation when capacity comes only from crowd observations."""
+    planner = PlannerService(session=MagicMock())
+    service_id = uuid.uuid4()
+    op_status = OperationalStatusPayload(
+        status=QueueOperationalStatus.COUNTER_AVAILABILITY_UNVERIFIED,
+        is_counter_open=True,
+        open_counters=2,
+        occupied_counters=0,
+        available_counters=None,
+        counter_capacity_verified=False,
+        immediate_service_possible=False,
+        message="Unverified crowd counter telemetry.",
+    )
+    mock_status = _build_mock_queue_status(
+        service_id,
+        "Driving Licence Renewal",
+        is_available=True,
+        confidence=EstimateConfidence.HIGH,
+        lower_minutes=0.0,
+        upper_minutes=0.0,
+        expected_minutes=0.0,
+        active_counters=2,
+        people_ahead=0,
+        freshness_seconds=60,
+        sample_size=10,
+        operational_status=op_status,
+    )
+
+    recommendation = planner._calculate_arrival_window(mock_status, datetime.now(UTC))
+
+    assert recommendation.is_recommended is False
+    assert recommendation.confidence is None
+    assert recommendation.assumptions == []
+
+
+def test_arrival_window_rejects_contradictory_zero_wait_when_counters_occupied():
+    """Planner rejects an unsupported 0-minute estimate when all counters are occupied."""
+    planner = PlannerService(session=MagicMock())
+    service_id = uuid.uuid4()
+    op_status = OperationalStatusPayload(
+        status=QueueOperationalStatus.ALL_COUNTERS_OCCUPIED,
+        is_counter_open=True,
+        open_counters=2,
+        occupied_counters=2,
+        available_counters=0,
+        counter_capacity_verified=True,
+        immediate_service_possible=False,
+        message="All active counters occupied.",
+    )
+    mock_status = _build_mock_queue_status(
+        service_id,
+        "Driving Licence Renewal",
+        is_available=True,
+        confidence=EstimateConfidence.HIGH,
+        lower_minutes=0.0,
+        upper_minutes=0.0,
+        expected_minutes=0.0,
+        active_counters=2,
+        people_ahead=0,
+        freshness_seconds=60,
+        sample_size=10,
+        in_service_count=2,
+        operational_status=op_status,
+    )
+
+    recommendation = planner._calculate_arrival_window(mock_status, datetime.now(UTC))
+
+    assert recommendation.is_recommended is False
+    assert recommendation.confidence is None
+    assert recommendation.assumptions == []
+
+
+def test_arrival_window_rejects_occupancy_exceeding_active_counters():
+    """Planner rejects recommendation when occupied sessions exceed active counters."""
+    planner = PlannerService(session=MagicMock())
+    service_id = uuid.uuid4()
+    mock_status = _build_mock_queue_status(
+        service_id,
+        "Driving Licence Renewal",
+        is_available=False,
+        confidence=EstimateConfidence.MEDIUM,
+        active_counters=1,
+        people_ahead=0,
+        freshness_seconds=60,
+        sample_size=10,
+        in_service_count=2,
+    )
+
+    recommendation = planner._calculate_arrival_window(mock_status, datetime.now(UTC))
+
+    assert recommendation.is_recommended is False
+    assert recommendation.confidence is None
+    assert recommendation.assumptions == []

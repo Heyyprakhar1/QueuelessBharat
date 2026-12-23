@@ -6,7 +6,11 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import CounterStatus, EstimateConfidence, QueueSessionStatus
+from app.domain.enums import (
+    CounterStatus,
+    QueueOperationalStatus,
+    QueueSessionStatus,
+)
 from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import (
     Counter,
@@ -22,6 +26,7 @@ from app.engine.estimator import (
     WaitEstimate,
 )
 from app.schemas.queue import (
+    OperationalStatusPayload,
     QueueSessionResponse,
     QueueStateSummary,
     QueueStatusResponse,
@@ -29,6 +34,29 @@ from app.schemas.queue import (
     WaitEstimatePayload,
 )
 from app.schemas.service import ServiceResponse
+
+_NON_WAITING_SESSION_SPECS: dict[
+    QueueSessionStatus, tuple[QueueOperationalStatus, str, str, str]
+] = {
+    QueueSessionStatus.IN_SERVICE: (
+        QueueOperationalStatus.IN_SERVICE,
+        "in_service",
+        "Currently in service",
+        "Currently in service at an active counter.",
+    ),
+    QueueSessionStatus.COMPLETED: (
+        QueueOperationalStatus.COMPLETED,
+        "completed",
+        "Service completed",
+        "Service session has completed.",
+    ),
+    QueueSessionStatus.CANCELLED: (
+        QueueOperationalStatus.CANCELLED,
+        "cancelled",
+        "Queue session cancelled",
+        "Queue session was cancelled.",
+    ),
+}
 
 
 class EstimationService:
@@ -42,25 +70,15 @@ class EstimationService:
         self.session = session
         self.estimator = estimator or DeterministicQueueEstimator()
 
-    async def _resolve_effective_counters(
+    async def _resolve_counter_context(
         self, service_id: uuid.UUID, now: datetime
-    ) -> tuple[int, WaitObservation | None]:
-        """Resolves active counters with strict precedence:
-        1. If registered Counter entities exist for this service, the count of
-           Counter(status=ACTIVE) is authoritative. If 0 are active, effective
-           count is 0 (service halted). Stale or conflicting observations MUST NOT
-           override 0 active counters.
-        2. If NO counters are registered in the DB table (unmanaged/crowdsourced service),
-           fall back to latest observation's active_counters ONLY if the observation exists,
-           has active_counters > 0, and is fresh (<= 1800 seconds / 30 minutes).
-        """
-        # Query total registered counters for the service
+    ) -> tuple[int, bool, WaitObservation | None]:
+        """Resolves effective counters, whether counters are DB-verified, and latest obs."""
         total_counters_stmt = (
             select(func.count()).select_from(Counter).where(Counter.service_id == service_id)
         )
         total_registered_counters = (await self.session.execute(total_counters_stmt)).scalar() or 0
 
-        # Query active counters
         active_counter_stmt = (
             select(func.count())
             .select_from(Counter)
@@ -71,7 +89,6 @@ class EstimationService:
         )
         active_counters_count = (await self.session.execute(active_counter_stmt)).scalar() or 0
 
-        # Query latest observation
         obs_stmt = (
             select(WaitObservation)
             .where(WaitObservation.service_id == service_id)
@@ -82,10 +99,10 @@ class EstimationService:
 
         if total_registered_counters > 0:
             # Registered counters in DB are authoritative
-            return active_counters_count, latest_observation
+            return active_counters_count, True, latest_observation
 
-        # Fallback to crowdsourced observation only when unmanaged
-        # AND fresh (<= 1800 seconds / 30 minutes)
+        # Unmanaged service fallback: crowd observation provides active count only,
+        # never authoritative proof of free counter capacity.
         if (
             latest_observation
             and latest_observation.active_counters > 0
@@ -93,9 +110,30 @@ class EstimationService:
         ):
             obs_age_seconds = (now - latest_observation.observed_at).total_seconds()
             if 0 <= obs_age_seconds <= 1800:
-                return latest_observation.active_counters, latest_observation
+                return latest_observation.active_counters, False, latest_observation
 
-        return 0, latest_observation
+        return 0, False, latest_observation
+
+    async def _resolve_effective_counters(
+        self, service_id: uuid.UUID, now: datetime
+    ) -> tuple[int, WaitObservation | None]:
+        """Resolves active counters with authoritative DB counter precedence."""
+        effective_counters, _, latest_observation = await self._resolve_counter_context(
+            service_id, now
+        )
+        return effective_counters, latest_observation
+
+    async def _get_open_service_sessions_count(self, service_id: uuid.UUID) -> int:
+        """Counts open ServiceSession records (started but not yet completed)."""
+        open_ss_stmt = (
+            select(func.count())
+            .select_from(ServiceSession)
+            .where(
+                ServiceSession.service_id == service_id,
+                ServiceSession.completed_at.is_(None),
+            )
+        )
+        return (await self.session.execute(open_ss_stmt)).scalar() or 0
 
     async def _get_queue_counts(self, service_id: uuid.UUID) -> tuple[int, int]:
         """Counts WAITING and IN_SERVICE participants for a service."""
@@ -148,14 +186,135 @@ class EstimationService:
             return None
         return max(0, int((now - completed_sessions[0].completed_at).total_seconds()))
 
+    def _build_operational_status(
+        self,
+        people_ahead: int,
+        active_counters: int,
+        occupied_counters: int,
+        counters_verified: bool,
+        session_status: QueueSessionStatus | None = None,
+    ) -> OperationalStatusPayload:
+        """Builds honest operational queue state distinct from statistical wait prediction."""
+        is_counter_open = active_counters > 0
+        if not is_counter_open:
+            available_counters: int | None = 0
+        elif counters_verified:
+            available_counters = max(0, active_counters - occupied_counters)
+        else:
+            available_counters = None
+
+        if session_status in _NON_WAITING_SESSION_SPECS:
+            op_status, _, _, op_message = _NON_WAITING_SESSION_SPECS[session_status]
+            return OperationalStatusPayload(
+                status=op_status,
+                is_counter_open=is_counter_open,
+                open_counters=active_counters,
+                occupied_counters=occupied_counters,
+                available_counters=available_counters,
+                counter_capacity_verified=counters_verified,
+                immediate_service_possible=False,
+                message=op_message,
+            )
+
+        if not is_counter_open:
+            return OperationalStatusPayload(
+                status=QueueOperationalStatus.COUNTERS_HALTED,
+                is_counter_open=False,
+                open_counters=0,
+                occupied_counters=occupied_counters,
+                available_counters=0,
+                counter_capacity_verified=counters_verified,
+                immediate_service_possible=False,
+                message="All service counters are currently closed or halted.",
+            )
+
+        if people_ahead == 0:
+            if not counters_verified:
+                return OperationalStatusPayload(
+                    status=QueueOperationalStatus.COUNTER_AVAILABILITY_UNVERIFIED,
+                    is_counter_open=True,
+                    open_counters=active_counters,
+                    occupied_counters=occupied_counters,
+                    available_counters=None,
+                    counter_capacity_verified=False,
+                    immediate_service_possible=False,
+                    message=(
+                        "Active counter count is inferred from crowd observations; free "
+                        "counter capacity cannot be verified without registered counter telemetry."
+                    ),
+                )
+            if available_counters == 0:
+                msg = (
+                    "All active counters are occupied (active sessions exceed open counter "
+                    "capacity); immediate service is not available."
+                    if occupied_counters > active_counters
+                    else f"All {active_counters} active counter(s) are currently occupied; "
+                    "immediate service is not available."
+                )
+                return OperationalStatusPayload(
+                    status=QueueOperationalStatus.ALL_COUNTERS_OCCUPIED,
+                    is_counter_open=True,
+                    open_counters=active_counters,
+                    occupied_counters=occupied_counters,
+                    available_counters=0,
+                    counter_capacity_verified=True,
+                    immediate_service_possible=False,
+                    message=msg,
+                )
+            target_phrase = (
+                "and you are next in line"
+                if session_status == QueueSessionStatus.WAITING
+                else "and waiting queue is empty"
+            )
+            return OperationalStatusPayload(
+                status=QueueOperationalStatus.IMMEDIATE_SERVICE_AVAILABLE,
+                is_counter_open=True,
+                open_counters=active_counters,
+                occupied_counters=occupied_counters,
+                available_counters=available_counters,
+                counter_capacity_verified=True,
+                immediate_service_possible=True,
+                message=(
+                    f"{available_counters} of {active_counters} active counter(s) available "
+                    f"{target_phrase}; immediate service is operationally available."
+                ),
+            )
+
+        subject = "ahead" if session_status == QueueSessionStatus.WAITING else "waiting"
+        return OperationalStatusPayload(
+            status=QueueOperationalStatus.QUEUE_ACTIVE,
+            is_counter_open=True,
+            open_counters=active_counters,
+            occupied_counters=occupied_counters,
+            available_counters=available_counters,
+            counter_capacity_verified=counters_verified,
+            immediate_service_possible=False,
+            message=(
+                f"{people_ahead} participant(s) {subject} across "
+                f"{active_counters} active counter(s)."
+            ),
+        )
+
     def _build_estimate_payload(
         self,
         estimate_result: WaitEstimate,
-        has_service_history: bool,
+        queue_state: QueueStateSummary,
+        operational_status: OperationalStatusPayload,
     ) -> WaitEstimatePayload:
-        """Builds API WaitEstimatePayload preserving honest simulation provenance."""
-        estimate_result.supporting_signals.setdefault("is_simulated", True)
-        estimate_result.supporting_signals.setdefault(
+        """Builds API WaitEstimatePayload with standardized signals and provenance."""
+        signals = dict(estimate_result.supporting_signals)
+        signals.setdefault("waiting_count", queue_state.waiting_count)
+        signals.setdefault("in_service_count", queue_state.in_service_count)
+        signals.setdefault("active_counters", queue_state.active_counters)
+        signals.setdefault("occupied_counters", operational_status.occupied_counters)
+        signals.setdefault("available_counters", operational_status.available_counters)
+        signals.setdefault(
+            "counter_capacity_verified", operational_status.counter_capacity_verified
+        )
+        signals.setdefault("operational_status", operational_status.status.value)
+        signals.setdefault("data_freshness_seconds", estimate_result.data_freshness_seconds)
+        signals.setdefault("is_simulated", True)
+        signals.setdefault(
             "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
         )
         return WaitEstimatePayload(
@@ -165,12 +324,10 @@ class EstimationService:
             expected_minutes=estimate_result.expected_minutes,
             confidence=estimate_result.confidence,
             sample_size=estimate_result.sample_size,
-            freshness_seconds=(
-                estimate_result.data_freshness_seconds if has_service_history else None
-            ),
+            freshness_seconds=estimate_result.data_freshness_seconds,
             model_version=estimate_result.model_version,
             reason=estimate_result.reason,
-            supporting_signals=estimate_result.supporting_signals,
+            supporting_signals=signals,
         )
 
     async def get_service_queue_status(
@@ -187,13 +344,17 @@ class EstimationService:
 
         now = datetime.now(UTC)
 
-        # 2. Count waiting and in-service participants
+        # 2. Count waiting and in-service participants plus active ServiceSession occupancy
         waiting_count, in_service_count = await self._get_queue_counts(service_id)
+        open_service_sessions_count = await self._get_open_service_sessions_count(service_id)
+        occupied_counters = max(in_service_count, open_service_sessions_count)
 
-        # 3. Resolve active counters with authoritative DB counter precedence
-        effective_counters, latest_observation = await self._resolve_effective_counters(
-            service_id, now
-        )
+        # 3. Resolve active counters and authoritative DB verification
+        (
+            effective_counters,
+            counters_verified,
+            latest_observation,
+        ) = await self._resolve_counter_context(service_id, now)
 
         # 4. Fetch recent completed service sessions (up to 50 recent sessions)
         completed_sessions = await self._get_recent_completed_sessions(service_id)
@@ -212,17 +373,36 @@ class EstimationService:
             people_ahead=waiting_count,
             active_counters=effective_counters,
             completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=service_history_freshness
-            if service_history_freshness is not None
-            else 0,
+            data_freshness_seconds=service_history_freshness,
             observation_wait_minutes=latest_observation.reported_wait_minutes
             if latest_observation
             else None,
+            occupied_counters=occupied_counters,
+            counters_verified=counters_verified,
         )
 
         estimate_result: WaitEstimate = self.estimator.estimate(estimator_input)
 
-        # 7. Persist derived estimate only when explicitly requested by non-GET workflows
+        queue_state = QueueStateSummary(
+            waiting_count=waiting_count,
+            in_service_count=in_service_count,
+            active_counters=effective_counters,
+        )
+        operational_status = self._build_operational_status(
+            people_ahead=waiting_count,
+            active_counters=effective_counters,
+            occupied_counters=occupied_counters,
+            counters_verified=counters_verified,
+        )
+
+        # 7. Format response payload with standardized operational and simulation provenance
+        estimate_payload = self._build_estimate_payload(
+            estimate_result,
+            queue_state=queue_state,
+            operational_status=operational_status,
+        )
+
+        # 8. Persist derived estimate only when explicitly requested by non-GET workflows
         if persist_estimate and estimate_result.is_available:
             persisted_estimate = Estimate(
                 service_id=service_id,
@@ -235,26 +415,17 @@ class EstimationService:
                 sample_size=estimate_result.sample_size,
                 data_freshness_seconds=estimate_result.data_freshness_seconds or 0,
                 model_version=estimate_result.model_version,
-                supporting_signals=estimate_result.supporting_signals,
+                supporting_signals=estimate_payload.supporting_signals,
             )
             self.session.add(persisted_estimate)
             await self.session.commit()
 
-        # 8. Format response payload with demo/simulation indication
-        estimate_payload = self._build_estimate_payload(
-            estimate_result,
-            has_service_history=service_history_freshness is not None,
-        )
-
         return QueueStatusResponse(
             service=ServiceResponse.model_validate(service),
-            queue_state=QueueStateSummary(
-                waiting_count=waiting_count,
-                in_service_count=in_service_count,
-                active_counters=effective_counters,
-            ),
+            queue_state=queue_state,
             people_ahead=waiting_count,
             active_counters=effective_counters,
+            operational_status=operational_status,
             estimated_wait=estimate_payload,
             is_simulated=True,
         )
@@ -299,10 +470,14 @@ class EstimationService:
         )
         in_service_count = (await self.session.execute(in_service_stmt)).scalar() or 0
 
-        # Active counters resolved via authoritative precedence
-        effective_counters, latest_observation = await self._resolve_effective_counters(
-            service.id, now
-        )
+        # Active counters and occupancy resolved via authoritative precedence
+        open_service_sessions_count = await self._get_open_service_sessions_count(service.id)
+        occupied_counters = max(in_service_count, open_service_sessions_count)
+        (
+            effective_counters,
+            counters_verified,
+            latest_observation,
+        ) = await self._resolve_counter_context(service.id, now)
 
         queue_state = QueueStateSummary(
             waiting_count=waiting_count,
@@ -310,52 +485,43 @@ class EstimationService:
             active_counters=effective_counters,
         )
 
-        # 4. Handle Terminal & In-Service States
-        if queue_session.status == QueueSessionStatus.IN_SERVICE:
-            return UserQueueStatusResponse(
-                session=QueueSessionResponse.model_validate(queue_session),
-                service=ServiceResponse.model_validate(service),
-                position=None,
+        # 4. Handle Terminal & In-Service States uniformly without fabricating wait predictions
+        if queue_session.status in _NON_WAITING_SESSION_SPECS:
+            _, signal_status, reason, _ = _NON_WAITING_SESSION_SPECS[queue_session.status]
+            operational_status = self._build_operational_status(
                 people_ahead=0,
-                queue_state=queue_state,
-                estimated_wait=WaitEstimatePayload(
-                    is_available=True,
-                    lower_minutes=0.0,
-                    upper_minutes=0.0,
-                    expected_minutes=0.0,
-                    confidence=EstimateConfidence.HIGH,
-                    sample_size=0,
-                    model_version=self.estimator.model_version,
-                    reason="Currently in service",
-                ),
+                active_counters=effective_counters,
+                occupied_counters=occupied_counters,
+                counters_verified=counters_verified,
+                session_status=queue_session.status,
             )
-
-        if queue_session.status == QueueSessionStatus.COMPLETED:
-            return UserQueueStatusResponse(
-                session=QueueSessionResponse.model_validate(queue_session),
-                service=ServiceResponse.model_validate(service),
-                position=None,
-                people_ahead=0,
-                queue_state=queue_state,
-                estimated_wait=WaitEstimatePayload(
-                    is_available=False,
-                    reason="Service completed",
-                    model_version=self.estimator.model_version,
-                ),
+            non_waiting_estimate = WaitEstimate(
+                is_available=False,
+                confidence=None,
+                sample_size=0,
+                data_freshness_seconds=None,
+                model_version=self.estimator.model_version,
+                reason=reason,
+                supporting_signals={
+                    "people_ahead": 0,
+                    "active_counters": effective_counters,
+                    "status": signal_status,
+                },
             )
-
-        if queue_session.status == QueueSessionStatus.CANCELLED:
+            estimate_payload = self._build_estimate_payload(
+                non_waiting_estimate,
+                queue_state=queue_state,
+                operational_status=operational_status,
+            )
             return UserQueueStatusResponse(
                 session=QueueSessionResponse.model_validate(queue_session),
                 service=ServiceResponse.model_validate(service),
                 position=None,
                 people_ahead=0,
                 queue_state=queue_state,
-                estimated_wait=WaitEstimatePayload(
-                    is_available=False,
-                    reason="Queue session cancelled",
-                    model_version=self.estimator.model_version,
-                ),
+                operational_status=operational_status,
+                estimated_wait=estimate_payload,
+                is_simulated=True,
             )
 
         # 5. WAITING State: calculate FIFO people ahead and personalized wait
@@ -390,18 +556,26 @@ class EstimationService:
             people_ahead=people_ahead,
             active_counters=effective_counters,
             completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=service_history_freshness
-            if service_history_freshness is not None
-            else 0,
+            data_freshness_seconds=service_history_freshness,
             observation_wait_minutes=latest_observation.reported_wait_minutes
             if latest_observation
             else None,
+            occupied_counters=occupied_counters,
+            counters_verified=counters_verified,
         )
         estimate_result = self.estimator.estimate(est_input)
 
+        operational_status = self._build_operational_status(
+            people_ahead=people_ahead,
+            active_counters=effective_counters,
+            occupied_counters=occupied_counters,
+            counters_verified=counters_verified,
+            session_status=QueueSessionStatus.WAITING,
+        )
         estimate_payload = self._build_estimate_payload(
             estimate_result,
-            has_service_history=service_history_freshness is not None,
+            queue_state=queue_state,
+            operational_status=operational_status,
         )
 
         return UserQueueStatusResponse(
@@ -410,6 +584,7 @@ class EstimationService:
             position=position,
             people_ahead=people_ahead,
             queue_state=queue_state,
+            operational_status=operational_status,
             estimated_wait=estimate_payload,
             is_simulated=True,
         )

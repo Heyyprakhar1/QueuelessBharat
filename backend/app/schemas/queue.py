@@ -6,7 +6,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import EstimateConfidence, ObservationSource, QueueSessionStatus
+from app.domain.enums import (
+    EstimateConfidence,
+    ObservationSource,
+    QueueOperationalStatus,
+    QueueSessionStatus,
+)
 from app.schemas.service import ServiceResponse
 
 
@@ -148,6 +153,19 @@ class WaitEstimatePayload(BaseModel):
     supporting_signals: dict[str, Any] = Field(default_factory=dict)
 
 
+class OperationalStatusPayload(BaseModel):
+    """Observed real-time operational state, distinct from statistical wait projections."""
+
+    status: QueueOperationalStatus
+    is_counter_open: bool
+    open_counters: int = 0
+    occupied_counters: int = 0
+    available_counters: int | None = None
+    counter_capacity_verified: bool = False
+    immediate_service_possible: bool
+    message: str
+
+
 class QueueStateSummary(BaseModel):
     """Operational queue state metrics."""
 
@@ -163,6 +181,10 @@ class QueueStatusResponse(BaseModel):
     queue_state: QueueStateSummary
     people_ahead: int
     active_counters: int
+    operational_status: OperationalStatusPayload | None = Field(
+        default=None,
+        description="Observed operational queue state kept distinct from wait prediction",
+    )
     estimated_wait: WaitEstimatePayload
     is_simulated: bool = Field(
         default=True,
@@ -186,6 +208,10 @@ class UserQueueStatusResponse(BaseModel):
         description="Number of participants waiting ahead of this specific user",
     )
     queue_state: QueueStateSummary
+    operational_status: OperationalStatusPayload | None = Field(
+        default=None,
+        description="Observed session operational state kept distinct from wait prediction",
+    )
     estimated_wait: WaitEstimatePayload
     is_simulated: bool = Field(
         default=True,

@@ -25,15 +25,21 @@ class EstimatorInput:
     people_ahead: int
     active_counters: int
     completed_service_durations_seconds: list[float] = field(default_factory=list)
-    data_freshness_seconds: int = 0
+    data_freshness_seconds: int | None = None
     observation_wait_minutes: float | None = None
+    occupied_counters: int = 0
+    counters_verified: bool = True
 
     def __post_init__(self) -> None:
         if self.people_ahead < 0:
             raise ValueError(f"people_ahead must be non-negative, got {self.people_ahead}")
         if self.active_counters < 0:
             raise ValueError(f"active_counters must be non-negative, got {self.active_counters}")
-        if self.data_freshness_seconds < 0:
+        if self.occupied_counters < 0:
+            raise ValueError(
+                f"occupied_counters must be non-negative, got {self.occupied_counters}"
+            )
+        if self.data_freshness_seconds is not None and self.data_freshness_seconds < 0:
             raise ValueError(
                 f"data_freshness_seconds must be non-negative, got {self.data_freshness_seconds}"
             )
@@ -56,6 +62,81 @@ class WaitEstimate:
     model_version: str = MODEL_VERSION
     reason: str | None = None
     supporting_signals: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _ThroughputStats:
+    """Empirical throughput summary derived from outlier-filtered completed sessions."""
+
+    sample_size_raw: int
+    sample_size_filtered: int
+    outliers_removed: int
+    effective_avg_minutes: float
+    std_dev_minutes: float
+    cv: float
+    service_rate_per_hour: float
+
+    def to_signals(self) -> dict[str, Any]:
+        """Serializes empirical throughput statistics into supporting_signals format."""
+        return {
+            "sample_size_raw": self.sample_size_raw,
+            "sample_size_filtered": self.sample_size_filtered,
+            "outliers_removed": self.outliers_removed,
+            "avg_service_time_minutes": round(self.effective_avg_minutes, 2),
+            "std_dev_minutes": round(self.std_dev_minutes, 2),
+            "coefficient_of_variation": round(self.cv, 3),
+            "service_rate_per_hour": self.service_rate_per_hour,
+        }
+
+
+def _compute_throughput_stats(
+    durations: list[float],
+    active_counters: int,
+) -> _ThroughputStats:
+    """Computes outlier-filtered throughput statistics from completed durations."""
+    filtered_durations, outliers_count = _filter_iqr_outliers(durations)
+    k = len(filtered_durations)
+    mean_duration_sec = sum(filtered_durations) / k
+
+    if k > 1:
+        variance_sec = sum((x - mean_duration_sec) ** 2 for x in filtered_durations) / (k - 1)
+        std_dev_sec = math.sqrt(variance_sec)
+    else:
+        # Default 25% variance assumption for single sample
+        std_dev_sec = mean_duration_sec * 0.25
+
+    avg_service_time_minutes = mean_duration_sec / 60.0
+    std_dev_minutes = std_dev_sec / 60.0
+    # Avoid zero or near-zero duration pathology
+    effective_avg_minutes = max(0.2, avg_service_time_minutes)
+    cv = (std_dev_minutes / effective_avg_minutes) if effective_avg_minutes > 0 else 0.25
+    service_rate_per_hour = round((60.0 / effective_avg_minutes) * active_counters, 1)
+
+    return _ThroughputStats(
+        sample_size_raw=len(durations),
+        sample_size_filtered=k,
+        outliers_removed=outliers_count,
+        effective_avg_minutes=effective_avg_minutes,
+        std_dev_minutes=std_dev_minutes,
+        cv=cv,
+        service_rate_per_hour=service_rate_per_hour,
+    )
+
+
+def _score_confidence(
+    sample_size: int,
+    freshness_sec: int | None,
+    cv: float,
+) -> EstimateConfidence:
+    """Computes deterministic statistical confidence from sample count, freshness, and CV."""
+    # Missing freshness prevents medium/high confidence; empty-queue status cannot upgrade it.
+    if freshness_sec is None:
+        return EstimateConfidence.LOW
+    if sample_size >= 8 and freshness_sec <= 900 and cv <= 0.40:
+        return EstimateConfidence.HIGH
+    if sample_size >= 3 and freshness_sec <= 2700 and cv <= 0.70:
+        return EstimateConfidence.MEDIUM
+    return EstimateConfidence.LOW
 
 
 def _filter_iqr_outliers(values: list[float]) -> tuple[list[float], int]:
@@ -112,135 +193,165 @@ class DeterministicQueueEstimator:
         """
         people_ahead = context.people_ahead
         active_counters = context.active_counters
+        occupied_counters = context.occupied_counters
+        counters_verified = context.counters_verified
         freshness_sec = context.data_freshness_seconds
         durations = context.completed_service_durations_seconds
         sample_size = len(durations)
 
-        # 1. Zero people ahead: immediate availability
-        if people_ahead == 0:
-            if active_counters > 0:
-                return WaitEstimate(
-                    is_available=True,
-                    lower_minutes=0.0,
-                    upper_minutes=0.0,
-                    expected_minutes=0.0,
-                    confidence=EstimateConfidence.HIGH,
-                    sample_size=sample_size,
-                    data_freshness_seconds=freshness_sec,
-                    model_version=self.model_version,
-                    supporting_signals={
-                        "people_ahead": 0,
-                        "active_counters": active_counters,
-                        "status": "queue_empty_counter_open",
-                    },
-                )
-            else:
-                return WaitEstimate(
-                    is_available=False,
-                    reason="No active counters available",
-                    sample_size=sample_size,
-                    data_freshness_seconds=freshness_sec,
-                    model_version=self.model_version,
-                    supporting_signals={
-                        "people_ahead": 0,
-                        "active_counters": 0,
-                    },
-                )
-
-        # 2. Check for halted queue (people waiting but zero active counters)
         if active_counters == 0:
+            available_counters: int | None = 0
+        elif counters_verified:
+            available_counters = max(0, active_counters - occupied_counters)
+        else:
+            available_counters = None
+
+        throughput = (
+            _compute_throughput_stats(durations, active_counters) if sample_size > 0 else None
+        )
+        supporting_signals: dict[str, Any] = {
+            "people_ahead": people_ahead,
+            "active_counters": active_counters,
+            "occupied_counters": occupied_counters,
+            "available_counters": available_counters,
+            "counter_capacity_verified": counters_verified,
+            "data_freshness_seconds": freshness_sec,
+        }
+        if throughput is not None:
+            supporting_signals.update(throughput.to_signals())
+
+        # 1. Check for halted service (zero active counters)
+        if active_counters == 0:
+            supporting_signals["status"] = "counters_closed"
+            reason = (
+                "No active counters available"
+                if people_ahead == 0
+                else "No active counters available to serve waiting queue"
+            )
             return WaitEstimate(
                 is_available=False,
-                reason="No active counters available to serve waiting queue",
+                confidence=None,
+                reason=reason,
                 sample_size=sample_size,
                 data_freshness_seconds=freshness_sec,
                 model_version=self.model_version,
-                supporting_signals={
-                    "people_ahead": people_ahead,
-                    "active_counters": 0,
-                },
+                supporting_signals=supporting_signals,
             )
 
-        # 3. Insufficient data: no completed service sessions
-        if sample_size == 0:
+        # 2. Occupancy exceeding verified active-counter capacity invalidates queue rate model
+        if counters_verified and occupied_counters > active_counters:
+            supporting_signals["status"] = "occupancy_exceeds_active_counters"
             return WaitEstimate(
                 is_available=False,
+                confidence=None,
+                reason=(
+                    "Cannot estimate wait time reliably: occupied sessions exceed "
+                    "active counter capacity"
+                ),
+                sample_size=sample_size,
+                data_freshness_seconds=freshness_sec,
+                model_version=self.model_version,
+                supporting_signals=supporting_signals,
+            )
+
+        # 3. Insufficient data: no completed service sessions (even if queue is empty)
+        if throughput is None:
+            if people_ahead > 0:
+                supporting_signals["status"] = "insufficient_sample_data"
+            elif not counters_verified:
+                supporting_signals["status"] = "counter_availability_unverified"
+            elif occupied_counters >= active_counters:
+                supporting_signals["status"] = "all_counters_occupied"
+            else:
+                supporting_signals["status"] = "queue_empty_counter_open"
+            return WaitEstimate(
+                is_available=False,
+                confidence=None,
                 reason="Insufficient sample data: no completed service sessions recorded",
                 sample_size=0,
                 data_freshness_seconds=freshness_sec,
                 model_version=self.model_version,
-                supporting_signals={
-                    "people_ahead": people_ahead,
-                    "active_counters": active_counters,
-                },
+                supporting_signals=supporting_signals,
             )
 
-        # 4. Outlier rejection & throughput statistics
-        filtered_durations, outliers_count = _filter_iqr_outliers(durations)
-        k = len(filtered_durations)
-        mean_duration_sec = sum(filtered_durations) / k
+        # 4. Unverified (crowdsourced) capacity cannot support immediate 0-minute availability
+        if people_ahead == 0 and not counters_verified:
+            supporting_signals["status"] = "counter_availability_unverified"
+            return WaitEstimate(
+                is_available=False,
+                confidence=None,
+                reason=(
+                    "Cannot establish immediate availability: active counters are inferred "
+                    "from crowd observations without verified counter capacity"
+                ),
+                sample_size=sample_size,
+                data_freshness_seconds=freshness_sec,
+                model_version=self.model_version,
+                supporting_signals=supporting_signals,
+            )
 
-        if k > 1:
-            variance_sec = sum((x - mean_duration_sec) ** 2 for x in filtered_durations) / (k - 1)
-            std_dev_sec = math.sqrt(variance_sec)
-        else:
-            # Default 25% variance assumption for single sample
-            std_dev_sec = mean_duration_sec * 0.25
+        confidence = _score_confidence(sample_size, freshness_sec, throughput.cv)
+        all_counters_occupied = counters_verified and occupied_counters >= active_counters
 
-        avg_service_time_minutes = mean_duration_sec / 60.0
-        std_dev_minutes = std_dev_sec / 60.0
+        # 5. Zero people ahead with verified free counter capacity and valid history
+        if people_ahead == 0 and not all_counters_occupied:
+            supporting_signals["status"] = "queue_empty_counter_open"
+            return WaitEstimate(
+                is_available=True,
+                lower_minutes=0.0,
+                upper_minutes=0.0,
+                expected_minutes=0.0,
+                confidence=confidence,
+                sample_size=sample_size,
+                data_freshness_seconds=freshness_sec,
+                model_version=self.model_version,
+                supporting_signals=supporting_signals,
+            )
 
-        # Avoid zero or near-zero duration pathology
-        effective_avg_minutes = max(0.2, avg_service_time_minutes)
+        # 6. Cap confidence at MEDIUM when waiting on busy counters without elapsed progress
+        # or on unverified crowdsourced counters
+        if (
+            all_counters_occupied or not counters_verified
+        ) and confidence == EstimateConfidence.HIGH:
+            confidence = EstimateConfidence.MEDIUM
 
-        # 5. Base Expected Wait: Little's Law variation
+        # Add one active counter-turnover cycle when all verified counters are occupied
+        queue_units = people_ahead + 1 if all_counters_occupied else people_ahead
+
+        # 7. Base Expected Wait: Little's Law variation
         # effective_rate = active_counters / effective_avg_minutes (people / minute)
-        # expected_wait = people_ahead / effective_rate
-        expected_wait = people_ahead * (effective_avg_minutes / active_counters)
+        # expected_wait = queue_units / effective_rate
+        expected_wait = queue_units * (throughput.effective_avg_minutes / active_counters)
 
-        # 6. Uncertainty & Range Bounds Calculation
+        # 8. Uncertainty & Range Bounds Calculation
         # Coefficient of variation (CV) measures throughput variability
-        cv = (std_dev_minutes / effective_avg_minutes) if effective_avg_minutes > 0 else 0.25
-        base_spread = max(0.15, min(cv, 0.60))
+        base_spread = max(0.15, min(throughput.cv, 0.60))
 
         # Sample size discount / penalty: smaller samples widen bounds
         sample_penalty = 1.0 + max(0.0, (10 - sample_size) / 20.0)
 
-        # Freshness penalty: stale observations widen bounds
+        # Freshness penalty: stale or unknown observations widen bounds (max 2.0)
         # Threshold: 15 minutes (900s) fresh; decay over next 60 minutes
-        freshness_penalty = 1.0 + max(0.0, (freshness_sec - 900) / 3600.0)
-        freshness_penalty = min(freshness_penalty, 2.0)
+        freshness_penalty = (
+            2.0
+            if freshness_sec is None
+            else min(1.0 + max(0.0, (freshness_sec - 900) / 3600.0), 2.0)
+        )
 
         uncertainty_factor = base_spread * sample_penalty * freshness_penalty
         margin = max(1.0, uncertainty_factor * expected_wait)
 
-        lower_bound = max(0.0, round(expected_wait - margin, 1))
-        upper_bound = max(lower_bound, round(expected_wait + margin, 1))
         expected_rounded = round(expected_wait, 1)
+        if all_counters_occupied:
+            expected_rounded = max(0.1, expected_rounded)
+        lower_bound = min(expected_rounded, max(0.0, round(expected_wait - margin, 1)))
+        upper_bound = max(lower_bound, expected_rounded, round(expected_wait + margin, 1))
 
-        # 7. Deterministic Confidence Rating
-        # HIGH: >= 8 samples, fresh (<= 900s), stable throughput (CV <= 0.40)
-        # MEDIUM: >= 3 samples, moderate freshness (<= 2700s), CV <= 0.70
-        # LOW: low sample (< 3) OR stale (> 2700s) OR highly variable throughput
-        if sample_size >= 8 and freshness_sec <= 900 and cv <= 0.40:
-            confidence = EstimateConfidence.HIGH
-        elif sample_size >= 3 and freshness_sec <= 2700 and cv <= 0.70:
-            confidence = EstimateConfidence.MEDIUM
-        else:
-            confidence = EstimateConfidence.LOW
-
-        supporting_signals = {
-            "people_ahead": people_ahead,
-            "active_counters": active_counters,
-            "sample_size_raw": sample_size,
-            "sample_size_filtered": k,
-            "outliers_removed": outliers_count,
-            "avg_service_time_minutes": round(effective_avg_minutes, 2),
-            "std_dev_minutes": round(std_dev_minutes, 2),
-            "coefficient_of_variation": round(cv, 3),
-            "service_rate_per_hour": round((60.0 / effective_avg_minutes) * active_counters, 1),
-            "data_freshness_seconds": freshness_sec,
-        }
+        supporting_signals["status"] = (
+            "all_counters_occupied"
+            if (people_ahead == 0 and all_counters_occupied)
+            else "queue_active"
+        )
 
         return WaitEstimate(
             is_available=True,

@@ -136,7 +136,7 @@ class TestAPIContractHardening:
 class TestQueueStatusCorrectnessMatrix:
     """Verifies all 12 realistic queue status situations specified in Milestone 3 Phase 3."""
 
-    # 1. Empty queue
+    # 1. Empty queue (zero completed sessions -> operational readiness only)
     async def test_situation_01_empty_queue(
         self, client: httpx.AsyncClient, setup_facility: tuple[str, str, str]
     ):
@@ -146,11 +146,30 @@ class TestQueueStatusCorrectnessMatrix:
         data = resp.json()
         assert data["people_ahead"] == 0
         assert data["queue_state"]["waiting_count"] == 0
-        # When queue is empty with active counter, wait is 0.0 mins
-        assert data["estimated_wait"]["is_available"] is True
-        assert data["estimated_wait"]["expected_minutes"] == 0.0
+        # Operational status communicates open counters & empty queue truthfully
+        assert data["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert data["operational_status"]["is_counter_open"] is True
+        assert data["operational_status"]["open_counters"] == 1
+        assert data["operational_status"]["occupied_counters"] == 0
+        assert data["operational_status"]["available_counters"] == 1
+        assert data["operational_status"]["counter_capacity_verified"] is True
+        assert data["operational_status"]["immediate_service_possible"] is True
+        # Statistical wait prediction remains unavailable without completed service history
+        est = data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["lower_minutes"] is None
+        assert est["upper_minutes"] is None
+        assert est["expected_minutes"] is None
+        assert est["confidence"] is None
+        assert est["sample_size"] == 0
+        assert est["freshness_seconds"] is None
+        assert "Insufficient sample data" in est["reason"]
+        assert est["supporting_signals"]["status"] == "queue_empty_counter_open"
+        assert est["supporting_signals"]["operational_status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert est["supporting_signals"]["is_simulated"] is True
+        assert "DEMO / SIMULATED" in est["supporting_signals"]["simulation_notice"]
 
-    # 2. One person waiting & 4. User at first position
+    # 2. One person waiting & 4. User at first position (zero completed sessions)
     async def test_situation_02_and_04_one_person_at_first_position(
         self, client: httpx.AsyncClient, setup_facility: tuple[str, str, str]
     ):
@@ -164,10 +183,27 @@ class TestQueueStatusCorrectnessMatrix:
         assert data["position"] == 1
         assert data["people_ahead"] == 0
         assert data["queue_state"]["waiting_count"] == 1
-        # First person in line with active counter can be served immediately
-        assert data["estimated_wait"]["is_available"] is True
-        assert data["estimated_wait"]["expected_minutes"] == 0.0
-        assert data["estimated_wait"]["confidence"] == "HIGH"
+        # Operational state reflects first-in-line immediacy without fabricating confidence
+        assert data["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert data["operational_status"]["is_counter_open"] is True
+        assert data["operational_status"]["open_counters"] == 1
+        assert data["operational_status"]["occupied_counters"] == 0
+        assert data["operational_status"]["available_counters"] == 1
+        assert data["operational_status"]["counter_capacity_verified"] is True
+        assert data["operational_status"]["immediate_service_possible"] is True
+        est = data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["lower_minutes"] is None
+        assert est["upper_minutes"] is None
+        assert est["expected_minutes"] is None
+        assert est["confidence"] is None
+        assert est["sample_size"] == 0
+        assert est["freshness_seconds"] is None
+        assert "Insufficient sample data" in est["reason"]
+        assert est["supporting_signals"]["status"] == "queue_empty_counter_open"
+        assert est["supporting_signals"]["operational_status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert est["supporting_signals"]["is_simulated"] is True
+        assert "DEMO / SIMULATED" in est["supporting_signals"]["simulation_notice"]
 
     # 3, 5, 6. Multiple people waiting: user at first, middle, and end
     async def test_situation_03_05_06_multiple_waiting_positions(
@@ -233,7 +269,26 @@ class TestQueueStatusCorrectnessMatrix:
         assert data["session"]["status"] == "IN_SERVICE"
         assert data["position"] is None
         assert data["people_ahead"] == 0
-        assert data["estimated_wait"]["reason"] == "Currently in service"
+        assert data["operational_status"]["status"] == "IN_SERVICE"
+        assert data["operational_status"]["is_counter_open"] is True
+        assert data["operational_status"]["open_counters"] == 1
+        assert data["operational_status"]["occupied_counters"] == 1
+        assert data["operational_status"]["available_counters"] == 0
+        assert data["operational_status"]["counter_capacity_verified"] is True
+        assert data["operational_status"]["immediate_service_possible"] is False
+        est = data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["lower_minutes"] is None
+        assert est["upper_minutes"] is None
+        assert est["expected_minutes"] is None
+        assert est["confidence"] is None
+        assert est["freshness_seconds"] is None
+        assert est["reason"] == "Currently in service"
+        assert est["supporting_signals"]["status"] == "in_service"
+        assert est["supporting_signals"]["operational_status"] == "IN_SERVICE"
+        assert est["supporting_signals"]["in_service_count"] == 1
+        assert est["supporting_signals"]["is_simulated"] is True
+        assert "DEMO / SIMULATED" in est["supporting_signals"]["simulation_notice"]
 
     # 8. User completed
     async def test_situation_08_user_completed(
@@ -250,8 +305,15 @@ class TestQueueStatusCorrectnessMatrix:
         assert data["session"]["status"] == "COMPLETED"
         assert data["position"] is None
         assert data["people_ahead"] == 0
-        assert data["estimated_wait"]["is_available"] is False
-        assert data["estimated_wait"]["reason"] == "Service completed"
+        assert data["operational_status"]["status"] == "COMPLETED"
+        est = data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["confidence"] is None
+        assert est["reason"] == "Service completed"
+        assert est["supporting_signals"]["status"] == "completed"
+        assert est["supporting_signals"]["operational_status"] == "COMPLETED"
+        assert est["supporting_signals"]["is_simulated"] is True
+        assert "DEMO / SIMULATED" in est["supporting_signals"]["simulation_notice"]
 
     # 9. User cancelled
     async def test_situation_09_user_cancelled(
@@ -269,8 +331,15 @@ class TestQueueStatusCorrectnessMatrix:
         assert data["session"]["status"] == "CANCELLED"
         assert data["position"] is None
         assert data["people_ahead"] == 0
-        assert data["estimated_wait"]["is_available"] is False
-        assert data["estimated_wait"]["reason"] == "Queue session cancelled"
+        assert data["operational_status"]["status"] == "CANCELLED"
+        est = data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["confidence"] is None
+        assert est["reason"] == "Queue session cancelled"
+        assert est["supporting_signals"]["status"] == "cancelled"
+        assert est["supporting_signals"]["operational_status"] == "CANCELLED"
+        assert est["supporting_signals"]["is_simulated"] is True
+        assert "DEMO / SIMULATED" in est["supporting_signals"]["simulation_notice"]
 
     # 10. Insufficient historical throughput data
     async def test_situation_10_insufficient_throughput_data(

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.domain.enums import EstimateConfidence
+from app.domain.enums import EstimateConfidence, QueueOperationalStatus
 from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import Service
 from app.schemas.planner import (
@@ -921,18 +921,14 @@ class PlannerService:
         est = queue_status.estimated_wait
         active_counters = queue_status.active_counters
         freshness_sec = est.freshness_seconds
+        op_status = getattr(queue_status, "operational_status", None)
+        occupied_counters = (
+            op_status.occupied_counters
+            if op_status is not None
+            else queue_status.queue_state.in_service_count
+        )
 
-        # 1. Check if wait estimate is unavailable
-        if not est.is_available:
-            return ArrivalWindowRecommendation(
-                is_recommended=False,
-                confidence=None if est.sample_size <= 0 else est.confidence,
-                data_freshness_seconds=freshness_sec,
-                last_updated=now,
-                reason=est.reason or "Queue estimation is currently unavailable.",
-            )
-
-        # 2. Check for halted queue / zero active counters
+        # 1. Check for halted queue / zero active counters
         if active_counters <= 0:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -942,7 +938,46 @@ class PlannerService:
                 reason="All service counters are currently closed or halted.",
             )
 
-        # 3. Require at least one completed service session before recommending an arrival window
+        # 2. Guard against unverified counter availability (crowd observations only)
+        if op_status is not None and (
+            op_status.status == QueueOperationalStatus.COUNTER_AVAILABILITY_UNVERIFIED
+            or not op_status.counter_capacity_verified
+        ):
+            return ArrivalWindowRecommendation(
+                is_recommended=False,
+                confidence=None,
+                data_freshness_seconds=freshness_sec,
+                last_updated=now,
+                assumptions=[],
+                reason=est.reason or op_status.message,
+            )
+
+        # 3. Reject occupancy anomalies and unsupported 0-minute projections when occupied
+        if occupied_counters > active_counters:
+            return ArrivalWindowRecommendation(
+                is_recommended=False,
+                confidence=None,
+                data_freshness_seconds=freshness_sec,
+                last_updated=now,
+                assumptions=[],
+                reason=est.reason
+                or "Occupied sessions exceed active counter capacity; arrival window unavailable.",
+            )
+
+        if occupied_counters >= active_counters and (
+            est.expected_minutes is None or est.expected_minutes <= 0.0
+        ):
+            return ArrivalWindowRecommendation(
+                is_recommended=False,
+                confidence=None,
+                data_freshness_seconds=freshness_sec,
+                last_updated=now,
+                assumptions=[],
+                reason=est.reason
+                or "All active counters are currently occupied without a non-zero wait projection.",
+            )
+
+        # 4. Require at least one completed service session before recommending an arrival window
         if est.sample_size <= 0:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -956,7 +991,17 @@ class PlannerService:
                 ),
             )
 
-        # 4. Check for stale data (> 1800 seconds / 30 minutes) or missing freshness timestamp
+        # 5. Check if statistical wait estimate is otherwise unavailable
+        if not est.is_available:
+            return ArrivalWindowRecommendation(
+                is_recommended=False,
+                confidence=est.confidence,
+                data_freshness_seconds=freshness_sec,
+                last_updated=now,
+                reason=est.reason or "Queue estimation is currently unavailable.",
+            )
+
+        # 6. Check for stale data (> 1800 seconds / 30 minutes) or missing freshness timestamp
         if freshness_sec is None or freshness_sec > 1800:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -969,7 +1014,7 @@ class PlannerService:
                 ),
             )
 
-        # 5. Check for low confidence or sparse data
+        # 7. Check for low confidence or sparse data
         if est.confidence == EstimateConfidence.LOW:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -982,7 +1027,7 @@ class PlannerService:
                 ),
             )
 
-        # 6. Deterministic calculation with sufficient, fresh data
+        # 8. Deterministic calculation with sufficient, fresh data
         lower_wait = est.lower_minutes if est.lower_minutes is not None else 0.0
         upper_wait = est.upper_minutes if est.upper_minutes is not None else 0.0
         expected_wait = est.expected_minutes if est.expected_minutes is not None else 0.0
@@ -1005,6 +1050,11 @@ class PlannerService:
         assumptions = [
             f"Assumes active counter count ({active_counters} open desks) remains consistent.",
         ]
+        if occupied_counters >= active_counters:
+            assumptions.append(
+                "All active counters are currently occupied; wait estimate reflects expected "
+                "counter turnover."
+            )
         if isinstance(avg_duration, int | float) and avg_duration > 0:
             assumptions.append(
                 "Based on recent empirical service throughput "

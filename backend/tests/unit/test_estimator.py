@@ -43,7 +43,7 @@ STANDARD_DURATIONS = [290.0, 310.0, 305.0, 295.0, 300.0, 302.0, 298.0, 312.0, 30
 class TestQueueEstimatorMatrix:
     """Test suite covering the complete 18-scenario verification matrix."""
 
-    # 1. Zero people ahead
+    # 1. Zero people ahead (valid empirical history)
     def test_01_zero_people_ahead(self, estimator: DeterministicQueueEstimator):
         inp = EstimatorInput(
             people_ahead=0,
@@ -57,6 +57,89 @@ class TestQueueEstimatorMatrix:
         assert res.upper_minutes == 0.0
         assert res.expected_minutes == 0.0
         assert res.confidence == EstimateConfidence.HIGH
+        assert res.supporting_signals["status"] == "queue_empty_counter_open"
+        assert res.supporting_signals["avg_service_time_minutes"] == pytest.approx(5.0, abs=0.05)
+        assert res.supporting_signals["service_rate_per_hour"] == pytest.approx(24.0, abs=0.5)
+
+    def test_01b_zero_people_ahead_zero_samples_unavailable(
+        self, estimator: DeterministicQueueEstimator
+    ):
+        inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            completed_service_durations_seconds=[],
+        )
+        res = estimator.estimate(inp)
+        assert res.is_available is False
+        assert res.lower_minutes is None
+        assert res.upper_minutes is None
+        assert res.expected_minutes is None
+        assert res.confidence is None
+        assert res.sample_size == 0
+        assert res.data_freshness_seconds is None
+        assert "Insufficient sample data" in (res.reason or "")
+        assert res.supporting_signals["status"] == "queue_empty_counter_open"
+        assert "avg_service_time_minutes" not in res.supporting_signals
+
+    def test_01c_zero_people_ahead_sparse_or_stale_never_high_confidence(
+        self, estimator: DeterministicQueueEstimator
+    ):
+        # Sparse fresh samples -> LOW confidence, not HIGH
+        sparse_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            completed_service_durations_seconds=[300.0, 300.0],
+            data_freshness_seconds=60,
+        )
+        sparse_res = estimator.estimate(sparse_inp)
+        assert sparse_res.is_available is True
+        assert sparse_res.expected_minutes == 0.0
+        assert sparse_res.confidence == EstimateConfidence.LOW
+        assert sparse_res.supporting_signals["avg_service_time_minutes"] == 5.0
+        assert sparse_res.supporting_signals["service_rate_per_hour"] == 24.0
+
+        # Moderate fresh samples -> MEDIUM confidence, not HIGH
+        med_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            completed_service_durations_seconds=[290.0, 310.0, 300.0, 300.0],
+            data_freshness_seconds=600,
+        )
+        med_res = estimator.estimate(med_inp)
+        assert med_res.is_available is True
+        assert med_res.expected_minutes == 0.0
+        assert med_res.confidence == EstimateConfidence.MEDIUM
+
+        # Stale large sample -> LOW confidence, not HIGH
+        stale_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=3600,
+        )
+        stale_res = estimator.estimate(stale_inp)
+        assert stale_res.is_available is True
+        assert stale_res.expected_minutes == 0.0
+        assert stale_res.confidence == EstimateConfidence.LOW
+        assert stale_res.supporting_signals["avg_service_time_minutes"] == pytest.approx(
+            5.0, abs=0.05
+        )
+
+    def test_01d_zero_active_counters_retains_empirical_throughput_signals(
+        self, estimator: DeterministicQueueEstimator
+    ):
+        inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=0,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=120,
+        )
+        res = estimator.estimate(inp)
+        assert res.is_available is False
+        assert res.confidence is None
+        assert res.supporting_signals["status"] == "counters_closed"
+        assert res.supporting_signals["avg_service_time_minutes"] == pytest.approx(5.0, abs=0.05)
+        assert res.supporting_signals["service_rate_per_hour"] == 0.0
 
     # 2. One person ahead
     def test_02_one_person_ahead(self, estimator: DeterministicQueueEstimator):
@@ -270,6 +353,9 @@ class TestQueueEstimatorMatrix:
         with pytest.raises(ValueError, match="active_counters must be non-negative"):
             EstimatorInput(people_ahead=5, active_counters=-1)
 
+        with pytest.raises(ValueError, match="occupied_counters must be non-negative"):
+            EstimatorInput(people_ahead=5, active_counters=1, occupied_counters=-1)
+
         with pytest.raises(ValueError, match="data_freshness_seconds must be non-negative"):
             EstimatorInput(people_ahead=5, active_counters=1, data_freshness_seconds=-10)
 
@@ -379,3 +465,118 @@ class TestQueueEstimatorMatrix:
 
     def test_model_version(self, estimator: DeterministicQueueEstimator):
         assert estimator.model_version == MODEL_VERSION
+
+    def test_19_nullable_freshness_native_support(self, estimator: DeterministicQueueEstimator):
+        """Missing freshness defaults cleanly to None without sentinel 0 or inflated confidence."""
+        empty_inp = EstimatorInput(people_ahead=5, active_counters=2)
+        assert empty_inp.data_freshness_seconds is None
+        empty_res = estimator.estimate(empty_inp)
+        assert empty_res.is_available is False
+        assert empty_res.confidence is None
+        assert empty_res.data_freshness_seconds is None
+        assert empty_res.supporting_signals["data_freshness_seconds"] is None
+
+        # Historical samples with unknown freshness degrade to LOW confidence & wider range
+        active_inp = EstimatorInput(
+            people_ahead=5,
+            active_counters=2,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=None,
+        )
+        active_res = estimator.estimate(active_inp)
+        assert active_res.is_available is True
+        assert active_res.confidence == EstimateConfidence.LOW
+        assert active_res.data_freshness_seconds is None
+        assert active_res.supporting_signals["data_freshness_seconds"] is None
+        assert active_res.lower_minutes <= active_res.expected_minutes <= active_res.upper_minutes
+
+    def test_20_empty_queue_with_occupied_counters_and_free_capacity(
+        self, estimator: DeterministicQueueEstimator
+    ):
+        """Distinguishes occupied counters from free capacity for zero-wait logic."""
+        # Free capacity (2 open, 1 occupied => 1 free) -> immediate 0.0 wait
+        free_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            occupied_counters=1,
+            counters_verified=True,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=60,
+        )
+        free_res = estimator.estimate(free_inp)
+        assert free_res.is_available is True
+        assert free_res.expected_minutes == 0.0
+        assert free_res.confidence == EstimateConfidence.HIGH
+        assert free_res.supporting_signals["occupied_counters"] == 1
+        assert free_res.supporting_signals["available_counters"] == 1
+        assert free_res.supporting_signals["status"] == "queue_empty_counter_open"
+
+        # All counters occupied (1 open, 1 occupied => 0 free) -> non-zero turnover wait, max MEDIUM
+        busy_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=1,
+            occupied_counters=1,
+            counters_verified=True,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=60,
+        )
+        busy_res = estimator.estimate(busy_inp)
+        assert busy_res.is_available is True
+        assert busy_res.expected_minutes is not None
+        assert busy_res.expected_minutes > 0.0
+        assert busy_res.confidence == EstimateConfidence.MEDIUM
+        assert busy_res.supporting_signals["occupied_counters"] == 1
+        assert busy_res.supporting_signals["available_counters"] == 0
+        assert busy_res.supporting_signals["status"] == "all_counters_occupied"
+
+        # Position #2 (people_ahead=1) wait strictly exceeds Position #1 when occupied
+        pos2_inp = EstimatorInput(
+            people_ahead=1,
+            active_counters=1,
+            occupied_counters=1,
+            counters_verified=True,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=60,
+        )
+        pos2_res = estimator.estimate(pos2_inp)
+        assert pos2_res.is_available is True
+        assert pos2_res.expected_minutes is not None
+        assert pos2_res.expected_minutes > busy_res.expected_minutes
+
+    def test_21_over_capacity_and_unverified_counters_are_conservative(
+        self, estimator: DeterministicQueueEstimator
+    ):
+        """Over-capacity occupancy and unverified crowd counters never fabricate waits."""
+        over_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=1,
+            occupied_counters=2,
+            counters_verified=True,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=60,
+        )
+        over_res = estimator.estimate(over_inp)
+        assert over_res.is_available is False
+        assert over_res.confidence is None
+        assert over_res.expected_minutes is None
+        assert over_res.supporting_signals["status"] == "occupancy_exceeds_active_counters"
+        assert over_res.supporting_signals["available_counters"] == 0
+        assert over_res.supporting_signals["avg_service_time_minutes"] == pytest.approx(
+            5.0, abs=0.05
+        )
+
+        crowd_inp = EstimatorInput(
+            people_ahead=0,
+            active_counters=2,
+            occupied_counters=0,
+            counters_verified=False,
+            completed_service_durations_seconds=STANDARD_DURATIONS,
+            data_freshness_seconds=60,
+        )
+        crowd_res = estimator.estimate(crowd_inp)
+        assert crowd_res.is_available is False
+        assert crowd_res.confidence is None
+        assert crowd_res.expected_minutes is None
+        assert crowd_res.supporting_signals["status"] == "counter_availability_unverified"
+        assert crowd_res.supporting_signals["available_counters"] is None
+        assert crowd_res.supporting_signals["counter_capacity_verified"] is False

@@ -81,3 +81,16 @@ class EstimateConfidence(StrEnum):
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
+
+
+class QueueOperationalStatus(StrEnum):
+    """Observed real-time operational state, distinct from statistical wait prediction."""
+
+    IMMEDIATE_SERVICE_AVAILABLE = "IMMEDIATE_SERVICE_AVAILABLE"
+    ALL_COUNTERS_OCCUPIED = "ALL_COUNTERS_OCCUPIED"
+    COUNTER_AVAILABILITY_UNVERIFIED = "COUNTER_AVAILABILITY_UNVERIFIED"
+    QUEUE_ACTIVE = "QUEUE_ACTIVE"
+    COUNTERS_HALTED = "COUNTERS_HALTED"
+    IN_SERVICE = "IN_SERVICE"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"

@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.domain.enums import QueueSessionStatus, UserRole
-from app.domain.models import Estimate, QueueSession, ServiceSession
+from app.domain.enums import CounterStatus, QueueSessionStatus, UserRole
+from app.domain.models import Counter, Estimate, QueueSession, ServiceSession
 
 
 class TestQueueAPIIntegration:
@@ -848,7 +848,12 @@ class TestQueueAPIIntegration:
 
         qs_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
         assert qs_resp.status_code == 200
-        assert qs_resp.json()["estimated_wait"]["freshness_seconds"] is None
+        qs_data = qs_resp.json()
+        assert qs_data["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert qs_data["estimated_wait"]["is_available"] is False
+        assert qs_data["estimated_wait"]["confidence"] is None
+        assert qs_data["estimated_wait"]["expected_minutes"] is None
+        assert qs_data["estimated_wait"]["freshness_seconds"] is None
 
         plan_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")
         assert plan_resp.status_code == 200
@@ -857,3 +862,465 @@ class TestQueueAPIIntegration:
         assert arrival["confidence"] is None
         assert arrival["data_freshness_seconds"] is None
         assert arrival["assumptions"] == []
+
+    async def test_empty_queue_with_sparse_history_computes_throughput_without_high_confidence(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Empty queue with only 1 fresh sample calculates empirical throughput
+        signals without upgrading confidence to HIGH or allowing visit-plan projections.
+        """
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Sparse Sample RTO",
+                    "category": "rto",
+                    "address": "FC Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Driving Licence Renewal"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+        )
+
+        now = datetime.now(UTC)
+        qs = QueueSession(
+            service_id=svc_uuid,
+            user_id="Single Past Citizen",
+            status=QueueSessionStatus.COMPLETED.value,
+            checked_in_at=now - timedelta(minutes=8),
+            service_started_at=now - timedelta(minutes=6),
+            completed_at=now - timedelta(minutes=2),
+        )
+        db_session.add(qs)
+        await db_session.flush()
+        db_session.add(
+            ServiceSession(
+                queue_session_id=qs.id,
+                service_id=svc_uuid,
+                started_at=now - timedelta(minutes=6),
+                completed_at=now - timedelta(minutes=2),
+                duration_seconds=240,
+            )
+        )
+        await db_session.commit()
+
+        qs_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
+        assert qs_resp.status_code == 200
+        qs_data = qs_resp.json()
+        assert qs_data["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        est = qs_data["estimated_wait"]
+        assert est["is_available"] is True
+        assert est["expected_minutes"] == 0.0
+        assert est["confidence"] == "LOW"
+        assert est["sample_size"] == 1
+        assert est["supporting_signals"]["avg_service_time_minutes"] == 4.0
+        assert est["supporting_signals"]["service_rate_per_hour"] == 15.0
+        assert est["supporting_signals"]["status"] == "queue_empty_counter_open"
+
+        # Planner must reject recommendation on LOW confidence despite empty queue
+        plan_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")
+        assert plan_resp.status_code == 200
+        arrival = plan_resp.json()["arrival_window"]
+        assert arrival["is_recommended"] is False
+        assert arrival["confidence"] == "LOW"
+
+    async def test_zero_sample_alignment_across_public_citizen_and_planner(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+    ):
+        """Public queue-status, position #1 citizen status, and Smart Visit Planner
+        all refuse statistical confidence and predictions when 0 completed sessions exist.
+        """
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Zero Sample Alignment Civic Desk",
+                    "category": "rto",
+                    "address": "Shivajinagar",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Driving Licence Renewal"},
+            )
+        ).json()
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+        )
+        cit = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "First Citizen"},
+            )
+        ).json()
+
+        svc_status = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        cit_status = (await client.get(f"/api/v1/queue/{cit['id']}/status")).json()
+        plan = (await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")).json()
+
+        # Public service queue has 1 waiting citizen, zero historical samples
+        assert svc_status["operational_status"]["status"] == "QUEUE_ACTIVE"
+        assert svc_status["estimated_wait"]["is_available"] is False
+        assert svc_status["estimated_wait"]["confidence"] is None
+        assert svc_status["estimated_wait"]["freshness_seconds"] is None
+
+        # Citizen at position #1 gets honest immediate operational readiness without fake prediction
+        assert cit_status["position"] == 1
+        assert cit_status["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert cit_status["operational_status"]["immediate_service_possible"] is True
+        assert cit_status["estimated_wait"]["is_available"] is False
+        assert cit_status["estimated_wait"]["confidence"] is None
+        assert cit_status["estimated_wait"]["freshness_seconds"] is None
+        assert cit_status["estimated_wait"]["supporting_signals"]["is_simulated"] is True
+
+        # Visit planner matches with null confidence & freshness and empty assumptions
+        assert plan["arrival_window"]["is_recommended"] is False
+        assert plan["arrival_window"]["confidence"] is None
+        assert plan["arrival_window"]["data_freshness_seconds"] is None
+        assert plan["arrival_window"]["assumptions"] == []
+
+    async def test_operational_availability_distinguishes_free_occupied_and_pos1_capacity(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Verifies empty queue & position #1 behavior under free vs occupied counters."""
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Capacity Separation Hospital",
+                    "category": "hospital",
+                    "address": "Tilak Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "General OPD"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+
+        cnt1 = (
+            await client.post(
+                "/api/v1/counters",
+                json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+            )
+        ).json()
+
+        # Seed 8 fresh completed sessions (~240s = 4.0 min)
+        now = datetime.now(UTC)
+        for i in range(8):
+            completed_time = now - timedelta(minutes=2 + i)
+            started_time = completed_time - timedelta(seconds=240)
+            qs = QueueSession(
+                service_id=svc_uuid,
+                user_id=f"Completed Citizen {i}",
+                status=QueueSessionStatus.COMPLETED.value,
+                checked_in_at=started_time - timedelta(minutes=1),
+                service_started_at=started_time,
+                completed_at=completed_time,
+            )
+            db_session.add(qs)
+            await db_session.flush()
+            db_session.add(
+                ServiceSession(
+                    queue_session_id=qs.id,
+                    service_id=svc_uuid,
+                    started_at=started_time,
+                    completed_at=completed_time,
+                    duration_seconds=240,
+                )
+            )
+        await db_session.commit()
+
+        # 1. Empty queue with demonstrably available counter capacity (1 open, 0 occupied)
+        free_qs = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        assert free_qs["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert free_qs["operational_status"]["open_counters"] == 1
+        assert free_qs["operational_status"]["occupied_counters"] == 0
+        assert free_qs["operational_status"]["available_counters"] == 1
+        assert free_qs["operational_status"]["counter_capacity_verified"] is True
+        assert free_qs["operational_status"]["immediate_service_possible"] is True
+        assert free_qs["estimated_wait"]["is_available"] is True
+        assert free_qs["estimated_wait"]["expected_minutes"] == 0.0
+        assert free_qs["estimated_wait"]["confidence"] == "HIGH"
+
+        # Seat 1 citizen into service -> now ALL 1 counters occupied, waiting queue empty
+        seat_chk = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "Seated Citizen"},
+            )
+        ).json()
+        await client.post(
+            f"/api/v1/queue/{seat_chk['id']}/start",
+            json={"counter_id": cnt1["id"]},
+        )
+
+        # 2. Empty waiting queue with all counters occupied -> no 0-min immediate claim
+        busy_qs = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        assert busy_qs["people_ahead"] == 0
+        assert busy_qs["operational_status"]["status"] == "ALL_COUNTERS_OCCUPIED"
+        assert busy_qs["operational_status"]["open_counters"] == 1
+        assert busy_qs["operational_status"]["occupied_counters"] == 1
+        assert busy_qs["operational_status"]["available_counters"] == 0
+        assert busy_qs["operational_status"]["immediate_service_possible"] is False
+        assert busy_qs["estimated_wait"]["is_available"] is True
+        assert busy_qs["estimated_wait"]["expected_minutes"] > 0.0
+        assert busy_qs["estimated_wait"]["confidence"] == "MEDIUM"
+        assert busy_qs["estimated_wait"]["supporting_signals"]["status"] == "all_counters_occupied"
+
+        # 3. Citizen at position #1 with all counters occupied
+        pos1_chk = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "Waiting First"},
+            )
+        ).json()
+        pos1_busy = (await client.get(f"/api/v1/queue/{pos1_chk['id']}/status")).json()
+        assert pos1_busy["position"] == 1
+        assert pos1_busy["people_ahead"] == 0
+        assert pos1_busy["operational_status"]["status"] == "ALL_COUNTERS_OCCUPIED"
+        assert pos1_busy["operational_status"]["available_counters"] == 0
+        assert pos1_busy["operational_status"]["immediate_service_possible"] is False
+        assert pos1_busy["estimated_wait"]["is_available"] is True
+        assert pos1_busy["estimated_wait"]["expected_minutes"] > 0.0
+        assert pos1_busy["estimated_wait"]["confidence"] == "MEDIUM"
+
+        # 4. Open Counter 2 -> position #1 now has demonstrably free capacity (1 of 2 free)
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 2", "status": "active"},
+        )
+        pos1_free = (await client.get(f"/api/v1/queue/{pos1_chk['id']}/status")).json()
+        assert pos1_free["position"] == 1
+        assert pos1_free["people_ahead"] == 0
+        assert pos1_free["operational_status"]["status"] == "IMMEDIATE_SERVICE_AVAILABLE"
+        assert pos1_free["operational_status"]["open_counters"] == 2
+        assert pos1_free["operational_status"]["occupied_counters"] == 1
+        assert pos1_free["operational_status"]["available_counters"] == 1
+        assert pos1_free["operational_status"]["immediate_service_possible"] is True
+        assert pos1_free["estimated_wait"]["expected_minutes"] == 0.0
+        assert pos1_free["estimated_wait"]["confidence"] == "HIGH"
+
+    async def test_occupancy_exceeding_active_counters_and_halted_counters(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Verifies conservative handling when occupancy > active counters or halted."""
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Over-Capacity Guard Clinic",
+                    "category": "hospital",
+                    "address": "JM Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "OPD"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+
+        cnt1 = (
+            await client.post(
+                "/api/v1/counters",
+                json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+            )
+        ).json()
+
+        now = datetime.now(UTC)
+        for i in range(8):
+            completed_time = now - timedelta(minutes=2 + i)
+            started_time = completed_time - timedelta(seconds=300)
+            qs = QueueSession(
+                service_id=svc_uuid,
+                user_id=f"Past {i}",
+                status=QueueSessionStatus.COMPLETED.value,
+                checked_in_at=started_time - timedelta(minutes=1),
+                service_started_at=started_time,
+                completed_at=completed_time,
+            )
+            db_session.add(qs)
+            await db_session.flush()
+            db_session.add(
+                ServiceSession(
+                    queue_session_id=qs.id,
+                    service_id=svc_uuid,
+                    started_at=started_time,
+                    completed_at=completed_time,
+                    duration_seconds=300,
+                )
+            )
+
+        # Create 2 concurrent IN_SERVICE sessions with only 1 active counter (over-capacity)
+        for i in range(2):
+            active_qs = QueueSession(
+                service_id=svc_uuid,
+                user_id=f"Concurrent In-Service {i}",
+                status=QueueSessionStatus.IN_SERVICE.value,
+                checked_in_at=now - timedelta(minutes=3),
+                service_started_at=now - timedelta(minutes=1),
+            )
+            db_session.add(active_qs)
+            await db_session.flush()
+            db_session.add(
+                ServiceSession(
+                    queue_session_id=active_qs.id,
+                    service_id=svc_uuid,
+                    started_at=now - timedelta(minutes=1),
+                )
+            )
+        await db_session.commit()
+
+        # Check public status: over-capacity refuses speculative prediction
+        over_qs = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        assert over_qs["operational_status"]["status"] == "ALL_COUNTERS_OCCUPIED"
+        assert over_qs["operational_status"]["open_counters"] == 1
+        assert over_qs["operational_status"]["occupied_counters"] == 2
+        assert over_qs["operational_status"]["available_counters"] == 0
+        assert over_qs["operational_status"]["immediate_service_possible"] is False
+        est = over_qs["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["confidence"] is None
+        assert est["expected_minutes"] is None
+        assert "exceed" in est["reason"].lower()
+        assert est["supporting_signals"]["status"] == "occupancy_exceeds_active_counters"
+        assert est["supporting_signals"]["avg_service_time_minutes"] == 5.0
+
+        # Check waiting citizen at position #1 under over-capacity
+        pos1 = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "Waiting Over Cap"},
+            )
+        ).json()
+        cit_over = (await client.get(f"/api/v1/queue/{pos1['id']}/status")).json()
+        assert cit_over["position"] == 1
+        assert cit_over["operational_status"]["status"] == "ALL_COUNTERS_OCCUPIED"
+        assert cit_over["estimated_wait"]["is_available"] is False
+        assert cit_over["estimated_wait"]["confidence"] is None
+
+        # Deactivate Counter 1 -> all counters halted (preserving empirical avg duration)
+        counter_obj = await db_session.get(Counter, uuid.UUID(cnt1["id"]))
+        assert counter_obj is not None
+        counter_obj.status = CounterStatus.MAINTENANCE.value
+        await db_session.commit()
+
+        halted_qs = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        assert halted_qs["operational_status"]["status"] == "COUNTERS_HALTED"
+        assert halted_qs["operational_status"]["is_counter_open"] is False
+        assert halted_qs["operational_status"]["open_counters"] == 0
+        assert halted_qs["operational_status"]["available_counters"] == 0
+        assert halted_qs["estimated_wait"]["is_available"] is False
+        assert halted_qs["estimated_wait"]["confidence"] is None
+        assert halted_qs["estimated_wait"]["supporting_signals"]["service_rate_per_hour"] == 0.0
+
+    async def test_community_observation_cannot_establish_immediate_availability(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Unmanaged services inferring active_counters from crowd observations must never
+        report IMMEDIATE_SERVICE_AVAILABLE or fabricate a 0-minute wait estimate.
+        """
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Unmanaged Civic Office",
+                    "category": "government_office",
+                    "address": "Kothrud",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Certificate Desk"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+
+        # Seed 8 fresh completed sessions, but NO registered DB counters
+        now = datetime.now(UTC)
+        for i in range(8):
+            completed_time = now - timedelta(minutes=2 + i)
+            started_time = completed_time - timedelta(seconds=300)
+            qs = QueueSession(
+                service_id=svc_uuid,
+                user_id=f"Past Citizen {i}",
+                status=QueueSessionStatus.COMPLETED.value,
+                checked_in_at=started_time - timedelta(minutes=1),
+                service_started_at=started_time,
+                completed_at=completed_time,
+            )
+            db_session.add(qs)
+            await db_session.flush()
+            db_session.add(
+                ServiceSession(
+                    queue_session_id=qs.id,
+                    service_id=svc_uuid,
+                    started_at=started_time,
+                    completed_at=completed_time,
+                    duration_seconds=300,
+                )
+            )
+        await db_session.commit()
+
+        obs_resp = await unauth_client.post(
+            f"/api/v1/services/{svc['id']}/observations",
+            json={"people_ahead": 0, "active_counters": 2, "reported_wait_minutes": 0.0},
+        )
+        assert obs_resp.status_code == 201
+
+        qs_data = (await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")).json()
+        assert qs_data["active_counters"] == 2
+        assert qs_data["operational_status"]["status"] == "COUNTER_AVAILABILITY_UNVERIFIED"
+        assert qs_data["operational_status"]["available_counters"] is None
+        assert qs_data["operational_status"]["counter_capacity_verified"] is False
+        assert qs_data["operational_status"]["immediate_service_possible"] is False
+        est = qs_data["estimated_wait"]
+        assert est["is_available"] is False
+        assert est["expected_minutes"] is None
+        assert est["confidence"] is None
+        assert est["supporting_signals"]["status"] == "counter_availability_unverified"
+        assert est["supporting_signals"]["is_simulated"] is True
