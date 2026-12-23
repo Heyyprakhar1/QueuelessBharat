@@ -13,6 +13,12 @@ from app.core.test_safety import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_expected_test_db_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clear runner-injected EXPECTED_TEST_DB so unit tests stay isolated."""
+    monkeypatch.delenv("EXPECTED_TEST_DB", raising=False)
+
+
 def _build_test_settings(
     db_name: str = "queless_demo_test",
     env: str = "development",

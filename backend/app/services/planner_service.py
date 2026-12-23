@@ -926,7 +926,7 @@ class PlannerService:
         if not est.is_available:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
-                confidence=est.confidence,
+                confidence=None if est.sample_size <= 0 else est.confidence,
                 data_freshness_seconds=freshness_sec,
                 last_updated=now,
                 reason=est.reason or "Queue estimation is currently unavailable.",
@@ -936,13 +936,27 @@ class PlannerService:
         if active_counters <= 0:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
-                confidence=est.confidence,
+                confidence=None if est.sample_size <= 0 else est.confidence,
                 data_freshness_seconds=freshness_sec,
                 last_updated=now,
                 reason="All service counters are currently closed or halted.",
             )
 
-        # 3. Check for stale data (> 1800 seconds / 30 minutes) or missing freshness timestamp
+        # 3. Require at least one completed service session before recommending an arrival window
+        if est.sample_size <= 0:
+            return ArrivalWindowRecommendation(
+                is_recommended=False,
+                confidence=None,
+                data_freshness_seconds=freshness_sec,
+                last_updated=now,
+                assumptions=[],
+                reason=(
+                    "Insufficient historical throughput data: no completed service "
+                    "sessions recorded."
+                ),
+            )
+
+        # 4. Check for stale data (> 1800 seconds / 30 minutes) or missing freshness timestamp
         if freshness_sec is None or freshness_sec > 1800:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -955,7 +969,7 @@ class PlannerService:
                 ),
             )
 
-        # 4. Check for low confidence or sparse data
+        # 5. Check for low confidence or sparse data
         if est.confidence == EstimateConfidence.LOW:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
@@ -968,7 +982,7 @@ class PlannerService:
                 ),
             )
 
-        # 5. Deterministic calculation with sufficient, fresh data
+        # 6. Deterministic calculation with sufficient, fresh data
         lower_wait = est.lower_minutes if est.lower_minutes is not None else 0.0
         upper_wait = est.upper_minutes if est.upper_minutes is not None else 0.0
         expected_wait = est.expected_minutes if est.expected_minutes is not None else 0.0
@@ -986,14 +1000,22 @@ class PlannerService:
             window_start = max(15, int(math.floor(lower_wait * 0.6)))
             window_end = max(window_start + 20, int(math.ceil(upper_wait * 0.85)))
 
-        avg_duration = est.supporting_signals.get("avg_service_time_minutes", 5.0)
+        avg_duration = est.supporting_signals.get("avg_service_time_minutes")
 
         assumptions = [
             f"Assumes active counter count ({active_counters} open desks) remains consistent.",
-            f"Based on recent empirical service throughput (~{avg_duration} minutes per citizen).",
-            "Assumes steady queue clearance without unforeseen high-priority emergency cases.",
-            "Subject to facility operating hours and scheduled staff lunch/tea breaks.",
         ]
+        if isinstance(avg_duration, int | float) and avg_duration > 0:
+            assumptions.append(
+                "Based on recent empirical service throughput "
+                f"(~{avg_duration} minutes per citizen)."
+            )
+        assumptions.extend(
+            [
+                "Assumes steady queue clearance without unforeseen high-priority emergency cases.",
+                "Subject to facility operating hours and scheduled staff lunch/tea breaks.",
+            ]
+        )
 
         return ArrivalWindowRecommendation(
             is_recommended=True,

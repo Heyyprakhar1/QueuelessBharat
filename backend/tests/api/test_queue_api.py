@@ -1,9 +1,13 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.domain.enums import UserRole
+from app.domain.enums import QueueSessionStatus, UserRole
+from app.domain.models import Estimate, QueueSession, ServiceSession
 
 
 class TestQueueAPIIntegration:
@@ -595,3 +599,261 @@ class TestQueueAPIIntegration:
         )
         assert resp_desk.status_code == 403
         assert "lacks permission for this action" in resp_desk.json()["detail"]
+
+    async def test_get_queue_status_does_not_persist_estimates(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Repeated GET queue-status requests must create zero Estimate rows."""
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Read-Only Telemetry Hospital",
+                    "category": "hospital",
+                    "address": "MG Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "OPD Desk"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+        )
+
+        # Create 1 completed service session so estimator produces an active estimate
+        now = datetime.now(UTC)
+        completed_qs = QueueSession(
+            service_id=svc_uuid,
+            user_id="Completed Citizen",
+            status=QueueSessionStatus.COMPLETED.value,
+            checked_in_at=now - timedelta(minutes=10),
+            service_started_at=now - timedelta(minutes=6),
+            completed_at=now - timedelta(minutes=2),
+        )
+        db_session.add(completed_qs)
+        await db_session.flush()
+        db_session.add(
+            ServiceSession(
+                queue_session_id=completed_qs.id,
+                service_id=svc_uuid,
+                started_at=now - timedelta(minutes=6),
+                completed_at=now - timedelta(minutes=2),
+                duration_seconds=240,
+            )
+        )
+        await db_session.commit()
+
+        # Check in one waiting citizen so queue-status runs full estimation path
+        cit_chk = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "Waiting Citizen"},
+            )
+        ).json()
+
+        # Poll public queue-status repeatedly + user status + visit-plan
+        for _ in range(5):
+            qs_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
+            assert qs_resp.status_code == 200
+            qs_data = qs_resp.json()
+            assert qs_data["estimated_wait"]["is_available"] is True
+            assert qs_data["is_simulated"] is True
+
+        user_st_resp = await client.get(f"/api/v1/queue/{cit_chk['id']}/status")
+        assert user_st_resp.status_code == 200
+        assert user_st_resp.json()["estimated_wait"]["is_available"] is True
+
+        plan_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")
+        assert plan_resp.status_code == 200
+
+        # Confirm zero Estimate rows were inserted by GET endpoints
+        count_stmt = (
+            select(func.count()).select_from(Estimate).where(Estimate.service_id == svc_uuid)
+        )
+        estimate_count = (await db_session.execute(count_stmt)).scalar()
+        assert estimate_count == 0
+
+    async def test_anonymous_observation_cannot_refresh_stale_service_history(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+    ):
+        """Anonymous crowd observations must not refresh stale ServiceSession history
+        freshness or restore HIGH confidence / visit-plan recommendations.
+        """
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Freshness Guard RTO",
+                    "category": "rto",
+                    "address": "Sangam Bridge",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Driving Licence Renewal"},
+            )
+        ).json()
+        svc_uuid = uuid.UUID(svc["id"])
+
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+        )
+
+        # Seed 8 stable completed ServiceSessions from 2 hours ago (stale > 2700s / 1800s)
+        now = datetime.now(UTC)
+        stale_completed_at = now - timedelta(hours=2)
+        for i in range(8):
+            completed_time = stale_completed_at - timedelta(minutes=i * 3)
+            started_time = completed_time - timedelta(seconds=300)
+            qs = QueueSession(
+                service_id=svc_uuid,
+                user_id=f"Past Citizen {i}",
+                status=QueueSessionStatus.COMPLETED.value,
+                checked_in_at=started_time - timedelta(minutes=2),
+                service_started_at=started_time,
+                completed_at=completed_time,
+            )
+            db_session.add(qs)
+            await db_session.flush()
+            db_session.add(
+                ServiceSession(
+                    queue_session_id=qs.id,
+                    service_id=svc_uuid,
+                    started_at=started_time,
+                    completed_at=completed_time,
+                    duration_seconds=300,
+                )
+            )
+        await db_session.commit()
+
+        # Check in 2 waiting citizens so both service and user status are waiting
+        await client.post(
+            "/api/v1/queue/check-in",
+            json={"service_id": svc["id"], "user_id": "Waiting 1"},
+        )
+        cit2 = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc["id"], "user_id": "Waiting 2"},
+            )
+        ).json()
+
+        # Baseline stale check before observation
+        before_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
+        assert before_resp.status_code == 200
+        before_est = before_resp.json()["estimated_wait"]
+        assert before_est["freshness_seconds"] >= 7100
+        assert before_est["confidence"] == "LOW"
+
+        # Anonymous caller cannot spoof SYSTEM source on public observations endpoint
+        spoof_resp = await unauth_client.post(
+            f"/api/v1/services/{svc['id']}/observations",
+            json={"people_ahead": 2, "active_counters": 1, "source": "SYSTEM"},
+        )
+        assert spoof_resp.status_code == 403
+
+        # Anonymous caller submits valid USER_REPORTED observation right now
+        obs_resp = await unauth_client.post(
+            f"/api/v1/services/{svc['id']}/observations",
+            json={
+                "people_ahead": 2,
+                "active_counters": 1,
+                "reported_wait_minutes": 5.0,
+                "source": "USER_REPORTED",
+            },
+        )
+        assert obs_resp.status_code == 201
+        assert obs_resp.json()["source"] == "USER_REPORTED"
+
+        # Service queue-status freshness must remain ~2 hours stale, confidence LOW
+        after_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
+        assert after_resp.status_code == 200
+        after_est = after_resp.json()["estimated_wait"]
+        assert after_est["freshness_seconds"] >= 7100
+        assert after_est["confidence"] == "LOW"
+        assert after_resp.json()["is_simulated"] is True
+
+        # User queue-status freshness must also remain ~2 hours stale, confidence LOW
+        user_resp = await client.get(f"/api/v1/queue/{cit2['id']}/status")
+        assert user_resp.status_code == 200
+        user_est = user_resp.json()["estimated_wait"]
+        assert user_est["freshness_seconds"] >= 7100
+        assert user_est["confidence"] == "LOW"
+
+        # Visit planner must reject stale service history instead of treating observation as fresh
+        plan_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")
+        assert plan_resp.status_code == 200
+        arrival = plan_resp.json()["arrival_window"]
+        assert arrival["is_recommended"] is False
+        assert arrival["confidence"] is None
+        assert arrival["data_freshness_seconds"] >= 7100
+        assert "stale" in arrival["reason"].lower()
+
+    async def test_anonymous_observation_without_completed_sessions_does_not_fabricate_freshness(
+        self,
+        client: httpx.AsyncClient,
+        unauth_client: httpx.AsyncClient,
+    ):
+        """When zero completed sessions exist, a fresh crowd observation must not produce
+        a synthetic freshness timestamp or enable visit-plan recommendations.
+        """
+        loc = (
+            await client.post(
+                "/api/v1/locations",
+                json={
+                    "name": "Cold Start Civic Office",
+                    "category": "government_office",
+                    "address": "Main Road",
+                    "city": "Pune",
+                    "state": "Maharashtra",
+                },
+            )
+        ).json()
+        svc = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Driving Licence Renewal"},
+            )
+        ).json()
+        await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
+        )
+
+        obs_resp = await unauth_client.post(
+            f"/api/v1/services/{svc['id']}/observations",
+            json={"people_ahead": 0, "active_counters": 1, "reported_wait_minutes": 1.0},
+        )
+        assert obs_resp.status_code == 201
+
+        qs_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/queue-status")
+        assert qs_resp.status_code == 200
+        assert qs_resp.json()["estimated_wait"]["freshness_seconds"] is None
+
+        plan_resp = await unauth_client.get(f"/api/v1/services/{svc['id']}/visit-plan")
+        assert plan_resp.status_code == 200
+        arrival = plan_resp.json()["arrival_window"]
+        assert arrival["is_recommended"] is False
+        assert arrival["confidence"] is None
+        assert arrival["data_freshness_seconds"] is None
+        assert arrival["assumptions"] == []

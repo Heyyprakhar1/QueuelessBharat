@@ -3,12 +3,13 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
 from app.core.rate_limit import rate_limit_observation, rate_limit_poll_service
 from app.db.session import get_db
+from app.domain.enums import ObservationSource
 from app.domain.models import User
 from app.schemas.queue import (
     QueueStatusResponse,
@@ -69,7 +70,7 @@ async def get_queue_status(
 ) -> QueueStatusResponse:
     """Query live queue state and deterministic wait projection (Public monitor)."""
     estimation = EstimationService(db)
-    return await estimation.get_service_queue_status(service_id)
+    return await estimation.get_service_queue_status(service_id, persist_estimate=False)
 
 
 @router.post(
@@ -84,6 +85,11 @@ async def submit_observation(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> WaitObservationResponse:
     """Submit a real-world crowd queue observation signal (Public crowdsourcing)."""
+    if data.source != ObservationSource.USER_REPORTED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public crowdsourced observations must use USER_REPORTED source",
+        )
     obs_service = ObservationService(db)
     observation = await obs_service.record_observation(service_id, data)
     return WaitObservationResponse.model_validate(observation)

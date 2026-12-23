@@ -97,21 +97,8 @@ class EstimationService:
 
         return 0, latest_observation
 
-    async def get_service_queue_status(
-        self,
-        service_id: uuid.UUID,
-        persist_estimate: bool = True,
-    ) -> QueueStatusResponse:
-        """Computes current queue status and deterministic wait estimation for a service."""
-        # 1. Verify service exists
-        svc_stmt = select(Service).where(Service.id == service_id)
-        service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
-        if not service:
-            raise ResourceNotFoundError("Service", str(service_id))
-
-        now = datetime.now(UTC)
-
-        # 2. Count waiting and in-service participants
+    async def _get_queue_counts(self, service_id: uuid.UUID) -> tuple[int, int]:
+        """Counts WAITING and IN_SERVICE participants for a service."""
         waiting_stmt = (
             select(func.count())
             .select_from(QueueSession)
@@ -131,13 +118,10 @@ class EstimationService:
             )
         )
         in_service_count = (await self.session.execute(in_service_stmt)).scalar() or 0
+        return waiting_count, in_service_count
 
-        # 3. Resolve active counters with authoritative DB counter precedence
-        effective_counters, latest_observation = await self._resolve_effective_counters(
-            service_id, now
-        )
-
-        # 4. Fetch recent completed service sessions (up to 50 recent sessions)
+    async def _get_recent_completed_sessions(self, service_id: uuid.UUID) -> list[ServiceSession]:
+        """Fetches up to 50 most recent completed service sessions with duration."""
         ss_stmt = (
             select(ServiceSession)
             .where(
@@ -148,31 +132,89 @@ class EstimationService:
             .order_by(ServiceSession.completed_at.desc())
             .limit(50)
         )
-        completed_sessions = list((await self.session.execute(ss_stmt)).scalars().all())
+        return list((await self.session.execute(ss_stmt)).scalars().all())
 
-        # 6. Calculate data freshness
-        latest_timestamps: list[datetime] = []
-        if completed_sessions and completed_sessions[0].completed_at:
-            latest_timestamps.append(completed_sessions[0].completed_at)
-        if latest_observation and latest_observation.observed_at:
-            latest_timestamps.append(latest_observation.observed_at)
+    def _calculate_service_history_freshness(
+        self,
+        completed_sessions: list[ServiceSession],
+        now: datetime,
+    ) -> int | None:
+        """Calculates age in seconds of the most recent completed service session.
 
-        if latest_timestamps:
-            most_recent_signal = max(latest_timestamps)
-            freshness_seconds = max(0, int((now - most_recent_signal).total_seconds()))
-        else:
-            freshness_seconds = 0
+        Community/crowd WaitObservation timestamps are intentionally excluded so
+        unverified observations cannot refresh stale authoritative throughput history.
+        """
+        if not completed_sessions or not completed_sessions[0].completed_at:
+            return None
+        return max(0, int((now - completed_sessions[0].completed_at).total_seconds()))
+
+    def _build_estimate_payload(
+        self,
+        estimate_result: WaitEstimate,
+        has_service_history: bool,
+    ) -> WaitEstimatePayload:
+        """Builds API WaitEstimatePayload preserving honest simulation provenance."""
+        estimate_result.supporting_signals.setdefault("is_simulated", True)
+        estimate_result.supporting_signals.setdefault(
+            "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
+        )
+        return WaitEstimatePayload(
+            is_available=estimate_result.is_available,
+            lower_minutes=estimate_result.lower_minutes,
+            upper_minutes=estimate_result.upper_minutes,
+            expected_minutes=estimate_result.expected_minutes,
+            confidence=estimate_result.confidence,
+            sample_size=estimate_result.sample_size,
+            freshness_seconds=(
+                estimate_result.data_freshness_seconds if has_service_history else None
+            ),
+            model_version=estimate_result.model_version,
+            reason=estimate_result.reason,
+            supporting_signals=estimate_result.supporting_signals,
+        )
+
+    async def get_service_queue_status(
+        self,
+        service_id: uuid.UUID,
+        persist_estimate: bool = False,
+    ) -> QueueStatusResponse:
+        """Computes current queue status and deterministic wait estimation for a service."""
+        # 1. Verify service exists
+        svc_stmt = select(Service).where(Service.id == service_id)
+        service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
+        if not service:
+            raise ResourceNotFoundError("Service", str(service_id))
+
+        now = datetime.now(UTC)
+
+        # 2. Count waiting and in-service participants
+        waiting_count, in_service_count = await self._get_queue_counts(service_id)
+
+        # 3. Resolve active counters with authoritative DB counter precedence
+        effective_counters, latest_observation = await self._resolve_effective_counters(
+            service_id, now
+        )
+
+        # 4. Fetch recent completed service sessions (up to 50 recent sessions)
+        completed_sessions = await self._get_recent_completed_sessions(service_id)
+
+        # 5. Calculate authoritative service-history freshness (never refreshed by observations)
+        service_history_freshness = self._calculate_service_history_freshness(
+            completed_sessions, now
+        )
 
         durations_sec = [
             float(s.duration_seconds) for s in completed_sessions if s.duration_seconds is not None
         ]
 
-        # 7. Execute pure deterministic calculation
+        # 6. Execute pure deterministic calculation
         estimator_input = EstimatorInput(
             people_ahead=waiting_count,
             active_counters=effective_counters,
             completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=freshness_seconds,
+            data_freshness_seconds=service_history_freshness
+            if service_history_freshness is not None
+            else 0,
             observation_wait_minutes=latest_observation.reported_wait_minutes
             if latest_observation
             else None,
@@ -180,7 +222,7 @@ class EstimationService:
 
         estimate_result: WaitEstimate = self.estimator.estimate(estimator_input)
 
-        # 8. Persist derived estimate if available and requested
+        # 7. Persist derived estimate only when explicitly requested by non-GET workflows
         if persist_estimate and estimate_result.is_available:
             persisted_estimate = Estimate(
                 service_id=service_id,
@@ -198,23 +240,10 @@ class EstimationService:
             self.session.add(persisted_estimate)
             await self.session.commit()
 
-        # 9. Format response payload with demo/simulation indication
-        estimate_result.supporting_signals.setdefault("is_simulated", True)
-        estimate_result.supporting_signals.setdefault(
-            "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
-        )
-
-        estimate_payload = WaitEstimatePayload(
-            is_available=estimate_result.is_available,
-            lower_minutes=estimate_result.lower_minutes,
-            upper_minutes=estimate_result.upper_minutes,
-            expected_minutes=estimate_result.expected_minutes,
-            confidence=estimate_result.confidence,
-            sample_size=estimate_result.sample_size,
-            freshness_seconds=estimate_result.data_freshness_seconds,
-            model_version=estimate_result.model_version,
-            reason=estimate_result.reason,
-            supporting_signals=estimate_result.supporting_signals,
+        # 8. Format response payload with demo/simulation indication
+        estimate_payload = self._build_estimate_payload(
+            estimate_result,
+            has_service_history=service_history_freshness is not None,
         )
 
         return QueueStatusResponse(
@@ -347,27 +376,10 @@ class EstimationService:
         position = people_ahead + 1
 
         # Completed sessions for throughput
-        ss_stmt = (
-            select(ServiceSession)
-            .where(
-                ServiceSession.service_id == service.id,
-                ServiceSession.completed_at.is_not(None),
-                ServiceSession.duration_seconds.is_not(None),
-            )
-            .order_by(ServiceSession.completed_at.desc())
-            .limit(50)
+        completed_sessions = await self._get_recent_completed_sessions(service.id)
+        service_history_freshness = self._calculate_service_history_freshness(
+            completed_sessions, now
         )
-        completed_sessions = list((await self.session.execute(ss_stmt)).scalars().all())
-
-        latest_timestamps: list[datetime] = []
-        if completed_sessions and completed_sessions[0].completed_at:
-            latest_timestamps.append(completed_sessions[0].completed_at)
-        if latest_observation and latest_observation.observed_at:
-            latest_timestamps.append(latest_observation.observed_at)
-
-        freshness_seconds = 0
-        if latest_timestamps:
-            freshness_seconds = max(0, int((now - max(latest_timestamps)).total_seconds()))
 
         durations_sec = [
             float(s.duration_seconds) for s in completed_sessions if s.duration_seconds is not None
@@ -378,29 +390,18 @@ class EstimationService:
             people_ahead=people_ahead,
             active_counters=effective_counters,
             completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=freshness_seconds,
+            data_freshness_seconds=service_history_freshness
+            if service_history_freshness is not None
+            else 0,
             observation_wait_minutes=latest_observation.reported_wait_minutes
             if latest_observation
             else None,
         )
         estimate_result = self.estimator.estimate(est_input)
 
-        estimate_result.supporting_signals.setdefault("is_simulated", True)
-        estimate_result.supporting_signals.setdefault(
-            "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
-        )
-
-        estimate_payload = WaitEstimatePayload(
-            is_available=estimate_result.is_available,
-            lower_minutes=estimate_result.lower_minutes,
-            upper_minutes=estimate_result.upper_minutes,
-            expected_minutes=estimate_result.expected_minutes,
-            confidence=estimate_result.confidence,
-            sample_size=estimate_result.sample_size,
-            freshness_seconds=estimate_result.data_freshness_seconds,
-            model_version=estimate_result.model_version,
-            reason=estimate_result.reason,
-            supporting_signals=estimate_result.supporting_signals,
+        estimate_payload = self._build_estimate_payload(
+            estimate_result,
+            has_service_history=service_history_freshness is not None,
         )
 
         return UserQueueStatusResponse(

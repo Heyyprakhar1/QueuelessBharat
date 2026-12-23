@@ -107,3 +107,61 @@ class TestPlannerAPIIntegration:
         assert plan["document_checklist"]["has_verified_checklist"] is False
         assert len(plan["document_checklist"]["items"]) == 0
         assert "not yet available" in plan["document_checklist"]["disclaimer"]
+
+    async def test_get_visit_plan_zero_samples_with_active_counter_no_fabrication(
+        self, client: httpx.AsyncClient
+    ):
+        """Empty queue with open counters and 0 completed sessions must not fabricate
+        an arrival window, duration assumption, or confidence score.
+        """
+        loc_resp = await client.post(
+            "/api/v1/locations",
+            json={
+                "name": "Zero Sample RTO",
+                "category": "rto",
+                "address": "Station Road, Pune",
+                "city": "Pune",
+                "state": "Maharashtra",
+            },
+        )
+        assert loc_resp.status_code == 201
+        loc_id = loc_resp.json()["id"]
+
+        svc_resp = await client.post(
+            "/api/v1/services",
+            json={
+                "location_id": loc_id,
+                "name": "Driving Licence Renewal",
+                "description": "Renewal Counter",
+            },
+        )
+        assert svc_resp.status_code == 201
+        svc_id = svc_resp.json()["id"]
+
+        cnt_resp = await client.post(
+            "/api/v1/counters",
+            json={
+                "service_id": svc_id,
+                "name": "Counter 1",
+                "status": "active",
+            },
+        )
+        assert cnt_resp.status_code == 201
+
+        plan_resp = await client.get(f"/api/v1/services/{svc_id}/visit-plan")
+        assert plan_resp.status_code == 200
+        plan = plan_resp.json()
+
+        # Preserve honest simulation indicator while refusing fabricated projections
+        assert plan["is_simulated"] is True
+        assert plan["document_checklist"]["has_verified_checklist"] is True
+
+        arrival = plan["arrival_window"]
+        assert arrival["is_recommended"] is False
+        assert arrival["confidence"] is None
+        assert arrival["window_start_minutes"] is None
+        assert arrival["window_end_minutes"] is None
+        assert arrival["suggested_arrival_text"] is None
+        assert arrival["data_freshness_seconds"] is None
+        assert arrival["assumptions"] == []
+        assert "no completed service sessions" in arrival["reason"].lower()

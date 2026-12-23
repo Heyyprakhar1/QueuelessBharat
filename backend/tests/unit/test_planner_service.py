@@ -24,8 +24,10 @@ def _build_mock_queue_status(
     expected_minutes: float = 18.0,
     active_counters: int = 3,
     people_ahead: int = 10,
-    freshness_seconds: int = 120,
+    freshness_seconds: int | None = 120,
     reason: str | None = None,
+    sample_size: int = 15,
+    supporting_signals: dict[str, object] | None = None,
 ) -> QueueStatusResponse:
     now = datetime.now(UTC)
     service_resp = ServiceResponse(
@@ -37,16 +39,19 @@ def _build_mock_queue_status(
         created_at=now,
         updated_at=now,
     )
+    resolved_signals = (
+        {"avg_service_time_minutes": 5.4} if supporting_signals is None else supporting_signals
+    )
     est_payload = WaitEstimatePayload(
         is_available=is_available,
         lower_minutes=lower_minutes if is_available else None,
         upper_minutes=upper_minutes if is_available else None,
         expected_minutes=expected_minutes if is_available else None,
         confidence=confidence if is_available else None,
-        sample_size=15,
+        sample_size=sample_size,
         freshness_seconds=freshness_seconds,
         reason=reason,
-        supporting_signals={"avg_service_time_minutes": 5.4},
+        supporting_signals=resolved_signals,
     )
     return QueueStatusResponse(
         service=service_resp,
@@ -769,3 +774,59 @@ async def test_get_visit_plan_survives_estimation_service_failure():
     assert plan.document_checklist.has_verified_checklist is True
     assert plan.document_checklist.verification_status == "VERIFIED"
     assert len(plan.document_checklist.items) == 4
+
+
+def test_arrival_window_zero_samples_empty_queue_never_fabricates():
+    """Verifies zero historical samples rejects arrival window even when queue is empty."""
+    planner = PlannerService(session=MagicMock())
+    service_id = uuid.uuid4()
+    mock_status = _build_mock_queue_status(
+        service_id,
+        "Driving Licence Renewal",
+        is_available=True,
+        confidence=EstimateConfidence.HIGH,
+        lower_minutes=0.0,
+        upper_minutes=0.0,
+        expected_minutes=0.0,
+        active_counters=2,
+        people_ahead=0,
+        freshness_seconds=None,
+        sample_size=0,
+        supporting_signals={"people_ahead": 0, "active_counters": 2},
+    )
+
+    recommendation = planner._calculate_arrival_window(mock_status, datetime.now(UTC))
+
+    assert recommendation.is_recommended is False
+    assert recommendation.confidence is None
+    assert recommendation.window_start_minutes is None
+    assert recommendation.window_end_minutes is None
+    assert recommendation.suggested_arrival_text is None
+    assert recommendation.assumptions == []
+    assert "no completed service sessions" in (recommendation.reason or "").lower()
+
+
+def test_arrival_window_omits_fabricated_duration_when_signal_absent():
+    """Verifies planner never falls back to a fabricated 5.0-minute duration assumption."""
+    planner = PlannerService(session=MagicMock())
+    service_id = uuid.uuid4()
+    mock_status = _build_mock_queue_status(
+        service_id,
+        "Driving Licence Renewal",
+        is_available=True,
+        confidence=EstimateConfidence.HIGH,
+        lower_minutes=0.0,
+        upper_minutes=0.0,
+        expected_minutes=0.0,
+        active_counters=2,
+        people_ahead=0,
+        freshness_seconds=60,
+        sample_size=10,
+        supporting_signals={"people_ahead": 0, "active_counters": 2},
+    )
+
+    recommendation = planner._calculate_arrival_window(mock_status, datetime.now(UTC))
+
+    assert recommendation.is_recommended is True
+    assert all("5.0" not in a for a in recommendation.assumptions)
+    assert all("empirical service throughput" not in a for a in recommendation.assumptions)
