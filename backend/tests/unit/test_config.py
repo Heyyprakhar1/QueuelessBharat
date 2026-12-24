@@ -22,6 +22,8 @@ def test_environment_validation() -> None:
         ENVIRONMENT="staging",
         AUTH_SECRET_KEY="valid-staging-secret-key-min-32-chars-long!",
         ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
     )
     assert valid_settings.ENVIRONMENT == "staging"
 
@@ -55,6 +57,8 @@ def test_canonical_and_alias_environments(env_input: str, expected_canonical: st
         ENVIRONMENT=env_input,
         AUTH_SECRET_KEY="dummy-secure-test-token-at-least-32-characters-long!",
         ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
     )
     assert settings.ENVIRONMENT == expected_canonical
 
@@ -125,6 +129,8 @@ async def test_seed_execution_strictly_rejected_in_production_staging(
         "production-valid-secret-token-min-32-chars-long!",
     )
     monkeypatch.setenv("ALLOWED_ORIGINS", '["https://app.queuelessbharat.gov.in"]')
+    monkeypatch.setenv("RATE_LIMIT_BACKEND", "valkey")
+    monkeypatch.setenv("VALKEY_URL", "rediss://valkey.internal:6379/0")
     get_settings.cache_clear()
 
     try:
@@ -179,11 +185,13 @@ def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     dev_settings = Settings(ENVIRONMENT="development")
     assert dev_settings.ENVIRONMENT == "development"
 
-    # Production succeeds with strong key >= 32 chars and valid HTTPS origins
+    # Production succeeds with strong key >= 32 chars, valid HTTPS origins, and Valkey limiter
     prod_settings = Settings(
         ENVIRONMENT="production",
         AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
         ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
     )
     assert prod_settings.ENVIRONMENT == "production"
 
@@ -193,6 +201,8 @@ def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
             ENVIRONMENT="production",
             AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
             ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+            RATE_LIMIT_BACKEND="valkey",
+            VALKEY_URL="rediss://valkey.internal:6379/0",
             GOOGLE_AUTH_ENABLED=True,
             GOOGLE_CLIENT_ID=None,
         )
@@ -203,6 +213,8 @@ def test_production_secret_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         ENVIRONMENT="production",
         AUTH_SECRET_KEY="production-secure-random-token-minimum-32-chars!",
         ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
         GOOGLE_AUTH_ENABLED=True,
         GOOGLE_CLIENT_ID="valid-google-client-id.apps.googleusercontent.com",
     )
@@ -400,11 +412,13 @@ def test_production_settings_deployment_template_compatibility() -> None:
             GOOGLE_AUTH_ENABLED=False,
         )
 
-    # 2. Replacing placeholders with genuine secrets & explicit HTTPS/proxy settings passes cleanly
+    # 2. Replacing placeholders with genuine secrets & explicit HTTPS/proxy/Valkey settings passes
     eb_settings = Settings(
         ENVIRONMENT="production",
         DEBUG=False,
         RATE_LIMIT_ENABLED=True,
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
         AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
         ALLOWED_ORIGINS=["https://queueless-bharat.ap-south-1.elasticbeanstalk.com"],
         GOOGLE_AUTH_ENABLED=False,
@@ -436,6 +450,8 @@ def test_session_lifetime_and_cookie_security_bounds() -> None:
         ENVIRONMENT="production",
         AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
         ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+        RATE_LIMIT_BACKEND="valkey",
+        VALKEY_URL="rediss://valkey.internal:6379/0",
     )
     assert prod_settings.refresh_cookie_secure is True
     assert prod_settings.auth_cookie_path == "/api/v1/auth"
@@ -463,3 +479,33 @@ def test_session_lifetime_and_cookie_security_bounds() -> None:
             ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
             REFRESH_TOKEN_EXPIRE_DAYS=60,
         )
+
+
+def test_rate_limit_backend_validation_fails_closed() -> None:
+    """Staging/production prohibit silent fallback to memory and validate Valkey URLs."""
+    for env in ("production", "staging"):
+        with pytest.raises(ValidationError, match="RATE_LIMIT_BACKEND"):
+            Settings(
+                ENVIRONMENT=env,
+                AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+                ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+                RATE_LIMIT_BACKEND="memory",
+            )
+
+    with pytest.raises(ValidationError, match="VALKEY_URL is required"):
+        Settings(RATE_LIMIT_BACKEND="valkey", VALKEY_URL=None)
+
+    with pytest.raises(ValidationError, match="scheme"):
+        Settings(RATE_LIMIT_BACKEND="valkey", VALKEY_URL="http://valkey:6379/0")
+
+    s_valkey = Settings(RATE_LIMIT_BACKEND="valkey", VALKEY_URL="valkeys://cache.internal:6380/1")
+    assert s_valkey.normalized_valkey_url == "rediss://cache.internal:6380/1"
+
+    s_plain = Settings(RATE_LIMIT_BACKEND="valkey", VALKEY_URL="valkey://valkey:6379/0")
+    assert s_plain.normalized_valkey_url == "redis://valkey:6379/0"
+
+    with pytest.raises(ValidationError, match="VALKEY_SOCKET_TIMEOUT_SECONDS"):
+        Settings(VALKEY_SOCKET_TIMEOUT_SECONDS=0.01)
+
+    with pytest.raises(ValidationError, match="RATE_LIMIT_MEMORY_MAX_KEYS"):
+        Settings(RATE_LIMIT_MEMORY_MAX_KEYS=10)

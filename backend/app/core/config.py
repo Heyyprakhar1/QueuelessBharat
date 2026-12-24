@@ -75,21 +75,42 @@ class Settings(BaseSettings):
         "::1",
     ]
     RATE_LIMIT_ENABLED: bool = True
-    RATE_LIMIT_LOGIN_MAX: int = 100
+    RATE_LIMIT_BACKEND: str = "memory"
+    VALKEY_URL: str | None = None
+    VALKEY_SOCKET_TIMEOUT_SECONDS: float = 0.5
+    VALKEY_CONNECT_TIMEOUT_SECONDS: float = 0.5
+    VALKEY_MAX_CONNECTIONS: int = 32
+    RATE_LIMIT_KEY_PREFIX: str = "qb:rl:"
+    RATE_LIMIT_MEMORY_MAX_KEYS: int = 10_000
+    RATE_LIMIT_FALLBACK_MAX_KEYS: int = 2_000
+    RATE_LIMIT_FAIL_CLOSED_PUBLIC: bool = False
+
+    # Authentication & Abuse Protection Quotas
+    RATE_LIMIT_LOGIN_MAX: int = 10
     RATE_LIMIT_LOGIN_WINDOW: int = 60
-    RATE_LIMIT_REFRESH_MAX: int = 60
+    RATE_LIMIT_LOGIN_FAILURE_MAX: int = 5
+    RATE_LIMIT_LOGIN_FAILURE_WINDOW: int = 900
+    RATE_LIMIT_REFRESH_MAX: int = 30
     RATE_LIMIT_REFRESH_WINDOW: int = 60
-    RATE_LIMIT_REGISTER_MAX: int = 50
-    RATE_LIMIT_REGISTER_WINDOW: int = 60
-    RATE_LIMIT_CHECKIN_MAX: int = 200
+    RATE_LIMIT_CSRF_MAX: int = 60
+    RATE_LIMIT_CSRF_WINDOW: int = 60
+    RATE_LIMIT_REGISTER_MAX: int = 5
+    RATE_LIMIT_REGISTER_WINDOW: int = 900
+
+    # Queue & Public Endpoint Quotas
+    RATE_LIMIT_CHECKIN_MAX: int = 20
     RATE_LIMIT_CHECKIN_WINDOW: int = 60
+    RATE_LIMIT_CHECKIN_IP_MAX: int = 100
+    RATE_LIMIT_CHECKIN_IP_WINDOW: int = 60
     RATE_LIMIT_POLL_SERVICE_MAX: int = 120
     RATE_LIMIT_POLL_SERVICE_WINDOW: int = 60
     RATE_LIMIT_POLL_SESSION_MAX: int = 60
     RATE_LIMIT_POLL_SESSION_WINDOW: int = 60
+    RATE_LIMIT_POLL_SESSION_IP_MAX: int = 300
+    RATE_LIMIT_POLL_SESSION_IP_WINDOW: int = 60
     RATE_LIMIT_VISIT_PLAN_MAX: int = 120
     RATE_LIMIT_VISIT_PLAN_WINDOW: int = 60
-    RATE_LIMIT_OBSERVATION_MAX: int = 30
+    RATE_LIMIT_OBSERVATION_MAX: int = 15
     RATE_LIMIT_OBSERVATION_WINDOW: int = 60
 
     # Request Bounds
@@ -159,19 +180,57 @@ class Settings(BaseSettings):
         if not 0.5 <= self.GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS <= 30.0:
             raise ValueError("GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS must be between 0.5 and 30.0.")
 
+        backend_clean = (self.RATE_LIMIT_BACKEND or "").strip().lower()
+        if backend_clean not in {"memory", "valkey"}:
+            raise ValueError("RATE_LIMIT_BACKEND must be either 'memory' or 'valkey'.")
+        self.RATE_LIMIT_BACKEND = backend_clean
+
+        if not 0.1 <= self.VALKEY_SOCKET_TIMEOUT_SECONDS <= 10.0:
+            raise ValueError("VALKEY_SOCKET_TIMEOUT_SECONDS must be between 0.1 and 10.0.")
+        if not 0.1 <= self.VALKEY_CONNECT_TIMEOUT_SECONDS <= 10.0:
+            raise ValueError("VALKEY_CONNECT_TIMEOUT_SECONDS must be between 0.1 and 10.0.")
+        if not 1 <= self.VALKEY_MAX_CONNECTIONS <= 512:
+            raise ValueError("VALKEY_MAX_CONNECTIONS must be between 1 and 512.")
+        if not 100 <= self.RATE_LIMIT_MEMORY_MAX_KEYS <= 1_000_000:
+            raise ValueError("RATE_LIMIT_MEMORY_MAX_KEYS must be between 100 and 1000000.")
+        if not 100 <= self.RATE_LIMIT_FALLBACK_MAX_KEYS <= 100_000:
+            raise ValueError("RATE_LIMIT_FALLBACK_MAX_KEYS must be between 100 and 100000.")
+        if not self.RATE_LIMIT_KEY_PREFIX.strip() or len(self.RATE_LIMIT_KEY_PREFIX) > 64:
+            raise ValueError("RATE_LIMIT_KEY_PREFIX must be 1 to 64 non-whitespace characters.")
+
+        if self.RATE_LIMIT_BACKEND == "valkey":
+            raw_valkey = (self.VALKEY_URL or "").strip()
+            if not raw_valkey:
+                raise ValueError("VALKEY_URL is required when RATE_LIMIT_BACKEND='valkey'.")
+            parsed_valkey = urlparse(raw_valkey)
+            if parsed_valkey.scheme not in {"redis", "rediss", "valkey", "valkeys"}:
+                raise ValueError(
+                    "VALKEY_URL must use redis://, rediss://, valkey://, or valkeys:// scheme."
+                )
+            if not parsed_valkey.hostname:
+                raise ValueError("VALKEY_URL must include a valid hostname.")
+
         rate_limit_values = (
             self.RATE_LIMIT_LOGIN_MAX,
             self.RATE_LIMIT_LOGIN_WINDOW,
+            self.RATE_LIMIT_LOGIN_FAILURE_MAX,
+            self.RATE_LIMIT_LOGIN_FAILURE_WINDOW,
             self.RATE_LIMIT_REFRESH_MAX,
             self.RATE_LIMIT_REFRESH_WINDOW,
+            self.RATE_LIMIT_CSRF_MAX,
+            self.RATE_LIMIT_CSRF_WINDOW,
             self.RATE_LIMIT_REGISTER_MAX,
             self.RATE_LIMIT_REGISTER_WINDOW,
             self.RATE_LIMIT_CHECKIN_MAX,
             self.RATE_LIMIT_CHECKIN_WINDOW,
+            self.RATE_LIMIT_CHECKIN_IP_MAX,
+            self.RATE_LIMIT_CHECKIN_IP_WINDOW,
             self.RATE_LIMIT_POLL_SERVICE_MAX,
             self.RATE_LIMIT_POLL_SERVICE_WINDOW,
             self.RATE_LIMIT_POLL_SESSION_MAX,
             self.RATE_LIMIT_POLL_SESSION_WINDOW,
+            self.RATE_LIMIT_POLL_SESSION_IP_MAX,
+            self.RATE_LIMIT_POLL_SESSION_IP_WINDOW,
             self.RATE_LIMIT_VISIT_PLAN_MAX,
             self.RATE_LIMIT_VISIT_PLAN_WINDOW,
             self.RATE_LIMIT_OBSERVATION_MAX,
@@ -290,7 +349,24 @@ class Settings(BaseSettings):
                         f"GOOGLE_CLIENT_ID must be configured in {self.ENVIRONMENT} "
                         "mode when GOOGLE_AUTH_ENABLED is True."
                     )
+            if self.RATE_LIMIT_BACKEND != "valkey":
+                raise ValueError(
+                    f"RATE_LIMIT_BACKEND must be 'valkey' in {self.ENVIRONMENT} environment; "
+                    "silent fallback to in-memory rate limiting is prohibited."
+                )
         return self
+
+    @property
+    def normalized_valkey_url(self) -> str | None:
+        """Converts valkey:// and valkeys:// URLs to redis:// and rediss:// for redis-py."""
+        if not self.VALKEY_URL:
+            return None
+        url = self.VALKEY_URL.strip()
+        if url.startswith("valkeys://"):
+            return "rediss://" + url[len("valkeys://") :]
+        if url.startswith("valkey://"):
+            return "redis://" + url[len("valkey://") :]
+        return url
 
     @property
     def refresh_cookie_secure(self) -> bool:

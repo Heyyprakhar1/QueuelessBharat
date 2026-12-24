@@ -91,6 +91,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 5
+      valkey:
+        image: valkey/valkey:8.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -134,6 +143,8 @@ jobs:
           POSTGRES_DB: queless_test
           ENVIRONMENT: development
           AUTH_SECRET_KEY: test-secret-key-at-least-32-characters-for-ci-tests!
+          VALKEY_TEST_URL: valkey://localhost:6379/0
+          REQUIRE_VALKEY_TESTS: "true"
         run: |
           cd backend
           uv run pytest --cov=app --cov-report=term-missing

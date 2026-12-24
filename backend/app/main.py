@@ -19,7 +19,11 @@ from app.core.logging import (
     sanitize_sensitive_text,
     setup_logging,
 )
-from app.core.rate_limit import is_trusted_proxy
+from app.core.rate_limit import (
+    close_rate_limit_store,
+    init_rate_limit_store,
+    is_trusted_proxy,
+)
 from app.domain.exceptions import (
     DomainError,
     DuplicateIdempotencyKeyError,
@@ -41,9 +45,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         environment=settings.ENVIRONMENT,
         project_name=settings.PROJECT_NAME,
         allowed_origins=settings.ALLOWED_ORIGINS,
+        rate_limit_backend=settings.RATE_LIMIT_BACKEND,
     )
-    yield
-    logger.info("application_shutdown")
+    await init_rate_limit_store(settings)
+    try:
+        yield
+    finally:
+        await close_rate_limit_store()
+        logger.info("application_shutdown")
 
 
 _docs_enabled = settings.ENVIRONMENT != "production"

@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_operator, get_current_user
-from app.core.rate_limit import rate_limit_poll_session, rate_limit_queue_checkin
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_poll_session,
+    rate_limit_poll_session_ip,
+    rate_limit_queue_checkin,
+    rate_limit_queue_checkin_ip,
+)
 from app.db.session import get_db
 from app.domain.enums import UserRole
 from app.domain.models import QueueSession, User
@@ -68,7 +74,7 @@ def _verify_session_access(session: QueueSession, user: User, action: str = "vie
     "/check-in",
     response_model=QueueSessionResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(rate_limit_queue_checkin)],
+    dependencies=[Depends(rate_limit_queue_checkin_ip)],
 )
 async def check_in(
     data: CheckInRequest,
@@ -76,6 +82,7 @@ async def check_in(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> QueueSessionResponse:
     """Check a participant into a service queue bound to the authenticated user identity."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_queue_checkin)
     if current_user.role == UserRole.CITIZEN:
         # Server-enforced citizen ownership: strictly bound to the authenticated account UUID.
         bound_user_uuid = current_user.id
@@ -259,7 +266,7 @@ async def get_queue_session(
 @router.get(
     "/{session_id}/status",
     response_model=UserQueueStatusResponse,
-    dependencies=[Depends(rate_limit_poll_session)],
+    dependencies=[Depends(rate_limit_poll_session_ip)],
 )
 async def get_user_queue_status(
     session_id: uuid.UUID,
@@ -267,6 +274,7 @@ async def get_user_queue_status(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> UserQueueStatusResponse:
     """Retrieve user-centric queue status with resource ownership check."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_poll_session)
     queue_svc = QueueService(db)
     queue_session = await queue_svc.get_queue_session(session_id)
     _verify_session_access(queue_session, current_user, action="view")

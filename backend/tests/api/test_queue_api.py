@@ -347,8 +347,8 @@ class TestQueueAPIIntegration:
         self, client: httpx.AsyncClient, monkeypatch
     ):
         """Verifies observation submissions are subject to rate limiting (HTTP 429)."""
-        monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
         settings = get_settings()
+        monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
         monkeypatch.setattr(settings, "RATE_LIMIT_OBSERVATION_MAX", 2)
         monkeypatch.setattr(settings, "RATE_LIMIT_OBSERVATION_WINDOW", 60)
 

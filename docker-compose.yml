@@ -20,6 +20,40 @@ services:
     networks:
       - queless-net
 
+  # Optional LOCAL/INTEGRATION Valkey service for shared rate-limiting testing.
+  # Enable with: docker compose --profile valkey up -d
+  # SECURITY: Unauthenticated (`--protected-mode no`) ONLY for the private, unexposed
+  # local Docker bridge (`queless-net`). No host port is published by default.
+  # Production deployments MUST use authenticated Valkey/Redis ACLs + TLS (`valkeys://`)
+  # and MUST NOT copy `--protected-mode no` onto untrusted or multi-host networks.
+  valkey:
+    image: valkey/valkey:8.1-alpine
+    container_name: queless-valkey
+    profiles:
+      - valkey
+    restart: unless-stopped
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
+      - --protected-mode
+      - "no"
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+    networks:
+      - queless-net
+
   backend:
     image: ${BACKEND_IMAGE:-heyyprakhar1/queuelessbharat-backend:latest}
     container_name: queless-backend
@@ -44,6 +78,10 @@ services:
       GOOGLE_AUTH_ENABLED: ${GOOGLE_AUTH_ENABLED:-false}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-memory}
+      VALKEY_URL: ${VALKEY_URL:-}
+      RATE_LIMIT_FAIL_CLOSED_PUBLIC: ${RATE_LIMIT_FAIL_CLOSED_PUBLIC:-false}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     healthcheck:

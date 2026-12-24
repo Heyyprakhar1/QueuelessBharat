@@ -9,6 +9,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.rate_limit import InMemoryRateLimitStore, set_rate_limit_store
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
@@ -35,6 +37,21 @@ DATABASE_FIXTURES: frozenset[str] = frozenset(
 
 
 @pytest.fixture(autouse=True)
+def isolate_rate_limiter(monkeypatch: pytest.MonkeyPatch):
+    """Provides explicit, isolated rate-limiter state per test without implicit env bypasses.
+
+    Tests that verify rate-limit enforcement explicitly set `RATE_LIMIT_ENABLED = True`
+    (and optionally inject a `ValkeyRateLimitStore` or fresh `InMemoryRateLimitStore`).
+    """
+    settings = get_settings()
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+    store = InMemoryRateLimitStore(max_keys=settings.RATE_LIMIT_MEMORY_MAX_KEYS)
+    set_rate_limit_store(store)
+    yield store
+    set_rate_limit_store(None)
+
+
+@pytest.fixture(autouse=True)
 async def clean_database(request: pytest.FixtureRequest) -> AsyncGenerator[None, None]:
     """Ensures completely isolated, clean PostgreSQL state for database-backed tests.
 
@@ -44,8 +61,10 @@ async def clean_database(request: pytest.FixtureRequest) -> AsyncGenerator[None,
     issuing any TRUNCATE statement. Non-database unit tests bypass this fixture.
     """
     test_path = str(getattr(request, "path", ""))
-    is_db_test = (
-        any(f in request.fixturenames for f in DATABASE_FIXTURES)
+    uses_db_fixture = any(f in request.fixturenames for f in DATABASE_FIXTURES)
+    is_non_db_valkey_test = "test_valkey_rate_limit" in test_path and not uses_db_fixture
+    is_db_test = not is_non_db_valkey_test and (
+        uses_db_fixture
         or bool(request.node.get_closest_marker("database"))
         or "/tests/api/" in test_path
         or "/tests/integration/" in test_path

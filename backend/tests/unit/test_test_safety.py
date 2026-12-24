@@ -24,17 +24,16 @@ def _build_test_settings(
     env: str = "development",
     database_url: str | None = None,
 ) -> Settings:
-    origins = (
-        ["https://app.queuelessbharat.gov.in"]
-        if env in ("production", "staging")
-        else ["http://localhost:5173"]
-    )
+    is_prod_like = env in ("production", "staging")
+    origins = ["https://app.queuelessbharat.gov.in"] if is_prod_like else ["http://localhost:5173"]
     return Settings(
         ENVIRONMENT=env,
         POSTGRES_DB=db_name,
         DATABASE_URL=database_url,
         AUTH_SECRET_KEY="mock-secure-test-secret-key-that-is-at-least-32-characters-long!",
         ALLOWED_ORIGINS=origins,
+        RATE_LIMIT_BACKEND="valkey" if is_prod_like else "memory",
+        VALKEY_URL="rediss://valkey.internal:6379/0" if is_prod_like else None,
     )
 
 

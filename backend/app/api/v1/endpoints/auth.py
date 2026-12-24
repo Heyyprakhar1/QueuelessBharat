@@ -14,9 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import bearer_scheme, get_current_admin, get_current_user
 from app.core.config import get_settings
 from app.core.rate_limit import (
+    clear_login_failures,
+    rate_limit_auth_csrf,
     rate_limit_auth_login,
     rate_limit_auth_refresh,
     rate_limit_auth_register,
+    reserve_login_attempt,
 )
 from app.core.security import (
     decode_access_token,
@@ -271,7 +274,10 @@ def _clear_refresh_cookie(response: Response) -> None:
     "/csrf",
     response_model=CsrfTokenResponse,
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(_require_trusted_origin_for_csrf_read)],
+    dependencies=[
+        Depends(rate_limit_auth_csrf),
+        Depends(_require_trusted_origin_for_csrf_read),
+    ],
 )
 async def get_csrf_token(request: Request, response: Response) -> CsrfTokenResponse:
     """Issues a pre-session CSRF cookie, or preserves an existing valid CSRF cookie."""
@@ -546,6 +552,9 @@ async def login(
     if browser_ctx or has_auth_cookies or request.headers.get("x-csrf-token") is not None:
         _validate_login_csrf_tokens(request)
 
+    # Atomically reserve attempt slot BEFORE DB/bcrypt to eliminate concurrent TOCTOU races.
+    await reserve_login_attempt(request, data.email)
+
     auth_svc = AuthService(db)
     try:
         issued = await auth_svc.authenticate_user_with_session(data.email, data.password)
@@ -561,6 +570,8 @@ async def login(
             detail=msg,
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
+    await clear_login_failures(request, data.email)
 
     _set_session_cookies(
         response,

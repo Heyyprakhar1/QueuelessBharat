@@ -1,33 +1,615 @@
-"""In-memory sliding window rate limiter for abuse control and DoS deterrence.
+"""Shared sliding-window rate limiting with In-Memory and Valkey backends.
 
-Architecture & Instance Scope Note:
------------------------------------
-1. Local in-memory scope:
-   This SlidingWindowRateLimiter tracks sliding windows per Python application process.
-   It provides deterrence against brute-force abuse on single instances. In an autoscaled
-   multi-instance deployment (e.g. multiple AWS Elastic Beanstalk instances behind an ALB),
-   rate quotas are enforced independently per container rather than globally. Shared global
-   enforcement requires an external distributed cache (such as Amazon ElastiCache Redis).
+Architecture & Operational Guarantees:
+--------------------------------------
+1. RateLimitStore abstraction:
+   - `InMemoryRateLimitStore`: explicit local development and unit testing backend with
+     coroutine locking, sliding-window pruning, and a hard `max_keys` retention cap.
+   - `ValkeyRateLimitStore`: shared atomic Redis/Valkey-compatible enforcement across
+     independent backend workers using server-side `TIME` and single-round-trip Lua
+     sorted-set scripts.
 
-2. Trusted Proxy & Header Sanitization:
-   In direct development or container execution without a trusted reverse proxy,
-   TRUST_PROXY_HEADERS is False by default. The limiter identifies callers strictly by
-   direct socket IP (request.client.host), discarding arbitrary client-supplied headers.
-   When TRUST_PROXY_HEADERS is True and the direct connecting socket is within TRUSTED_PROXIES,
-   the candidate IP is extracted from X-Forwarded-For. To prevent client IP spoofing, the edge
-   load balancer or reverse proxy must sanitize or strip untrusted client-supplied X-Forwarded-For
-   headers before appending the verified downstream remote IP.
+2. Atomicity & Bounded State:
+   - Quota check, expired-event pruning, insertion, and TTL refresh happen inside one
+     atomic Lua script (Valkey) or under one `asyncio.Lock` (in-memory).
+   - Rejected requests NEVER append entries to the window (cannot extend blocks or
+     inflate limiter memory unboundedly).
+   - Every key receives a bounded TTL (`window_seconds + 1s`).
+
+3. Explicit Failure Behavior:
+   - Quota exhaustion always returns HTTP 429 with `Retry-After`.
+   - Shared-store unavailability (connection, timeout, OOM, script failure) raises
+     `RateLimitBackendUnavailableError`.
+   - Sensitive authentication, registration, refresh, CSRF, and abuse-sensitive mutation
+     endpoints (`fail_closed=True`) return HTTP 503 with `Retry-After`.
+   - Read-only public monitoring endpoints (`fail_closed=False`, unless overridden by
+     `RATE_LIMIT_FAIL_CLOSED_PUBLIC=True`) log a structured warning and fail open so
+     transient cache restarts do not take down citizen queue monitors.
+
+4. Privacy & Identity Normalization:
+   - Trusted-proxy IP extraction (`resolve_client_ip`) walks `X-Forwarded-For` right-to-left
+     only when `TRUST_PROXY_HEADERS=True` and the direct socket belongs to `TRUSTED_PROXIES`.
+   - IPv4-mapped IPv6 addresses (`::ffff:192.0.2.1`) normalize to canonical IPv4 (`192.0.2.1`).
+   - Account identifiers (e.g. login emails) are normalized and keyed via HMAC-SHA256 using
+     a server-secret-derived key — plaintext PII is never stored in Valkey.
 """
 
 import asyncio
+import hashlib
+import hmac
 import ipaddress
+import math
+import secrets
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
 
+import structlog
 from fastapi import HTTPException, Request, status
+from redis.asyncio import ConnectionPool, Redis
+from redis.exceptions import RedisError
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+
+logger = structlog.get_logger("rate_limit")
+
+_MAX_FORWARDED_HOPS = 32
+_MAX_FAILED_LOGIN_RECORD_CAP = 50
+
+
+class RateLimitBackendUnavailableError(RuntimeError):
+    """Raised when the configured shared rate-limit backend cannot enforce a quota."""
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitResult:
+    """Outcome of a sliding-window quota evaluation."""
+
+    allowed: bool
+    remaining: int
+    retry_after: int
+    reset_at: float
+    limit: int
+
+
+class RateLimitStore(Protocol):
+    """Async storage contract for atomic sliding-window rate limiting."""
+
+    async def consume(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult: ...
+
+    async def check(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult: ...
+
+    async def record_hit(
+        self,
+        key: str,
+        window_seconds: int,
+        *,
+        max_entries: int = _MAX_FAILED_LOGIN_RECORD_CAP,
+    ) -> None: ...
+
+    async def reset(self, key: str) -> None: ...
+
+    async def ping(self) -> bool: ...
+
+    async def close(self) -> None: ...
+
+
+# Lua Script 1: Atomic sliding-window consume using Valkey server TIME.
+# KEYS[1] = rate limit key
+# ARGV[1] = window_ms, ARGV[2] = max_requests, ARGV[3] = unique member suffix
+# Returns: {allowed (1|0), remaining, retry_after_sec, reset_epoch_sec}
+_LUA_SLIDING_CONSUME = """
+local key = KEYS[1]
+local window_ms = tonumber(ARGV[1])
+local max_requests = tonumber(ARGV[2])
+local member_suffix = ARGV[3]
+
+local t = redis.call('TIME')
+local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
+local cutoff_ms = now_ms - window_ms
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff_ms)
+local count = redis.call('ZCARD', key)
+
+if count >= max_requests then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local oldest_ms = now_ms
+  if oldest and #oldest >= 2 then
+    oldest_ms = tonumber(oldest[2])
+  end
+  local retry_after_ms = (oldest_ms + window_ms) - now_ms
+  if retry_after_ms < 1 then
+    retry_after_ms = 1
+  end
+  local retry_after_sec = math.ceil(retry_after_ms / 1000)
+  local reset_sec = math.ceil((oldest_ms + window_ms) / 1000)
+  return {0, 0, retry_after_sec, reset_sec}
+end
+
+local member = tostring(now_ms) .. ':' .. member_suffix
+redis.call('ZADD', key, now_ms, member)
+redis.call('PEXPIRE', key, window_ms + 1000)
+
+local remaining = max_requests - count - 1
+local reset_sec = math.ceil((now_ms + window_ms) / 1000)
+return {1, remaining, 0, reset_sec}
+"""
+
+# Lua Script 2: Read-only sliding-window check (does NOT add a hit on allowed or blocked).
+_LUA_SLIDING_CHECK = """
+local key = KEYS[1]
+local window_ms = tonumber(ARGV[1])
+local max_requests = tonumber(ARGV[2])
+
+local t = redis.call('TIME')
+local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
+local cutoff_ms = now_ms - window_ms
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff_ms)
+local count = redis.call('ZCARD', key)
+
+if count >= max_requests then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local oldest_ms = now_ms
+  if oldest and #oldest >= 2 then
+    oldest_ms = tonumber(oldest[2])
+  end
+  local retry_after_ms = (oldest_ms + window_ms) - now_ms
+  if retry_after_ms < 1 then
+    retry_after_ms = 1
+  end
+  local retry_after_sec = math.ceil(retry_after_ms / 1000)
+  local reset_sec = math.ceil((oldest_ms + window_ms) / 1000)
+  return {0, 0, retry_after_sec, reset_sec}
+end
+
+local remaining = max_requests - count
+local reset_sec = math.ceil((now_ms + window_ms) / 1000)
+return {1, remaining, 0, reset_sec}
+"""
+
+# Lua Script 3: Atomic bounded hit recording (e.g. failed password login attempts).
+_LUA_SLIDING_RECORD_HIT = """
+local key = KEYS[1]
+local window_ms = tonumber(ARGV[1])
+local member_suffix = ARGV[2]
+local max_entries = tonumber(ARGV[3])
+
+local t = redis.call('TIME')
+local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
+local cutoff_ms = now_ms - window_ms
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff_ms)
+local member = tostring(now_ms) .. ':' .. member_suffix
+redis.call('ZADD', key, now_ms, member)
+
+local count = redis.call('ZCARD', key)
+if count > max_entries then
+  redis.call('ZREMRANGEBYRANK', key, 0, count - max_entries - 1)
+end
+redis.call('PEXPIRE', key, window_ms + 1000)
+return 1
+"""
+
+
+class InMemoryRateLimitStore:
+    """Process-local sliding-window store for explicit development and unit testing."""
+
+    def __init__(self, max_keys: int = 10_000, key_prefix: str = "qb:rl:") -> None:
+        self.max_keys = max_keys
+        self.key_prefix = key_prefix
+        self.records: dict[str, list[float]] = defaultdict(list)
+        self._window_by_key: dict[str, int] = {}
+        self._lock = asyncio.Lock()
+        self._last_cleanup: float = 0.0
+
+    def _full_key(self, key: str) -> str:
+        return (
+            f"{self.key_prefix}{key}"
+            if self.key_prefix and not key.startswith(self.key_prefix)
+            else key
+        )
+
+    def cleanup_expired_keys(
+        self,
+        now: float | None = None,
+        *,
+        default_window_seconds: int = 60,
+    ) -> int:
+        """Evicts keys whose timestamps are all older than their associated window."""
+        curr_time = now if now is not None else time.monotonic()
+        evicted = 0
+        for key in list(self.records.keys()):
+            window = self._window_by_key.get(key, default_window_seconds)
+            cutoff = curr_time - window
+            active = [t for t in self.records[key] if t > cutoff]
+            if active:
+                self.records[key] = active
+            else:
+                del self.records[key]
+                self._window_by_key.pop(key, None)
+                evicted += 1
+        return evicted
+
+    def _ensure_capacity_unlocked(self, full_key: str, now: float, window_seconds: int) -> None:
+        if full_key in self.records:
+            return
+        if len(self.records) < self.max_keys:
+            return
+        self.cleanup_expired_keys(now, default_window_seconds=window_seconds)
+        if len(self.records) >= self.max_keys:
+            # Hard memory cap reached with all keys active -> fail safely instead of OOMing.
+            raise RateLimitBackendUnavailableError("In-memory rate limiter capacity reached.")
+
+    async def consume(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        full_key = self._full_key(key)
+        now = time.monotonic()
+        wall_now = time.time()
+        cutoff = now - window_seconds
+
+        async with self._lock:
+            if now - self._last_cleanup >= 60.0:
+                self.cleanup_expired_keys(now, default_window_seconds=window_seconds)
+                self._last_cleanup = now
+
+            existing = self.records.get(full_key)
+            if existing is not None:
+                active = [t for t in existing if t > cutoff]
+                if active:
+                    self.records[full_key] = active
+                    self._window_by_key[full_key] = window_seconds
+                else:
+                    del self.records[full_key]
+                    self._window_by_key.pop(full_key, None)
+                    active = []
+            else:
+                active = []
+
+            if len(active) >= max_requests:
+                oldest = active[0]
+                retry_after = max(1, math.ceil(window_seconds - (now - oldest)))
+                return RateLimitResult(
+                    allowed=False,
+                    remaining=0,
+                    retry_after=retry_after,
+                    reset_at=wall_now + retry_after,
+                    limit=max_requests,
+                )
+
+            if not active:
+                self._ensure_capacity_unlocked(full_key, now, window_seconds)
+            active.append(now)
+            self.records[full_key] = active
+            self._window_by_key[full_key] = window_seconds
+            return RateLimitResult(
+                allowed=True,
+                remaining=max(0, max_requests - len(active)),
+                retry_after=0,
+                reset_at=wall_now + window_seconds,
+                limit=max_requests,
+            )
+
+    async def check(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        full_key = self._full_key(key)
+        now = time.monotonic()
+        wall_now = time.time()
+        cutoff = now - window_seconds
+
+        async with self._lock:
+            existing = self.records.get(full_key)
+            if not existing:
+                return RateLimitResult(
+                    allowed=True,
+                    remaining=max_requests,
+                    retry_after=0,
+                    reset_at=wall_now + window_seconds,
+                    limit=max_requests,
+                )
+            active = [t for t in existing if t > cutoff]
+            if not active:
+                del self.records[full_key]
+                self._window_by_key.pop(full_key, None)
+                return RateLimitResult(
+                    allowed=True,
+                    remaining=max_requests,
+                    retry_after=0,
+                    reset_at=wall_now + window_seconds,
+                    limit=max_requests,
+                )
+            self.records[full_key] = active
+            if len(active) >= max_requests:
+                retry_after = max(1, math.ceil(window_seconds - (now - active[0])))
+                return RateLimitResult(
+                    allowed=False,
+                    remaining=0,
+                    retry_after=retry_after,
+                    reset_at=wall_now + retry_after,
+                    limit=max_requests,
+                )
+            return RateLimitResult(
+                allowed=True,
+                remaining=max(0, max_requests - len(active)),
+                retry_after=0,
+                reset_at=wall_now + window_seconds,
+                limit=max_requests,
+            )
+
+    async def record_hit(
+        self,
+        key: str,
+        window_seconds: int,
+        *,
+        max_entries: int = _MAX_FAILED_LOGIN_RECORD_CAP,
+    ) -> None:
+        full_key = self._full_key(key)
+        now = time.monotonic()
+        cutoff = now - window_seconds
+
+        async with self._lock:
+            existing = self.records.get(full_key)
+            active = [t for t in existing if t > cutoff] if existing else []
+            if not active:
+                self._ensure_capacity_unlocked(full_key, now, window_seconds)
+            active.append(now)
+            if len(active) > max_entries:
+                active = active[-max_entries:]
+            self.records[full_key] = active
+            self._window_by_key[full_key] = window_seconds
+
+    async def reset(self, key: str) -> None:
+        full_key = self._full_key(key)
+        async with self._lock:
+            self.records.pop(full_key, None)
+            self._window_by_key.pop(full_key, None)
+
+    async def ping(self) -> bool:
+        return True
+
+    async def close(self) -> None:
+        return None
+
+
+class ValkeyRateLimitStore:
+    """Shared atomic sliding-window store backed by Valkey (Redis-compatible)."""
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        socket_timeout: float = 0.5,
+        socket_connect_timeout: float = 0.5,
+        max_connections: int = 32,
+        key_prefix: str = "qb:rl:",
+    ) -> None:
+        self.key_prefix = key_prefix
+        self._pool = ConnectionPool.from_url(
+            url,
+            max_connections=max_connections,
+            socket_timeout=socket_timeout,
+            socket_connect_timeout=socket_connect_timeout,
+            decode_responses=True,
+        )
+        self._client = Redis(connection_pool=self._pool)
+        self._consume_script = self._client.register_script(_LUA_SLIDING_CONSUME)
+        self._check_script = self._client.register_script(_LUA_SLIDING_CHECK)
+        self._record_hit_script = self._client.register_script(_LUA_SLIDING_RECORD_HIT)
+
+    def _full_key(self, key: str) -> str:
+        return f"{self.key_prefix}{key}"
+
+    async def consume(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        window_ms = window_seconds * 1000
+        member_suffix = secrets.token_hex(8)
+        try:
+            raw = await self._consume_script(
+                keys=[self._full_key(key)],
+                args=[window_ms, max_requests, member_suffix],
+            )
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise RateLimitBackendUnavailableError(
+                f"Shared rate-limit backend error: {type(exc).__name__}"
+            ) from exc
+
+        allowed = int(raw[0]) == 1
+        return RateLimitResult(
+            allowed=allowed,
+            remaining=max(0, int(raw[1])),
+            retry_after=max(0, int(raw[2])),
+            reset_at=float(raw[3]),
+            limit=max_requests,
+        )
+
+    async def check(
+        self,
+        key: str,
+        max_requests: int,
+        window_seconds: int,
+    ) -> RateLimitResult:
+        window_ms = window_seconds * 1000
+        try:
+            raw = await self._check_script(
+                keys=[self._full_key(key)],
+                args=[window_ms, max_requests],
+            )
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise RateLimitBackendUnavailableError(
+                f"Shared rate-limit backend error: {type(exc).__name__}"
+            ) from exc
+
+        allowed = int(raw[0]) == 1
+        return RateLimitResult(
+            allowed=allowed,
+            remaining=max(0, int(raw[1])),
+            retry_after=max(0, int(raw[2])),
+            reset_at=float(raw[3]),
+            limit=max_requests,
+        )
+
+    async def record_hit(
+        self,
+        key: str,
+        window_seconds: int,
+        *,
+        max_entries: int = _MAX_FAILED_LOGIN_RECORD_CAP,
+    ) -> None:
+        window_ms = window_seconds * 1000
+        member_suffix = secrets.token_hex(8)
+        try:
+            await self._record_hit_script(
+                keys=[self._full_key(key)],
+                args=[window_ms, member_suffix, max_entries],
+            )
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise RateLimitBackendUnavailableError(
+                f"Shared rate-limit backend error: {type(exc).__name__}"
+            ) from exc
+
+    async def reset(self, key: str) -> None:
+        try:
+            await self._client.delete(self._full_key(key))
+        except (RedisError, OSError, TimeoutError) as exc:
+            raise RateLimitBackendUnavailableError(
+                f"Shared rate-limit backend error: {type(exc).__name__}"
+            ) from exc
+
+    async def ping(self) -> bool:
+        try:
+            return bool(await self._client.ping())
+        except (RedisError, OSError, TimeoutError):
+            return False
+
+    async def close(self) -> None:
+        try:
+            await self._client.aclose()
+        finally:
+            await self._pool.disconnect(inuse_connections=False)
+
+
+# Process-level active store managed by application lifespan (or overridden explicitly in tests).
+_active_store: RateLimitStore | None = None
+# Bounded process-local emergency fallback store used ONLY for read-only polling scopes
+# when the shared Valkey store is unavailable and RATE_LIMIT_FAIL_CLOSED_PUBLIC is False.
+_fallback_store: InMemoryRateLimitStore | None = None
+
+
+def get_fallback_rate_limit_store() -> InMemoryRateLimitStore:
+    """Returns the bounded emergency fallback store for read-only polling outages."""
+    global _fallback_store
+    cfg = get_settings()
+    if _fallback_store is None or _fallback_store.max_keys != cfg.RATE_LIMIT_FALLBACK_MAX_KEYS:
+        _fallback_store = InMemoryRateLimitStore(
+            max_keys=cfg.RATE_LIMIT_FALLBACK_MAX_KEYS,
+            key_prefix="qb:fb:",
+        )
+    return _fallback_store
+
+
+def reset_fallback_rate_limit_store() -> None:
+    """Resets the emergency fallback store (used by unit tests for isolation)."""
+    global _fallback_store
+    _fallback_store = None
+
+
+def build_rate_limit_store(settings: Settings | None = None) -> RateLimitStore:
+    """Constructs the configured RateLimitStore without silent production fallback."""
+    cfg = settings or get_settings()
+    if cfg.RATE_LIMIT_BACKEND == "valkey":
+        url = cfg.normalized_valkey_url
+        if not url:
+            raise ValueError("VALKEY_URL must be configured when RATE_LIMIT_BACKEND='valkey'.")
+        return ValkeyRateLimitStore(
+            url,
+            socket_timeout=cfg.VALKEY_SOCKET_TIMEOUT_SECONDS,
+            socket_connect_timeout=cfg.VALKEY_CONNECT_TIMEOUT_SECONDS,
+            max_connections=cfg.VALKEY_MAX_CONNECTIONS,
+            key_prefix=cfg.RATE_LIMIT_KEY_PREFIX,
+        )
+    return InMemoryRateLimitStore(
+        max_keys=cfg.RATE_LIMIT_MEMORY_MAX_KEYS,
+        key_prefix=cfg.RATE_LIMIT_KEY_PREFIX,
+    )
+
+
+def get_rate_limit_store() -> RateLimitStore:
+    """Returns the active RateLimitStore, lazily initializing only for local in-memory mode."""
+    global _active_store
+    if _active_store is None:
+        _active_store = build_rate_limit_store()
+    return _active_store
+
+
+def set_rate_limit_store(store: RateLimitStore | None) -> None:
+    """Overrides the active RateLimitStore (used by lifespan and explicit test fixtures)."""
+    global _active_store
+    _active_store = store
+
+
+async def init_rate_limit_store(settings: Settings | None = None) -> RateLimitStore:
+    """Initializes the configured store at application startup."""
+    cfg = settings or get_settings()
+    store = build_rate_limit_store(cfg)
+    set_rate_limit_store(store)
+    if cfg.RATE_LIMIT_BACKEND == "valkey":
+        ok = await store.ping()
+        if not ok:
+            logger.warning(
+                "valkey_startup_ping_failed",
+                backend=cfg.RATE_LIMIT_BACKEND,
+                environment=cfg.ENVIRONMENT,
+            )
+    return store
+
+
+async def close_rate_limit_store() -> None:
+    """Gracefully closes and disconnects the active RateLimitStore."""
+    global _active_store
+    if _active_store is not None:
+        store = _active_store
+        _active_store = None
+        await store.close()
+
+
+# ---------------------------------------------------------------------------
+# Identity normalization & privacy-conscious key builders
+# ---------------------------------------------------------------------------
+
+
+def _normalize_ip(ip_str: str) -> str | None:
+    try:
+        ip = ipaddress.ip_address(ip_str.strip())
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip)
 
 
 def is_trusted_proxy(ip_str: str, trusted_proxies: Sequence[str]) -> bool:
@@ -36,6 +618,8 @@ def is_trusted_proxy(ip_str: str, trusted_proxies: Sequence[str]) -> bool:
         return False
     try:
         ip = ipaddress.ip_address(ip_str.strip())
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
     except ValueError:
         return False
 
@@ -51,14 +635,14 @@ def is_trusted_proxy(ip_str: str, trusted_proxies: Sequence[str]) -> bool:
                 if ip in network:
                     return True
             else:
-                if ip == ipaddress.ip_address(proxy_pattern):
+                proxy_ip = ipaddress.ip_address(proxy_pattern)
+                if isinstance(proxy_ip, ipaddress.IPv6Address) and proxy_ip.ipv4_mapped:
+                    proxy_ip = proxy_ip.ipv4_mapped
+                if ip == proxy_ip:
                     return True
         except ValueError:
             continue
     return False
-
-
-_MAX_FORWARDED_HOPS = 32
 
 
 def resolve_client_ip(request: Request) -> str:
@@ -66,25 +650,20 @@ def resolve_client_ip(request: Request) -> str:
 
     - Discards X-Forwarded-For unless TRUST_PROXY_HEADERS is True AND the direct
       connecting socket belongs to TRUSTED_PROXIES.
-    - Walks multiple-hop chains from right to left, stripping known trusted proxies
-      and stopping at the first untrusted client IP.
-    - Falls back to direct socket IP on missing, empty, or malformed trailing hops.
+    - Walks multi-hop chains right-to-left, stripping known trusted proxies and
+      stopping at the first untrusted client IP.
+    - Normalizes IPv4, IPv6, and IPv4-mapped IPv6 (`::ffff:x.x.x.x`) consistently.
+    - Falls back to direct socket IP on missing, empty, oversized, or malformed hops.
     """
     settings = get_settings()
     direct_ip_raw = request.client.host if request.client and request.client.host else ""
-    try:
-        direct_ip = (
-            str(ipaddress.ip_address(direct_ip_raw.strip())) if direct_ip_raw else "unknown_client"
-        )
-    except ValueError:
-        direct_ip = direct_ip_raw.strip() or "unknown_client"
+    direct_ip = _normalize_ip(direct_ip_raw) or "unknown_client"
 
     if not settings.TRUST_PROXY_HEADERS or not is_trusted_proxy(
         direct_ip, settings.TRUSTED_PROXIES
     ):
         return direct_ip
 
-    # Collect all X-Forwarded-For headers consistently (handles repeated headers safely)
     raw_headers = request.headers.getlist("x-forwarded-for")
     if not raw_headers:
         return direct_ip
@@ -98,143 +677,418 @@ def resolve_client_ip(request: Request) -> str:
 
     last_trusted_hop: str | None = None
     for candidate in reversed(hops):
-        try:
-            normalized = str(ipaddress.ip_address(candidate))
-        except ValueError:
-            # Malformed hop along the trusted boundary cannot be trusted -> fallback to socket
+        normalized = _normalize_ip(candidate)
+        if normalized is None:
             return direct_ip
         if is_trusted_proxy(normalized, settings.TRUSTED_PROXIES):
             last_trusted_hop = normalized
             continue
         return normalized
 
-    # All hops were explicitly trusted proxies; attribute to earliest trusted hop in chain
     return last_trusted_hop or direct_ip
 
 
-class SlidingWindowRateLimiter:
-    """Thread-safe and coroutine-safe in-memory rate limiter using sliding timestamp window."""
+def hash_account_identifier(identifier: str) -> str:
+    """Normalizes and hashes an account identifier with an HMAC key derived from AUTH_SECRET_KEY.
 
-    def __init__(self, max_requests: int, window_seconds: int, scope: str = "default") -> None:
+    Prevents plaintext emails/usernames from being stored in Valkey keys or logs and
+    bounds key length strictly to 32 lowercase hex characters.
+    """
+    settings = get_settings()
+    normalized = (identifier or "").strip().lower()[:320]
+    key = hashlib.sha256(b"qb-rl-acct-v1:" + settings.AUTH_SECRET_KEY.encode("utf-8")).digest()
+    return hmac.new(key, normalized.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+def _resolve_authenticated_user_id(request: Request) -> str | None:
+    """Extracts a verified user UUID from Bearer JWT solely for per-user rate-limit bucketing.
+
+    Never grants authorization — endpoint dependencies remain authoritative for auth/RBAC.
+    Invalid, expired, or forged tokens return None so callers fall back to trusted IP.
+    """
+    auth_header = request.headers.get("authorization")
+    if not auth_header or not auth_header.lower().startswith("bearer "):
+        return None
+    token = auth_header[7:].strip()
+    if not token:
+        return None
+    try:
+        from app.core.security import decode_access_token
+
+        payload = decode_access_token(token)
+        sub = payload.get("sub")
+        if not sub:
+            return None
+        return str(uuid.UUID(str(sub)))
+    except Exception:
+        return None
+
+
+def _resolve_scope_limits(
+    scope: str,
+    default_max: int,
+    default_window: int,
+    settings: Settings,
+) -> tuple[int, int]:
+    mapping: dict[str, tuple[int, int]] = {
+        "auth_login": (settings.RATE_LIMIT_LOGIN_MAX, settings.RATE_LIMIT_LOGIN_WINDOW),
+        "auth_login_failure": (
+            settings.RATE_LIMIT_LOGIN_FAILURE_MAX,
+            settings.RATE_LIMIT_LOGIN_FAILURE_WINDOW,
+        ),
+        "auth_refresh": (settings.RATE_LIMIT_REFRESH_MAX, settings.RATE_LIMIT_REFRESH_WINDOW),
+        "auth_csrf": (settings.RATE_LIMIT_CSRF_MAX, settings.RATE_LIMIT_CSRF_WINDOW),
+        "auth_register": (settings.RATE_LIMIT_REGISTER_MAX, settings.RATE_LIMIT_REGISTER_WINDOW),
+        "queue_checkin": (settings.RATE_LIMIT_CHECKIN_MAX, settings.RATE_LIMIT_CHECKIN_WINDOW),
+        "queue_checkin_ip": (
+            settings.RATE_LIMIT_CHECKIN_IP_MAX,
+            settings.RATE_LIMIT_CHECKIN_IP_WINDOW,
+        ),
+        "poll_service": (
+            settings.RATE_LIMIT_POLL_SERVICE_MAX,
+            settings.RATE_LIMIT_POLL_SERVICE_WINDOW,
+        ),
+        "poll_session": (
+            settings.RATE_LIMIT_POLL_SESSION_MAX,
+            settings.RATE_LIMIT_POLL_SESSION_WINDOW,
+        ),
+        "poll_session_ip": (
+            settings.RATE_LIMIT_POLL_SESSION_IP_MAX,
+            settings.RATE_LIMIT_POLL_SESSION_IP_WINDOW,
+        ),
+        "visit_plan": (settings.RATE_LIMIT_VISIT_PLAN_MAX, settings.RATE_LIMIT_VISIT_PLAN_WINDOW),
+        "observation": (
+            settings.RATE_LIMIT_OBSERVATION_MAX,
+            settings.RATE_LIMIT_OBSERVATION_WINDOW,
+        ),
+    }
+    return mapping.get(scope, (default_max, default_window))
+
+
+# ---------------------------------------------------------------------------
+# FastAPI dependency limiter & auth failure limiter helpers
+# ---------------------------------------------------------------------------
+
+
+class SlidingWindowRateLimiter:
+    """FastAPI dependency enforcing atomic sliding-window quotas via a RateLimitStore."""
+
+    def __init__(
+        self,
+        max_requests: int,
+        window_seconds: int,
+        scope: str = "default",
+        *,
+        fail_closed: bool = True,
+        identity_mode: str = "ip",
+        store: RateLimitStore | None = None,
+    ) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self.scope = scope
-        self.records: dict[str, list[float]] = defaultdict(list)
-        self._lock = asyncio.Lock()
-        self._last_cleanup: float = 0.0
+        self.fail_closed = fail_closed
+        self.identity_mode = identity_mode  # "ip" or "user_or_ip"
+        self._explicit_store = store
+
+    def _store(self) -> RateLimitStore:
+        return self._explicit_store if self._explicit_store is not None else get_rate_limit_store()
+
+    @property
+    def records(self) -> dict[str, list[float]]:
+        """Exposes backing records dict when using an in-memory store (for unit tests)."""
+        store = self._store()
+        if isinstance(store, InMemoryRateLimitStore):
+            return store.records
+        return {}
 
     def cleanup_expired_keys(self, now: float | None = None) -> int:
-        """Removes client keys whose timestamps are all outside the sliding window.
-
-        Args:
-            now: Monotonic timestamp reference (defaults to time.monotonic()).
-
-        Returns:
-            int: Count of evicted expired client keys.
-        """
-        curr_time = now if now is not None else time.monotonic()
-        cutoff = curr_time - self.window_seconds
-        evicted = 0
-        for key in list(self.records.keys()):
-            active = [t for t in self.records[key] if t > cutoff]
-            if active:
-                self.records[key] = active
-            else:
-                del self.records[key]
-                evicted += 1
-        return evicted
+        """Evicts expired keys when backed by InMemoryRateLimitStore."""
+        store = self._store()
+        if isinstance(store, InMemoryRateLimitStore):
+            return store.cleanup_expired_keys(now=now, default_window_seconds=self.window_seconds)
+        return 0
 
     def _get_client_key(self, request: Request) -> str:
-        return f"{self.scope}:{resolve_client_ip(request)}"
+        if self.identity_mode == "user_or_ip":
+            user_id = _resolve_authenticated_user_id(request)
+            if user_id:
+                return f"{self.scope}:u:{user_id}"
+        ip = resolve_client_ip(request)
+        return f"{self.scope}:{ip}"
+
+    def _effective_fail_closed(self, settings: Settings) -> bool:
+        if self.fail_closed:
+            return True
+        return bool(settings.RATE_LIMIT_FAIL_CLOSED_PUBLIC)
+
+    def _handle_backend_unavailable(
+        self,
+        settings: Settings,
+        exc: RateLimitBackendUnavailableError,
+    ) -> None:
+        logger.error(
+            "rate_limit_backend_unavailable",
+            scope=self.scope,
+            fail_mode="closed",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Rate limiting service temporarily unavailable. Please retry shortly.",
+            headers={"Retry-After": "5"},
+        ) from exc
+
+    async def _enforce_key(
+        self,
+        client_key: str,
+        settings: Settings,
+    ) -> None:
+        max_requests, window_seconds = _resolve_scope_limits(
+            self.scope, self.max_requests, self.window_seconds, settings
+        )
+        store = self._store()
+
+        try:
+            result = await store.consume(client_key, max_requests, window_seconds)
+        except RateLimitBackendUnavailableError as exc:
+            if self._effective_fail_closed(settings):
+                self._handle_backend_unavailable(settings, exc)
+            # Bounded emergency local fallback for read-only polling scopes:
+            # prevents unlimited database polling during transient Valkey outages.
+            fallback_max = max(1, max_requests // 2)
+            logger.warning(
+                "rate_limit_backend_unavailable",
+                scope=self.scope,
+                fail_mode="degraded_bounded_fallback",
+                fallback_max=fallback_max,
+                error=str(exc),
+            )
+            fallback_store = get_fallback_rate_limit_store()
+            try:
+                result = await fallback_store.consume(client_key, fallback_max, window_seconds)
+            except RateLimitBackendUnavailableError as fb_exc:
+                self._handle_backend_unavailable(settings, fb_exc)
+
+        if not result.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    f"Rate limit exceeded for {self.scope}. "
+                    f"Please retry in {result.retry_after} seconds."
+                ),
+                headers={"Retry-After": str(result.retry_after)},
+            )
 
     async def __call__(self, request: Request) -> None:
-        import os
-
         settings = get_settings()
-        if (
-            not settings.RATE_LIMIT_ENABLED
-            or settings.ENVIRONMENT == "test"
-            or "PYTEST_CURRENT_TEST" in os.environ
-        ):
+        if not settings.RATE_LIMIT_ENABLED:
             return
-
-        client_key = self._get_client_key(request)
-        max_requests = self.max_requests
-        window_seconds = self.window_seconds
-
-        if self.scope == "auth_login":
-            max_requests = settings.RATE_LIMIT_LOGIN_MAX
-            window_seconds = settings.RATE_LIMIT_LOGIN_WINDOW
-        elif self.scope == "auth_refresh":
-            max_requests = settings.RATE_LIMIT_REFRESH_MAX
-            window_seconds = settings.RATE_LIMIT_REFRESH_WINDOW
-        elif self.scope == "auth_register":
-            max_requests = settings.RATE_LIMIT_REGISTER_MAX
-            window_seconds = settings.RATE_LIMIT_REGISTER_WINDOW
-        elif self.scope == "queue_checkin":
-            max_requests = settings.RATE_LIMIT_CHECKIN_MAX
-            window_seconds = settings.RATE_LIMIT_CHECKIN_WINDOW
-        elif self.scope == "poll_service":
-            max_requests = settings.RATE_LIMIT_POLL_SERVICE_MAX
-            window_seconds = settings.RATE_LIMIT_POLL_SERVICE_WINDOW
-        elif self.scope == "poll_session":
-            max_requests = settings.RATE_LIMIT_POLL_SESSION_MAX
-            window_seconds = settings.RATE_LIMIT_POLL_SESSION_WINDOW
-        elif self.scope == "visit_plan":
-            max_requests = settings.RATE_LIMIT_VISIT_PLAN_MAX
-            window_seconds = settings.RATE_LIMIT_VISIT_PLAN_WINDOW
-        elif self.scope == "observation":
-            max_requests = settings.RATE_LIMIT_OBSERVATION_MAX
-            window_seconds = settings.RATE_LIMIT_OBSERVATION_WINDOW
-
-        now = time.monotonic()
-        cutoff = now - window_seconds
-
-        async with self._lock:
-            # Periodic opportunistic cleanup: prune all expired keys (at most once every 60s)
-            if now - self._last_cleanup >= 60.0:
-                self.cleanup_expired_keys(now)
-                self._last_cleanup = now
-
-            # Purge timestamps older than the sliding window
-            timestamps = [t for t in self.records[client_key] if t > cutoff]
-            if len(timestamps) >= max_requests:
-                earliest = timestamps[0]
-                retry_after = max(1, int(window_seconds - (now - earliest)))
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=(
-                        f"Rate limit exceeded for {self.scope}. "
-                        f"Please retry in {retry_after} seconds."
-                    ),
-                    headers={"Retry-After": str(retry_after)},
-                )
-            timestamps.append(now)
-            self.records[client_key] = timestamps
+        await self._enforce_key(self._get_client_key(request), settings)
 
 
-# Preconfigured rate limiter dependencies for sensitive routes
+async def enforce_authenticated_rate_limit(
+    user_id: uuid.UUID,
+    limiter: SlidingWindowRateLimiter,
+) -> None:
+    """Enforces a per-user quota ONLY after authoritative DB-backed session validation.
+
+    Ensures invalid, expired, or revoked JWTs are rejected 401 before obtaining
+    a per-user rate-limit bucket.
+    """
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = f"{limiter.scope}:u:{user_id}"
+    await limiter._enforce_key(key, settings)
+
+
+def _login_failure_key(request: Request, account_identifier: str) -> str:
+    ip = resolve_client_ip(request)
+    acct_hash = hash_account_identifier(account_identifier)
+    return f"auth_login_failure:{ip}:{acct_hash}"
+
+
+async def reserve_login_attempt(request: Request, account_identifier: str) -> None:
+    """Atomically reserves a password-login attempt slot BEFORE bcrypt verification.
+
+    Eliminates concurrent pre-auth TOCTOU races where simultaneous requests all pass
+    a read-only failure check before any failure is recorded. Call `clear_login_failures`
+    on successful authentication to reset the `(trusted IP, HMAC(account))` bucket.
+    Fail-closed on shared-store outage; returns uniform HTTP 429 for both existing and
+    nonexistent accounts.
+    """
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = _login_failure_key(request, account_identifier)
+    store = get_rate_limit_store()
+    try:
+        result = await store.consume(
+            key,
+            settings.RATE_LIMIT_LOGIN_FAILURE_MAX,
+            settings.RATE_LIMIT_LOGIN_FAILURE_WINDOW,
+        )
+    except RateLimitBackendUnavailableError as exc:
+        logger.error(
+            "rate_limit_backend_unavailable",
+            scope="auth_login_failure",
+            fail_mode="closed",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication rate limiting temporarily unavailable. Please retry shortly.",
+            headers={"Retry-After": "5"},
+        ) from exc
+
+    if not result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Too many failed sign-in attempts. Please retry in {result.retry_after} seconds."
+            ),
+            headers={"Retry-After": str(result.retry_after)},
+        )
+
+
+async def check_login_failure_limit(request: Request, account_identifier: str) -> None:
+    """Checks repeated failed password login quota (IP + hashed account) before bcrypt.
+
+    Fail-closed on shared-store outage; returns uniform HTTP 429 for both existing and
+    nonexistent account identifiers to resist enumeration and CPU DoS.
+    """
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = _login_failure_key(request, account_identifier)
+    store = get_rate_limit_store()
+    try:
+        result = await store.check(
+            key,
+            settings.RATE_LIMIT_LOGIN_FAILURE_MAX,
+            settings.RATE_LIMIT_LOGIN_FAILURE_WINDOW,
+        )
+    except RateLimitBackendUnavailableError as exc:
+        logger.error(
+            "rate_limit_backend_unavailable",
+            scope="auth_login_failure",
+            fail_mode="closed",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication rate limiting temporarily unavailable. Please retry shortly.",
+            headers={"Retry-After": "5"},
+        ) from exc
+
+    if not result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Too many failed sign-in attempts. Please retry in {result.retry_after} seconds."
+            ),
+            headers={"Retry-After": str(result.retry_after)},
+        )
+
+
+async def record_login_failure(request: Request, account_identifier: str) -> None:
+    """Records a failed password login attempt against `(trusted IP, HMAC(account))`."""
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = _login_failure_key(request, account_identifier)
+    store = get_rate_limit_store()
+    try:
+        await store.record_hit(key, settings.RATE_LIMIT_LOGIN_FAILURE_WINDOW)
+    except RateLimitBackendUnavailableError as exc:
+        logger.error(
+            "rate_limit_backend_unavailable",
+            scope="auth_login_failure_record",
+            fail_mode="closed",
+            error=str(exc),
+        )
+
+
+async def clear_login_failures(request: Request, account_identifier: str) -> None:
+    """Clears the failed login counter for `(trusted IP, HMAC(account))` upon success."""
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = _login_failure_key(request, account_identifier)
+    store = get_rate_limit_store()
+    try:
+        await store.reset(key)
+    except RateLimitBackendUnavailableError as exc:
+        logger.warning(
+            "rate_limit_backend_unavailable",
+            scope="auth_login_failure_reset",
+            error=str(exc),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Preconfigured endpoint rate limiters
+# ---------------------------------------------------------------------------
+
+# Fail-closed sensitive authentication & mutation endpoints
 rate_limit_auth_login = SlidingWindowRateLimiter(
-    max_requests=100, window_seconds=60, scope="auth_login"
+    max_requests=10, window_seconds=60, scope="auth_login", fail_closed=True
 )
 rate_limit_auth_refresh = SlidingWindowRateLimiter(
-    max_requests=60, window_seconds=60, scope="auth_refresh"
+    max_requests=30, window_seconds=60, scope="auth_refresh", fail_closed=True
+)
+rate_limit_auth_csrf = SlidingWindowRateLimiter(
+    max_requests=60, window_seconds=60, scope="auth_csrf", fail_closed=True
 )
 rate_limit_auth_register = SlidingWindowRateLimiter(
-    max_requests=50, window_seconds=60, scope="auth_register"
+    max_requests=5, window_seconds=900, scope="auth_register", fail_closed=True
 )
 rate_limit_queue_checkin = SlidingWindowRateLimiter(
-    max_requests=200, window_seconds=60, scope="queue_checkin"
+    max_requests=20,
+    window_seconds=60,
+    scope="queue_checkin",
+    fail_closed=True,
+    identity_mode="ip",
 )
-rate_limit_poll_service = SlidingWindowRateLimiter(
-    max_requests=120, window_seconds=60, scope="poll_service"
-)
-rate_limit_poll_session = SlidingWindowRateLimiter(
-    max_requests=60, window_seconds=60, scope="poll_session"
-)
-rate_limit_visit_plan = SlidingWindowRateLimiter(
-    max_requests=120, window_seconds=60, scope="visit_plan"
+rate_limit_queue_checkin_ip = SlidingWindowRateLimiter(
+    max_requests=100, window_seconds=60, scope="queue_checkin_ip", fail_closed=True
 )
 rate_limit_observation = SlidingWindowRateLimiter(
-    max_requests=30, window_seconds=60, scope="observation"
+    max_requests=15,
+    window_seconds=60,
+    scope="observation",
+    fail_closed=True,
+    identity_mode="ip",
+)
+
+# Public & personalized read-only polling endpoints:
+# use bounded local fallback limiter on transient Valkey outage unless
+# RATE_LIMIT_FAIL_CLOSED_PUBLIC=True (never unlimited DB polling).
+rate_limit_poll_service = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    scope="poll_service",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_poll_session = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="poll_session",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_poll_session_ip = SlidingWindowRateLimiter(
+    max_requests=300,
+    window_seconds=60,
+    scope="poll_session_ip",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_visit_plan = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    scope="visit_plan",
+    fail_closed=False,
+    identity_mode="ip",
 )
