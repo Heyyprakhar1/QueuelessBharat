@@ -45,6 +45,7 @@ export async function fetchWithTimeout(
   try {
     const response = await fetch(url, {
       ...fetchOptions,
+      credentials: fetchOptions.credentials ?? 'include',
       signal: fetchOptions.signal || controller.signal,
     })
     return response

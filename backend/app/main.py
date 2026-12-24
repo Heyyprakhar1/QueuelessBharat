@@ -329,6 +329,9 @@ class SecurityHeadersMiddleware:
             current_settings.ENVIRONMENT in ("production", "staging")
             and (scheme == "https" or is_trusted_https)
         )
+        req_path = str(scope.get("path", ""))
+        auth_prefix = f"{current_settings.API_V1_STR.rstrip('/')}/auth"
+        is_auth_route = req_path == auth_prefix or req_path.startswith(f"{auth_prefix}/")
 
         async def send_with_security_headers(message: Any) -> None:
             if message.get("type") == "http.response.start":
@@ -339,6 +342,10 @@ class SecurityHeadersMiddleware:
                 headers["Content-Security-Policy"] = _CSP_POLICY
                 headers["X-XSS-Protection"] = "0"
                 headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+                if is_auth_route:
+                    headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+                    headers["Pragma"] = "no-cache"
+                    headers["Expires"] = "0"
                 if emit_hsts:
                     headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
             await send(message)

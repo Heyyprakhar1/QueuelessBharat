@@ -94,6 +94,7 @@ class TestGoogleCitizenAuthentication:
 
         assert resp_1.status_code == 200
         user_id_1 = resp_1.json()["user"]["id"]
+        client.cookies.clear()
 
         # Sign in again with potentially updated name
         payload_2 = _mock_google_payload(
@@ -381,6 +382,7 @@ class TestGoogleCitizenAuthentication:
                 json={"id_token": "token.user.a"},
             )
         assert resp_a.status_code == 200
+        client.cookies.clear()
 
         # User B attempts to sign in with Google sub-B but same email
         payload_b = _mock_google_payload(
@@ -623,6 +625,7 @@ class TestGoogleCitizenAuthentication:
         assert len(seen_thread_ids) == 1
         assert seen_thread_ids[0] != loop_thread_id
         assert seen_timeouts == [0.5]
+        client.cookies.clear()
 
         # Simulate stalled upstream verification exceeding bounded async wait timeout
         def slow_verify(*_args, **_kwargs):

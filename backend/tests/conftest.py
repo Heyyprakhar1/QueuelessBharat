@@ -2,17 +2,23 @@
 
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import create_access_token, get_password_hash
+from app.core.security import (
+    create_access_token,
+    generate_refresh_token,
+    get_password_hash,
+    hash_refresh_token,
+)
 from app.core.test_safety import assert_safe_test_database
 from app.db.session import async_session_factory, engine
 from app.domain.enums import UserRole
-from app.domain.models import User
+from app.domain.models import AuthRefreshToken, AuthSession, User
 from app.main import app
 
 DATABASE_FIXTURES: frozenset[str] = frozenset(
@@ -53,7 +59,8 @@ async def clean_database(request: pytest.FixtureRequest) -> AsyncGenerator[None,
         await assert_safe_test_database(session)
         await session.execute(
             text(
-                "TRUNCATE TABLE users, user_identities, locations, services, "
+                "TRUNCATE TABLE auth_refresh_tokens, auth_sessions, "
+                "users, user_identities, locations, services, "
                 "counters, queue_sessions, queue_events, service_sessions, "
                 "wait_observations, estimates CASCADE;"
             )
@@ -94,12 +101,33 @@ async def make_user():
                 is_active=is_active,
             )
             session.add(user)
+            await session.flush()
+
+            now = datetime.now(UTC)
+            expires_at = now + timedelta(days=7)
+            auth_session = AuthSession(
+                id=uuid.uuid4(),
+                user_id=user.id,
+                created_at=now,
+                expires_at=expires_at,
+                last_seen_at=now,
+            )
+            refresh_tok = AuthRefreshToken(
+                id=uuid.uuid4(),
+                session_id=auth_session.id,
+                token_hash=hash_refresh_token(generate_refresh_token()),
+                created_at=now,
+                expires_at=expires_at,
+            )
+            session.add(auth_session)
+            session.add(refresh_tok)
             await session.commit()
             await session.refresh(user)
 
             token = create_access_token(
                 subject=str(user.id),
                 role=user.role,
+                session_id=auth_session.id,
                 extra_claims={"email": user.email, "name": user.full_name},
             )
             headers = {"Authorization": f"Bearer {token}"}

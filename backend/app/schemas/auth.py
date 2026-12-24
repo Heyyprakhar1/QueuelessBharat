@@ -123,4 +123,18 @@ class TokenResponse(BaseModel):
 
     access_token: str
     token_type: str = "bearer"
+    expires_in: int
     user: UserResponse
+
+
+class CsrfTokenResponse(BaseModel):
+    """Double-submit CSRF token response."""
+
+    csrf_token: str
+
+
+class LogoutResponse(BaseModel):
+    """Logout acknowledgment response."""
+
+    status: str = "ok"
+    message: str

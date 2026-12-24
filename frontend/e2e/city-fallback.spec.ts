@@ -71,6 +71,27 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       is_active: true,
     }
 
+    await page.route('**/api/v1/auth/csrf', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ csrf_token: 'mock-csrf-token' }),
+      })
+    })
+
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: 'mock_admin_token',
+          token_type: 'bearer',
+          expires_in: 900,
+          user: mockAdmin,
+        }),
+      })
+    })
+
     await page.route('**/api/v1/auth/me', async (route) => {
       await route.fulfill({
         status: 200,
@@ -79,13 +100,9 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
-    // Seed localStorage auth session before navigation
-    await page.addInitScript((adminData) => {
-      localStorage.setItem('queless_access_token', 'mock_admin_token')
-      localStorage.setItem('queless_auth_user', JSON.stringify(adminData))
-    }, mockAdmin)
-
     await page.goto('/')
+
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
     // Verify Admin Workspace is active
     const adminHeading = page.getByText(/Markets Covered/i)
@@ -122,6 +139,27 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       is_active: true,
     }
 
+    await page.route('**/api/v1/auth/csrf', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ csrf_token: 'mock-csrf-token' }),
+      })
+    })
+
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: 'mock_admin_token',
+          token_type: 'bearer',
+          expires_in: 900,
+          user: mockAdmin,
+        }),
+      })
+    })
+
     await page.route('**/api/v1/auth/me', async (route) => {
       await route.fulfill({
         status: 200,
@@ -130,12 +168,9 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
-    await page.addInitScript((adminData) => {
-      localStorage.setItem('queless_access_token', 'mock_admin_token')
-      localStorage.setItem('queless_auth_user', JSON.stringify(adminData))
-    }, mockAdmin)
-
     await page.goto('/')
+
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
     // Verify Markets Covered KPI reflects 2
     const adminHeading = page.getByText(/Markets Covered/i)

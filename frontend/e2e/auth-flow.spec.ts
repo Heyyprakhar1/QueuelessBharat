@@ -134,9 +134,18 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
     await expect(page.locator('#btn-logout')).toBeVisible()
 
-    // Verify localStorage has access token
-    const token = await page.evaluate(() => localStorage.getItem('queless_access_token'))
-    expect(token).toBeTruthy()
+    // Verify HttpOnly refresh cookie is established and NO access token is persisted in localStorage
+    const storedToken = await page.evaluate(() => localStorage.getItem('queless_access_token'))
+    const storedUser = await page.evaluate(() => localStorage.getItem('queless_auth_user'))
+    expect(storedToken).toBeNull()
+    expect(storedUser).toBeNull()
+
+    const cookies = await page.context().cookies()
+    const refreshCookie = cookies.find((c) => c.name === 'qb_refresh_token')
+    expect(refreshCookie).toBeTruthy()
+    expect(refreshCookie?.httpOnly).toBe(true)
+    expect(refreshCookie?.sameSite).toBe('Lax')
+    expect(refreshCookie?.path).toBe('/api/v1/auth')
   })
 
   test('Scenario 1b: Google Citizen Sign-in provides verified token and retires legacy bypass', async ({
@@ -164,6 +173,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
         body: JSON.stringify({
           access_token: 'mock-google-citizen-access-token',
           token_type: 'bearer',
+          expires_in: 900,
           user: {
             id: '11111111-1111-1111-1111-111111111111',
             email: 'google.citizen@example.com',
@@ -183,13 +193,15 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       }
     })
 
-    // 4. Verify citizen identity and role in UI
+    // 4. Verify citizen identity and role in UI, with zero web storage token persistence
     await expect(page.locator('#auth-user-badge')).toContainText('Google Citizen Verified')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
     await expect(page.locator('#desk-verified-identity')).toContainText('Google Citizen Verified')
 
-    const token = await page.evaluate(() => localStorage.getItem('queless_access_token'))
-    expect(token).toBe('mock-google-citizen-access-token')
+    const storedToken = await page.evaluate(() => localStorage.getItem('queless_access_token'))
+    const sessionToken = await page.evaluate(() => sessionStorage.getItem('queless_access_token'))
+    expect(storedToken).toBeNull()
+    expect(sessionToken).toBeNull()
 
     // 5. Verify legacy citizen-access endpoint is permanently retired (HTTP 410)
     const retiredResp = await request.post(`${BACKEND_URL}/api/v1/auth/citizen-access`, {
@@ -264,9 +276,14 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#btn-operator-start')).not.toBeVisible()
     await expect(page.locator('#btn-operator-complete')).not.toBeVisible()
 
-    // Verify direct API call by Citizen is rejected with 403 Forbidden by backend RBAC
-    const token = await page.evaluate(() => localStorage.getItem('queless_access_token'))
+    // Verify no localStorage token stored and direct API call by Citizen is rejected with 403 Forbidden
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
     const sessionId = await page.evaluate(() => localStorage.getItem('queless_active_session_id'))
+    const citApiLogin = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
+      data: { email: 'citizen@queless.gov.in', password: 'queuelessbharat' },
+    })
+    expect(citApiLogin.status()).toBe(200)
+    const token = (await citApiLogin.json()).access_token
     const rbacResp = await request.post(`${BACKEND_URL}/api/v1/queue/${sessionId}/start`, {
       headers: { Authorization: `Bearer ${token}` },
     })
@@ -424,54 +441,65 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
     await expect(page.locator('#btn-open-auth')).toHaveCount(0)
 
-    // LocalStorage keys removed
+    // LocalStorage keys remain absent and reload stays signed out (cookie revoked server-side)
     const token = await page.evaluate(() => localStorage.getItem('queless_access_token'))
     const user = await page.evaluate(() => localStorage.getItem('queless_auth_user'))
     expect(token).toBeNull()
     expect(user).toBeNull()
+
+    await page.reload()
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
   })
 
-  test('Scenario 8: Page refresh preserves auth state and identity from localStorage', async ({
+  test('Scenario 8: Page refresh restores auth state and identity via HttpOnly refresh cookie without localStorage', async ({
     page,
   }) => {
     await page.goto('/')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
-    // Reload page
+    // Reload page -> expects POST /api/v1/auth/refresh restoration
+    const refreshPromise = page.waitForResponse(
+      (resp) => resp.url().includes('/api/v1/auth/refresh') && resp.status() === 200
+    )
     await page.reload()
+    await refreshPromise
 
-    // Verify auth persists across refresh
+    // Verify auth persists cleanly in memory across refresh
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
     await expect(page.locator('#btn-logout')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
   })
 
-  test('Scenario 9: Corrupted or expired JWT token is cleared gracefully without app crash', async ({
+  test('Scenario 9: Legacy localStorage and sessionStorage auth tokens are purged cleanly on load', async ({
     page,
   }) => {
     await page.goto('/')
 
-    // Inject invalid JWT token into localStorage
+    // Inject legacy web storage tokens prior to boot
     await page.evaluate(() => {
-      localStorage.setItem('queless_access_token', 'invalid.corrupted.jwt.token')
+      localStorage.setItem('queless_access_token', 'legacy.long.lived.jwt.token')
       localStorage.setItem(
         'queless_auth_user',
-        JSON.stringify({ full_name: 'Ghost User', role: 'CITIZEN' })
+        JSON.stringify({ full_name: 'Legacy User', role: 'ADMIN' })
       )
+      sessionStorage.setItem('queless_access_token', 'legacy.session.jwt')
     })
 
-    // Reload page -> /me endpoint fails with 401
     await page.reload()
 
-    // App should clear the bad token and show unauthenticated interface
+    // App purges legacy keys and remains unauthenticated
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
     await expect(page.locator('#btn-open-auth')).toHaveCount(0)
     await expect(page.locator('#auth-user-badge')).not.toBeVisible()
 
-    const token = await page.evaluate(() => localStorage.getItem('queless_access_token'))
-    expect(token).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('queless_auth_user'))).toBeNull()
+    expect(await page.evaluate(() => sessionStorage.getItem('queless_access_token'))).toBeNull()
   })
 
   test('Scenario 10: Complete lifecycle from Join to Dismiss with authenticated role switching', async ({
@@ -834,5 +862,420 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // Assigned service title is visibly rendered at the top of Operator Desk
     await expect(page.locator(`text=${isolatedSvcName}`)).toBeVisible()
+  })
+
+  test('Scenario 17: Concurrent 401 API requests coalesce onto a single-flight refresh and retry once', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    // Authenticate as Admin so multiple concurrent dashboard calls run
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'admin@queless.gov.in')
+    await page.fill('#input-login-password', 'queuelessbharat')
+    await page.click('#btn-submit-login')
+    await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
+
+    let bootRefreshSeen = false
+    let usersRejectedOnce = false
+    let healthRejectedOnce = false
+    let postBootRefreshCount = 0
+
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      if (!bootRefreshSeen) {
+        bootRefreshSeen = true
+      } else {
+        postBootRefreshCount += 1
+      }
+      await route.continue()
+    })
+
+    await page.route('**/api/v1/auth/admin/users*', async (route) => {
+      if (bootRefreshSeen && !usersRejectedOnce) {
+        usersRejectedOnce = true
+        await route.fulfill({
+          status: 401,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Access token expired' }),
+        })
+        return
+      }
+      await route.continue()
+    })
+
+    await page.route('**/api/v1/health', async (route) => {
+      if (bootRefreshSeen && !healthRejectedOnce) {
+        healthRejectedOnce = true
+        await route.fulfill({
+          status: 401,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Access token expired' }),
+        })
+        return
+      }
+      await route.continue()
+    })
+
+    // Trigger reload so concurrent AdminWorkspace data loads hit 401 and coalesce into 1 refresh
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+    await expect(page.locator('tr', { hasText: 'admin@queless.gov.in' })).toBeVisible()
+    expect(usersRejectedOnce).toBe(true)
+    expect(healthRejectedOnce).toBe(true)
+    expect(postBootRefreshCount).toBe(1)
+  })
+
+  test('Scenario 18: Multi-tab session coordination avoids replay revocation and synchronizes logout', async ({
+    context,
+    page,
+  }) => {
+    await page.goto('/')
+    await loginAsCitizenHelper(page)
+
+    const page2 = await context.newPage()
+    await page2.goto('/')
+    await expect(page2.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
+
+    // Simultaneous reload across both tabs coordinates via Web Lock + BroadcastChannel
+    // without causing consumed-token replay revocation.
+    await Promise.all([page.reload(), page2.reload()])
+    await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
+    await expect(page2.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
+
+    // Logging out in Tab 1 propagates cleanly to Tab 2
+    await page.click('#btn-logout')
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+    await expect(page2.locator('#btn-open-citizen-access')).toBeVisible()
+    await expect(page2.locator('#auth-user-badge')).not.toBeVisible()
+    await page2.close()
+  })
+
+  test('Scenario 19: Explicit session-expired state surfaces when refresh fails after login', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await loginAsCitizenHelper(page)
+    await expect(page.locator('#btn-check-queue')).toBeEnabled()
+
+    // Force refresh rejection on expiry and trigger a 401 on an authenticated queue status check
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Authentication session has been revoked.' }),
+      })
+    })
+    await page.route('**/api/v1/services/*/queue-status', async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Session revoked' }),
+      })
+    })
+    await page.click('#btn-check-queue')
+
+    await expect(page.locator('#route-access-notice')).toBeVisible()
+    await expect(page.locator('#route-access-notice')).toContainText('Your session has expired')
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
+  })
+
+  test('Scenario 20: Logout during in-flight refresh and delayed SESSION_UPDATED cannot resurrect session', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await loginAsCitizenHelper(page)
+    await expect(page.locator('#btn-check-queue')).toBeEnabled()
+
+    let resolveInflightRefresh!: () => void
+    const inflightRefreshHeld = new Promise<void>((resolve) => {
+      resolveInflightRefresh = resolve
+    })
+    let notifyRefreshStarted!: () => void
+    const refreshStarted = new Promise<void>((resolve) => {
+      notifyRefreshStarted = resolve
+    })
+
+    await page.route('**/api/v1/services/*/queue-status', async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Expired token' }),
+      })
+    })
+
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      notifyRefreshStarted()
+      await inflightRefreshHeld
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: 'delayed-resurrected-jwt',
+          token_type: 'bearer',
+          expires_in: 900,
+          user: {
+            id: '00000000-0000-0000-0000-000000000999',
+            email: 'citizen@queless.gov.in',
+            full_name: 'Citizen Amit Sharma',
+            role: 'CITIZEN',
+            is_active: true,
+            assigned_service_id: null,
+            created_at: new Date().toISOString(),
+          },
+        }),
+      })
+    })
+
+    // Trigger 401 -> starts in-flight refresh
+    await page.click('#btn-check-queue')
+    await refreshStarted
+
+    // User clicks logout BEFORE refresh returns
+    await page.click('#btn-logout')
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
+
+    // Now delayed refresh 200 response arrives -> MUST NOT resurrect logged-out session
+    resolveInflightRefresh()
+    await page.waitForTimeout(150)
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+
+    // Inject delayed cross-tab SESSION_UPDATED message from before logout -> MUST be ignored
+    await page.evaluate(() => {
+      const ch = new BroadcastChannel('queless_auth_sync')
+      ch.postMessage({
+        type: 'SESSION_UPDATED',
+        token: 'stale-broadcast-token',
+        expiresIn: 900,
+        user: {
+          id: '00000000-0000-0000-0000-000000000999',
+          email: 'citizen@queless.gov.in',
+          full_name: 'Citizen Amit Sharma',
+          role: 'CITIZEN',
+          is_active: true,
+          created_at: new Date().toISOString(),
+        },
+        updatedAt: Date.now() - 10_000,
+        source: 'refresh',
+      })
+      // Also test delayed sibling-tab refresh broadcast arriving with a timestamp AFTER logout
+      ch.postMessage({
+        type: 'SESSION_UPDATED',
+        token: 'delayed-sibling-refresh-token',
+        expiresIn: 900,
+        user: {
+          id: '00000000-0000-0000-0000-000000000999',
+          email: 'citizen@queless.gov.in',
+          full_name: 'Citizen Amit Sharma',
+          role: 'CITIZEN',
+          is_active: true,
+          created_at: new Date().toISOString(),
+        },
+        updatedAt: Date.now() + 10_000,
+        source: 'refresh',
+      })
+      ch.close()
+    })
+    await page.waitForTimeout(100)
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
+  })
+
+  test('Scenario 21: Account switching cannot replay in-flight request under new user credentials', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    let citizenToken = ''
+    let adminTokenObserved = ''
+    page.on('response', async (resp) => {
+      if (resp.url().includes('/api/v1/auth/login') && resp.status() === 200) {
+        const body = await resp.json().catch(() => null)
+        if (body?.user?.role === 'CITIZEN') citizenToken = body.access_token
+        if (body?.user?.role === 'ADMIN') adminTokenObserved = body.access_token
+      }
+    })
+
+    await loginAsCitizenHelper(page)
+    await expect(page.locator('#btn-check-queue')).toBeEnabled()
+    expect(citizenToken).toBeTruthy()
+
+    let releaseCitizenPoll!: () => void
+    const citizenPollGate = new Promise<void>((resolve) => {
+      releaseCitizenPoll = resolve
+    })
+    let notifyCitizenPollStarted!: () => void
+    const citizenPollStarted = new Promise<void>((resolve) => {
+      notifyCitizenPollStarted = resolve
+    })
+
+    const targetUrlAuthHeaders: string[] = []
+    await page.route('**/api/v1/services/00000000-0000-0000-0000-000000000777/queue-status', async (route) => {
+      targetUrlAuthHeaders.push(route.request().headers()['authorization'] || '')
+      if (targetUrlAuthHeaders.length === 1) {
+        notifyCitizenPollStarted()
+        await citizenPollGate
+        await route.fulfill({
+          status: 401,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Expired citizen token' }),
+        })
+        return
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+    })
+
+    // Fire request as Citizen A while response is held pending
+    const inFlightCitizenReq = page.evaluate(async () => {
+      const mod = await import('/src/api/auth.ts')
+      return mod
+        .authenticatedFetch(
+          `${window.location.origin.includes('5173') ? 'http://localhost:8001' : ''}/api/v1/services/00000000-0000-0000-0000-000000000777/queue-status`
+        )
+        .then((r) => r.status)
+    })
+    await citizenPollStarted
+
+    // Switch account to Admin while Citizen A's request is in flight
+    await page.click('#btn-logout')
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'admin@queless.gov.in')
+    await page.fill('#input-login-password', 'queuelessbharat')
+    await page.click('#btn-submit-login')
+    await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
+    expect(adminTokenObserved).toBeTruthy()
+    expect(adminTokenObserved).not.toBe(citizenToken)
+
+    // Release Citizen A's held 401 response -> MUST NOT retry with Admin's token!
+    releaseCitizenPoll()
+    const statusSeen = await inFlightCitizenReq
+    expect(statusSeen).toBe(401)
+    expect(targetUrlAuthHeaders.length).toBe(1)
+    expect(targetUrlAuthHeaders[0]).toBe(`Bearer ${citizenToken}`)
+  })
+
+  test('Scenario 22: Network interruption after server rotation triggers safe expiry without retry loops', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/')
+    await loginAsCitizenHelper(page)
+    await expect(page.locator('#btn-check-queue')).toBeEnabled()
+
+    let statusCallCount = 0
+    await page.route('**/api/v1/services/*/queue-status', async (route) => {
+      statusCallCount += 1
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Simulated expired JWT' }),
+      })
+    })
+
+    let refreshAttempts = 0
+    await page.route('**/api/v1/auth/refresh', async (route) => {
+      refreshAttempts += 1
+      if (refreshAttempts === 1) {
+        // Send refresh via an isolated APIRequestContext (NOT route.fetch(), which
+        // mutates the browser context's cookie jar with Set-Cookie) so the server
+        // commits T1 -> T2 while the browser still holds pre-drop T1 after abort.
+        const hdrs = route.request().headers()
+        const ctxCookies = await page.context().cookies(route.request().url())
+        const cookieHeader = ctxCookies.map((c) => `${c.name}=${c.value}`).join('; ')
+        const csrfCookie = ctxCookies.find((c) => c.name === 'qb_csrf_token')
+        const serverResp = await request.post(route.request().url(), {
+          headers: {
+            Origin: hdrs['origin'] || 'http://localhost:5173',
+            ...(hdrs['x-csrf-token'] || csrfCookie
+              ? { 'X-CSRF-Token': hdrs['x-csrf-token'] || csrfCookie!.value }
+              : {}),
+            ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+          },
+        })
+        expect(serverResp.status()).toBe(200)
+        await route.abort('failed')
+        return
+      }
+      await route.continue()
+    })
+
+    // First click hits 401 -> 1 refresh sent to backend -> aborted mid-wire cleanly (no infinite loop)
+    await page.click('#btn-check-queue')
+    await page.waitForTimeout(250)
+    expect(refreshAttempts).toBe(1)
+
+    // Subsequent attempt sends pre-drop T1 -> real backend detects reuse (401) and expires cleanly without looping
+    await page.click('#btn-check-queue')
+    await expect(page.locator('#route-access-notice')).toBeVisible()
+    await expect(page.locator('#route-access-notice')).toContainText('Your session has expired')
+    expect(refreshAttempts).toBe(2)
+    expect(statusCallCount).toBe(2)
+  })
+
+  test('Scenario 23: Safe degradation when Web Locks and BroadcastChannel are unavailable', async ({
+    page,
+  }) => {
+    const uncaughtErrors: string[] = []
+    page.on('pageerror', (err) => uncaughtErrors.push(err.message))
+
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'locks', {
+        value: undefined,
+        configurable: true,
+      })
+      Object.defineProperty(window, 'BroadcastChannel', {
+        value: undefined,
+        configurable: true,
+      })
+    })
+
+    await page.goto('/')
+    await loginAsCitizenHelper(page)
+    await page.reload()
+    await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
+    await page.click('#btn-logout')
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+    expect(uncaughtErrors).toEqual([])
+  })
+
+  test('Scenario 24: Server-revoked session fails restoration after page reload without ghost access', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/')
+    await page.click('#btn-open-citizen-access')
+    await page.click('#tab-login')
+    await page.fill('#input-login-email', 'operator@queless.gov.in')
+    await page.fill('#input-login-password', 'queuelessbharat')
+    await page.click('#btn-submit-login')
+    await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
+    await expect(page.locator('#operator-role-indicator')).toBeVisible()
+
+    // Extract browser cookies and revoke the session directly against backend DB
+    const cookies = await page.context().cookies()
+    const csrfCookie = cookies.find((c) => c.name === 'qb_csrf_token')
+    const refreshCookie = cookies.find((c) => c.name === 'qb_refresh_token')
+    expect(csrfCookie?.value).toBeTruthy()
+    expect(refreshCookie?.value).toBeTruthy()
+
+    const revokeResp = await request.post(`${BACKEND_URL}/api/v1/auth/logout`, {
+      headers: {
+        Origin: 'http://localhost:5173',
+        'X-CSRF-Token': csrfCookie!.value,
+        Cookie: `qb_csrf_token=${csrfCookie!.value}; qb_refresh_token=${refreshCookie!.value}`,
+      },
+    })
+    expect(revokeResp.status()).toBe(200)
+
+    // Reload browser -> /auth/refresh sees revoked session -> clears state & prevents workspace access
+    const refreshReload = page.waitForResponse(
+      (resp) => resp.url().includes('/api/v1/auth/refresh') && resp.status() === 401
+    )
+    await page.reload()
+    await refreshReload
+
+    await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
+    await expect(page.locator('#auth-user-badge')).not.toBeVisible()
+    await expect(page.locator('#operator-role-indicator')).not.toBeVisible()
   })
 })

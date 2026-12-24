@@ -1,11 +1,12 @@
 import type { HealthResponse } from '../types/health'
-import { API_BASE_URL, fetchWithTimeout } from './client'
+import { authenticatedFetch } from './auth'
+import { API_BASE_URL } from './client'
 
 /**
  * Fetches health and readiness status from the backend API.
  */
 export async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetchWithTimeout(`${API_BASE_URL}/api/v1/health`, {
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/v1/health`, {
     headers: {
       Accept: 'application/json',
     },

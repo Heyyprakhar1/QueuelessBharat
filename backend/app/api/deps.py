@@ -22,23 +22,29 @@ async def get_current_user_optional(
     auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User | None:
-    """Optionally resolves current user if a valid bearer token is provided."""
+    """Optionally resolves current user if a valid session-backed bearer JWT is provided."""
     if not auth or not auth.credentials:
         return None
 
     try:
         payload = decode_access_token(auth.credentials)
         user_id_str = payload.get("sub")
-        if not user_id_str:
+        session_id_str = payload.get("sid")
+        if not user_id_str or not session_id_str:
             return None
         user_id = uuid.UUID(user_id_str)
+        session_id = uuid.UUID(session_id_str)
     except (PyJWTError, ValueError):
         return None
 
     auth_svc = AuthService(db)
-    user = await auth_svc.get_user_by_id(user_id)
-    if not user or not user.is_active:
+    validated = await auth_svc.validate_active_session_user(
+        user_id=user_id,
+        session_id=session_id,
+    )
+    if not validated:
         return None
+    user, _ = validated
     return user
 
 
@@ -46,7 +52,7 @@ async def get_current_user(
     auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
-    """Enforces authentication; returns active User or raises HTTP 401 Unauthorized."""
+    """Enforces session-backed authentication; returns active User or raises HTTP 401."""
     if not auth or not auth.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -57,13 +63,15 @@ async def get_current_user(
     try:
         payload = decode_access_token(auth.credentials)
         user_id_str = payload.get("sub")
-        if not user_id_str:
+        session_id_str = payload.get("sid")
+        if not user_id_str or not session_id_str:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token payload",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         user_id = uuid.UUID(user_id_str)
+        session_id = uuid.UUID(session_id_str)
     except PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -73,24 +81,22 @@ async def get_current_user(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Malformed user identifier in token",
+            detail="Malformed token identifier",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
     auth_svc = AuthService(db)
-    user = await auth_svc.get_user_by_id(user_id)
-    if not user:
+    validated = await auth_svc.validate_active_session_user(
+        user_id=user_id,
+        session_id=session_id,
+    )
+    if not validated:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User identity no longer exists",
+            detail="Authentication session is expired, revoked, or inactive",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account is inactive",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    user, _ = validated
     return user
 
 

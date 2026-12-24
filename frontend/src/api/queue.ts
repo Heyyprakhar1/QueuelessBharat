@@ -6,17 +6,16 @@ import type {
   Service,
   UserQueueStatusResponse,
 } from '../types/queue'
-import { getAuthHeaders } from './auth'
-import { API_BASE_URL, ApiError, fetchWithTimeout } from './client'
+import { authenticatedFetch } from './auth'
+import { API_BASE_URL, ApiError } from './client'
 
 /**
  * Fetches distinct cities with registered facilities.
  */
 export async function fetchCities(): Promise<string[]> {
-  const response = await fetchWithTimeout(`${API_BASE_URL}/api/v1/locations/cities`, {
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/v1/locations/cities`, {
     headers: {
       Accept: 'application/json',
-      ...getAuthHeaders(),
     },
   })
   if (!response.ok) {
@@ -32,10 +31,9 @@ export async function fetchLocations(city?: string): Promise<Location[]> {
   const url = city
     ? `${API_BASE_URL}/api/v1/locations?city=${encodeURIComponent(city)}`
     : `${API_BASE_URL}/api/v1/locations`
-  const response = await fetchWithTimeout(url, {
+  const response = await authenticatedFetch(url, {
     headers: {
       Accept: 'application/json',
-      ...getAuthHeaders(),
     },
   })
   if (!response.ok) {
@@ -51,10 +49,9 @@ export async function fetchServices(locationId?: string): Promise<Service[]> {
   const url = locationId
     ? `${API_BASE_URL}/api/v1/services?location_id=${encodeURIComponent(locationId)}`
     : `${API_BASE_URL}/api/v1/services`
-  const response = await fetchWithTimeout(url, {
+  const response = await authenticatedFetch(url, {
     headers: {
       Accept: 'application/json',
-      ...getAuthHeaders(),
     },
   })
   if (!response.ok) {
@@ -67,12 +64,11 @@ export async function fetchServices(locationId?: string): Promise<Service[]> {
  * Fetches queue state and deterministic wait projection for a specific service.
  */
 export async function fetchQueueStatus(serviceId: string): Promise<QueueStatusResponse> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/services/${encodeURIComponent(serviceId)}/queue-status`,
     {
       headers: {
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
     }
   )
@@ -93,13 +89,14 @@ export async function checkInQueue(
   displayName?: string,
   idempotencyKey?: string
 ): Promise<QueueSession> {
-  const response = await fetchWithTimeout(`${API_BASE_URL}/api/v1/queue/check-in`, {
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/v1/queue/check-in`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      ...getAuthHeaders(),
     },
+    retryOn401: idempotencyKey ? 'idempotent' : 'none',
+    idempotencyKey,
     body: JSON.stringify({
       service_id: serviceId,
       user_id: displayName || null,
@@ -117,12 +114,11 @@ export async function checkInQueue(
  * Fetches user-specific queue status including 1-based position and personal estimate.
  */
 export async function fetchUserQueueStatus(sessionId: string): Promise<UserQueueStatusResponse> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/status`,
     {
       headers: {
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
     }
   )
@@ -145,15 +141,16 @@ export async function startService(
   counterId?: string,
   idempotencyKey?: string
 ): Promise<QueueSession> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/start`,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
       body: JSON.stringify({
         counter_id: counterId || null,
         idempotency_key: idempotencyKey || null,
@@ -174,15 +171,16 @@ export async function completeService(
   sessionId: string,
   idempotencyKey?: string
 ): Promise<QueueSession> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/complete`,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
       body: JSON.stringify({
         idempotency_key: idempotencyKey || null,
       }),
@@ -203,15 +201,16 @@ export async function cancelQueueSession(
   reason?: string,
   idempotencyKey?: string
 ): Promise<QueueSession> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/cancel`,
     {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
       body: JSON.stringify({
         reason: reason || 'Citizen requested departure',
         idempotency_key: idempotencyKey || null,
@@ -232,10 +231,9 @@ export async function fetchOperatorDesk(serviceId?: string): Promise<OperatorDes
   const url = serviceId
     ? `${API_BASE_URL}/api/v1/queue/services/${encodeURIComponent(serviceId)}/desk`
     : `${API_BASE_URL}/api/v1/queue/operator/desk`
-  const response = await fetchWithTimeout(url, {
+  const response = await authenticatedFetch(url, {
     headers: {
       Accept: 'application/json',
-      ...getAuthHeaders(),
     },
   })
   if (!response.ok) {
@@ -251,12 +249,11 @@ export async function fetchOperatorDesk(serviceId?: string): Promise<OperatorDes
  * Fetches waiting queue sessions for a specific service in arrival order.
  */
 export async function fetchWaitingSessions(serviceId: string): Promise<QueueSession[]> {
-  const response = await fetchWithTimeout(
+  const response = await authenticatedFetch(
     `${API_BASE_URL}/api/v1/queue/services/${encodeURIComponent(serviceId)}/waiting`,
     {
       headers: {
         Accept: 'application/json',
-        ...getAuthHeaders(),
       },
     }
   )

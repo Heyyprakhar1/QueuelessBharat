@@ -141,8 +141,15 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await expect(page.locator('#btn-operator-start')).not.toBeVisible()
     await expect(page.locator('#btn-operator-complete')).not.toBeVisible()
 
+    // Verify no access token is exposed in browser storage
+    expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
+
     // Direct API attempt by citizen returns 403 Forbidden (backend RBAC intact)
-    const citizenToken = await page.evaluate(() => localStorage.getItem('queless_access_token'))
+    const citApiLogin = await request.post(`${BACKEND_URL}/api/v1/auth/login`, {
+      data: { email: 'citizen@queless.gov.in', password: 'queuelessbharat' },
+    })
+    expect(citApiLogin.status()).toBe(200)
+    const citizenToken = (await citApiLogin.json()).access_token
     const forbiddenResp = await request.post(`${BACKEND_URL}/api/v1/queue/${citizenSessionId}/start`, {
       headers: { Authorization: `Bearer ${citizenToken}` },
     })

@@ -1,21 +1,46 @@
 """Authentication and user management business logic."""
 
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.google_auth import async_verify_google_id_token
-from app.core.security import create_access_token, get_password_hash, verify_password
+from app.core.security import (
+    create_access_token,
+    generate_refresh_token,
+    get_password_hash,
+    hash_refresh_token,
+    verify_password,
+)
 from app.domain.enums import UserRole
 from app.domain.exceptions import DomainError, ResourceNotFoundError
-from app.domain.models import Service, User, UserIdentity
+from app.domain.models import AuthRefreshToken, AuthSession, Service, User, UserIdentity
 from app.schemas.auth import (
     AdminCreateUserRequest,
     CitizenRegisterRequest,
     StaffRegisterRequest,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedSessionTokens:
+    """Result of establishing or rotating a revocable user session."""
+
+    user: User
+    session: AuthSession
+    access_token: str
+    raw_refresh_token: str
+    expires_in: int
+    refresh_expires_at: datetime
+
+
+class SessionCsrfMismatchError(DomainError):
+    """Raised when a CSRF token does not match the target session."""
 
 
 class AuthService:
@@ -119,8 +144,57 @@ class AuthService:
         """Backward-compatible alias delegating to register_citizen."""
         return await self.register_citizen(data)
 
-    async def authenticate_user(self, email: str, password: str) -> tuple[User, str]:
-        """Validates credentials and issues a signed JWT access token."""
+    async def create_session_for_user(self, user: User) -> IssuedSessionTokens:
+        """Creates a persisted, revocable auth session with hashed single-use refresh token."""
+        settings = get_settings()
+        now = datetime.now(UTC)
+        session_expires_at = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+        raw_refresh_token = generate_refresh_token()
+        token_hash = hash_refresh_token(raw_refresh_token)
+
+        auth_session = AuthSession(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            created_at=now,
+            expires_at=session_expires_at,
+            last_seen_at=now,
+        )
+        refresh_token = AuthRefreshToken(
+            id=uuid.uuid4(),
+            session_id=auth_session.id,
+            token_hash=token_hash,
+            created_at=now,
+            expires_at=session_expires_at,
+        )
+        self.session.add(auth_session)
+        self.session.add(refresh_token)
+        try:
+            await self.session.commit()
+            await self.session.refresh(auth_session)
+        except Exception:
+            await self.session.rollback()
+            raise
+
+        expires_in = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        access_token = create_access_token(
+            subject=str(user.id),
+            role=user.role,
+            session_id=auth_session.id,
+            extra_claims={"email": user.email, "name": user.full_name},
+        )
+        return IssuedSessionTokens(
+            user=user,
+            session=auth_session,
+            access_token=access_token,
+            raw_refresh_token=raw_refresh_token,
+            expires_in=expires_in,
+            refresh_expires_at=session_expires_at,
+        )
+
+    async def authenticate_user_with_session(
+        self, email: str, password: str
+    ) -> IssuedSessionTokens:
+        """Validates credentials and creates a revocable DB-backed authentication session."""
         stmt = select(User).where(User.email == email.lower())
         user = (await self.session.execute(stmt)).scalar_one_or_none()
 
@@ -137,22 +211,15 @@ class AuthService:
                 "Please contact your system administrator."
             )
 
-        token = create_access_token(
-            subject=str(user.id),
-            role=user.role,
-            extra_claims={"email": user.email, "name": user.full_name},
-        )
-        return user, token
+        return await self.create_session_for_user(user)
 
-    async def authenticate_google_user(self, id_token_str: str) -> tuple[User, str]:
-        """Verifies a Google OpenID Connect ID token and returns an authenticated CITIZEN session.
+    async def authenticate_user(self, email: str, password: str) -> tuple[User, str]:
+        """Validates credentials and issues a session-bound JWT access token."""
+        issued = await self.authenticate_user_with_session(email, password)
+        return issued.user, issued.access_token
 
-        - Cryptographically verifies the Google ID token.
-        - Resolves user via persistent (provider, provider_subject) identity.
-        - Enforces strict CITIZEN role mapping. Staff accounts must use staff portal.
-        - Prevents silent account linking on email collision with password accounts.
-        - Concurrency-safe: handles race conditions during initial registration.
-        """
+    async def _resolve_google_citizen_user(self, id_token_str: str) -> User:
+        """Verifies a Google OIDC ID token and resolves the authoritative CITIZEN user."""
         payload = await async_verify_google_id_token(id_token_str)
         sub = payload["sub"]
         email = payload["email"]
@@ -266,12 +333,287 @@ class AuthService:
                             "Silent account linking is disabled for security."
                         ) from exc
 
-        token = create_access_token(
+        return user
+
+    async def authenticate_google_user_with_session(self, id_token_str: str) -> IssuedSessionTokens:
+        """Verifies Google ID token and creates a revocable DB-backed citizen session."""
+        user = await self._resolve_google_citizen_user(id_token_str)
+        return await self.create_session_for_user(user)
+
+    async def authenticate_google_user(self, id_token_str: str) -> tuple[User, str]:
+        """Verifies a Google ID token and returns user plus session-bound access JWT."""
+        issued = await self.authenticate_google_user_with_session(id_token_str)
+        return issued.user, issued.access_token
+
+    async def refresh_session(
+        self,
+        raw_refresh_token: str,
+        *,
+        expected_session_id: uuid.UUID | None = None,
+    ) -> IssuedSessionTokens:
+        """Atomically validates, consumes, and rotates a refresh token under DB row locks.
+
+        Detects consumed-token replay, immediately revokes the affected session family,
+        and commits revocation before raising authentication errors.
+        """
+        if not raw_refresh_token or not raw_refresh_token.strip():
+            raise DomainError("Missing refresh token.")
+
+        settings = get_settings()
+        token_hash = hash_refresh_token(raw_refresh_token.strip())
+
+        # Scalar lookup avoids caching stale ORM state before row locks are acquired.
+        candidate = (
+            await self.session.execute(
+                select(AuthRefreshToken.id, AuthRefreshToken.session_id).where(
+                    AuthRefreshToken.token_hash == token_hash
+                )
+            )
+        ).one_or_none()
+        if not candidate:
+            raise DomainError("Invalid or unrecognized refresh token.")
+
+        candidate_token_id, candidate_session_id = candidate
+        if expected_session_id is not None and candidate_session_id != expected_session_id:
+            raise SessionCsrfMismatchError("CSRF token is not bound to this session.")
+
+        # Canonical lock ordering: lock parent session BEFORE token row with populate_existing=True
+        # so SQLAlchemy always refreshes attributes from the post-lock committed PostgreSQL row.
+        auth_session = (
+            await self.session.execute(
+                select(AuthSession)
+                .where(AuthSession.id == candidate_session_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if not auth_session:
+            raise DomainError("Authentication session not found.")
+
+        locked_token = (
+            await self.session.execute(
+                select(AuthRefreshToken)
+                .where(AuthRefreshToken.id == candidate_token_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if not locked_token:
+            raise DomainError("Refresh token no longer exists.")
+
+        user = await self.get_user_by_id(auth_session.user_id)
+        now = datetime.now(UTC)
+
+        # Replay detection takes priority: commit family revocation before raising.
+        if locked_token.consumed_at is not None:
+            if auth_session.revoked_at is None:
+                auth_session.revoked_at = now
+                auth_session.revoked_reason = "refresh_token_reuse_detected"
+            await self.session.execute(
+                update(AuthRefreshToken)
+                .where(
+                    AuthRefreshToken.session_id == auth_session.id,
+                    AuthRefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await self.session.commit()
+            raise DomainError("Refresh token reuse detected. Session has been revoked.")
+
+        if auth_session.revoked_at is not None or locked_token.revoked_at is not None:
+            raise DomainError("Authentication session has been revoked.")
+
+        if auth_session.expires_at <= now or locked_token.expires_at <= now:
+            if auth_session.revoked_at is None:
+                auth_session.revoked_at = now
+                auth_session.revoked_reason = "expired"
+            await self.session.execute(
+                update(AuthRefreshToken)
+                .where(
+                    AuthRefreshToken.session_id == auth_session.id,
+                    AuthRefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await self.session.commit()
+            raise DomainError("Authentication session has expired.")
+
+        if not user or not user.is_active:
+            if auth_session.revoked_at is None:
+                auth_session.revoked_at = now
+                auth_session.revoked_reason = "user_inactive"
+            await self.session.execute(
+                update(AuthRefreshToken)
+                .where(
+                    AuthRefreshToken.session_id == auth_session.id,
+                    AuthRefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await self.session.commit()
+            raise DomainError("User account is inactive.")
+
+        # Atomic single-use consumption + replacement bounded by absolute session expiry.
+        locked_token.consumed_at = now
+        await self.session.flush()
+
+        new_raw_refresh = generate_refresh_token()
+        new_token_hash = hash_refresh_token(new_raw_refresh)
+        replacement = AuthRefreshToken(
+            id=uuid.uuid4(),
+            session_id=auth_session.id,
+            token_hash=new_token_hash,
+            parent_token_id=locked_token.id,
+            created_at=now,
+            expires_at=auth_session.expires_at,
+        )
+        self.session.add(replacement)
+        # Flush child token INSERT before linking self-referential replaced_by_token_id FK.
+        await self.session.flush()
+        locked_token.replaced_by_token_id = replacement.id
+        auth_session.last_seen_at = now
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(auth_session)
+        except Exception:
+            await self.session.rollback()
+            raise
+
+        expires_in = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        access_token = create_access_token(
             subject=str(user.id),
             role=user.role,
+            session_id=auth_session.id,
             extra_claims={"email": user.email, "name": user.full_name},
         )
-        return user, token
+        return IssuedSessionTokens(
+            user=user,
+            session=auth_session,
+            access_token=access_token,
+            raw_refresh_token=new_raw_refresh,
+            expires_in=expires_in,
+            refresh_expires_at=auth_session.expires_at,
+        )
+
+    async def revoke_session(
+        self,
+        *,
+        session_id: uuid.UUID | None = None,
+        user_id: uuid.UUID | None = None,
+        raw_refresh_token: str | None = None,
+        expected_csrf_session_id: uuid.UUID | None = None,
+        reason: str = "logout",
+    ) -> bool:
+        """Idempotently revokes a session addressed by session_id and/or raw_refresh_token."""
+        target_session_id = session_id
+        if raw_refresh_token and raw_refresh_token.strip():
+            token_hash = hash_refresh_token(raw_refresh_token.strip())
+            tok_session_id = (
+                await self.session.execute(
+                    select(AuthRefreshToken.session_id).where(
+                        AuthRefreshToken.token_hash == token_hash
+                    )
+                )
+            ).scalar_one_or_none()
+            if tok_session_id:
+                if target_session_id is not None and target_session_id != tok_session_id:
+                    raise DomainError("Session mismatch during logout.")
+                target_session_id = tok_session_id
+
+        if target_session_id is None:
+            return False
+
+        if expected_csrf_session_id is not None and target_session_id != expected_csrf_session_id:
+            raise SessionCsrfMismatchError("CSRF token is not bound to this session.")
+
+        auth_session = (
+            await self.session.execute(
+                select(AuthSession)
+                .where(AuthSession.id == target_session_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if not auth_session:
+            return False
+
+        if user_id is not None and auth_session.user_id != user_id:
+            raise DomainError("Session does not belong to authenticated user.")
+
+        now = datetime.now(UTC)
+        if auth_session.revoked_at is None:
+            auth_session.revoked_at = now
+            auth_session.revoked_reason = reason
+            await self.session.execute(
+                update(AuthRefreshToken)
+                .where(
+                    AuthRefreshToken.session_id == auth_session.id,
+                    AuthRefreshToken.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            await self.session.commit()
+        return True
+
+    async def validate_active_session_user(
+        self,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+    ) -> tuple[User, AuthSession] | None:
+        """Validates session existence, ownership, non-revocation, expiry, and active user."""
+        now = datetime.now(UTC)
+        stmt = (
+            select(AuthSession, User)
+            .join(User, User.id == AuthSession.user_id)
+            .where(AuthSession.id == session_id)
+        )
+        row = (await self.session.execute(stmt)).one_or_none()
+        if not row:
+            return None
+
+        auth_session, user = row
+        if auth_session.user_id != user_id:
+            return None
+        if auth_session.revoked_at is not None:
+            return None
+        if auth_session.expires_at <= now:
+            return None
+        if not user.is_active:
+            return None
+        return user, auth_session
+
+    async def cleanup_expired_sessions(
+        self,
+        *,
+        now: datetime | None = None,
+        retention_days: int | None = None,
+    ) -> int:
+        """Deletes expired sessions whose replay-detection retention window has elapsed."""
+        settings = get_settings()
+        ref_now = now or datetime.now(UTC)
+        keep_days = (
+            retention_days
+            if retention_days is not None
+            else settings.REFRESH_TOKEN_REPLAY_RETENTION_DAYS
+        )
+        cutoff = ref_now - timedelta(days=keep_days)
+        expired_sessions = (
+            (
+                await self.session.execute(
+                    select(AuthSession).where(AuthSession.expires_at <= cutoff)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        deleted_count = len(expired_sessions)
+        for sess in expired_sessions:
+            await self.session.delete(sess)
+        if deleted_count:
+            await self.session.commit()
+        return deleted_count
 
     async def get_or_create_citizen(self, full_name: str, email: str) -> tuple[User, str]:
         """Retired unauthenticated citizen access endpoint."""

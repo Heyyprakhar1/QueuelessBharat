@@ -165,6 +165,9 @@ class SlidingWindowRateLimiter:
         if self.scope == "auth_login":
             max_requests = settings.RATE_LIMIT_LOGIN_MAX
             window_seconds = settings.RATE_LIMIT_LOGIN_WINDOW
+        elif self.scope == "auth_refresh":
+            max_requests = settings.RATE_LIMIT_REFRESH_MAX
+            window_seconds = settings.RATE_LIMIT_REFRESH_WINDOW
         elif self.scope == "auth_register":
             max_requests = settings.RATE_LIMIT_REGISTER_MAX
             window_seconds = settings.RATE_LIMIT_REGISTER_WINDOW
@@ -213,6 +216,9 @@ class SlidingWindowRateLimiter:
 # Preconfigured rate limiter dependencies for sensitive routes
 rate_limit_auth_login = SlidingWindowRateLimiter(
     max_requests=100, window_seconds=60, scope="auth_login"
+)
+rate_limit_auth_refresh = SlidingWindowRateLimiter(
+    max_requests=60, window_seconds=60, scope="auth_refresh"
 )
 rate_limit_auth_register = SlidingWindowRateLimiter(
     max_requests=50, window_seconds=60, scope="auth_register"

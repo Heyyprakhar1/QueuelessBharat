@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -192,6 +193,9 @@ class User(Base):
     identities: Mapped[list["UserIdentity"]] = relationship(
         "UserIdentity", back_populates="user", cascade="all, delete-orphan"
     )
+    auth_sessions: Mapped[list["AuthSession"]] = relationship(
+        "AuthSession", back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class UserIdentity(Base):
@@ -221,6 +225,78 @@ class UserIdentity(Base):
     )
 
     user: Mapped["User"] = relationship("User", back_populates="identities")
+
+
+class AuthSession(Base):
+    """Database-backed revocable authentication session / refresh-token family."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        CheckConstraint("expires_at > created_at", name="chk_auth_sessions_expiry"),
+        Index(
+            "ix_auth_sessions_user_revoked_expires",
+            "user_id",
+            "revoked_at",
+            "expires_at",
+        ),
+        Index("ix_auth_sessions_expires_at", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    user: Mapped["User"] = relationship("User", back_populates="auth_sessions")
+    refresh_tokens: Mapped[list["AuthRefreshToken"]] = relationship(
+        "AuthRefreshToken", back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class AuthRefreshToken(Base):
+    """Hashed, single-use rotating refresh token with replay history."""
+
+    __tablename__ = "auth_refresh_tokens"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_auth_refresh_tokens_token_hash"),
+        Index("ix_auth_refresh_tokens_session_consumed", "session_id", "consumed_at"),
+        Index("ix_auth_refresh_tokens_expires_at", "expires_at"),
+        Index(
+            "uq_auth_refresh_tokens_active_session",
+            "session_id",
+            unique=True,
+            postgresql_where=text("consumed_at IS NULL AND revoked_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("auth_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    parent_token_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("auth_refresh_tokens.id", ondelete="SET NULL"), nullable=True
+    )
+    replaced_by_token_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("auth_refresh_tokens.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    session: Mapped["AuthSession"] = relationship("AuthSession", back_populates="refresh_tokens")
 
 
 class QueueSession(Base):

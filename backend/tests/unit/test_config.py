@@ -423,3 +423,43 @@ def test_production_settings_deployment_template_compatibility() -> None:
                 "https://queueless-bharat.ap-south-1.elasticbeanstalk.com",
             ],
         )
+
+
+def test_session_lifetime_and_cookie_security_bounds() -> None:
+    """Short-lived access tokens and Secure cookies fail closed in staging/production."""
+    dev_settings = Settings(ENVIRONMENT="development")
+    assert dev_settings.ACCESS_TOKEN_EXPIRE_MINUTES == 15
+    assert dev_settings.REFRESH_TOKEN_EXPIRE_DAYS == 7
+    assert dev_settings.refresh_cookie_secure is False
+
+    prod_settings = Settings(
+        ENVIRONMENT="production",
+        AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+        ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+    )
+    assert prod_settings.refresh_cookie_secure is True
+    assert prod_settings.auth_cookie_path == "/api/v1/auth"
+
+    with pytest.raises(ValidationError, match="ACCESS_TOKEN_EXPIRE_MINUTES"):
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+            ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+            ACCESS_TOKEN_EXPIRE_MINUTES=120,
+        )
+
+    with pytest.raises(ValidationError, match="AUTH_COOKIE_SECURE"):
+        Settings(
+            ENVIRONMENT="production",
+            AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+            ALLOWED_ORIGINS=["https://app.queuelessbharat.gov.in"],
+            AUTH_COOKIE_SECURE=False,
+        )
+
+    with pytest.raises(ValidationError, match="REFRESH_TOKEN_EXPIRE_DAYS"):
+        Settings(
+            ENVIRONMENT="staging",
+            AUTH_SECRET_KEY="kQ9#mP2!vL7@xR4$zN8^wT1&yC6*bF3%jH5(dG0)",
+            ALLOWED_ORIGINS=["https://staging.queuelessbharat.gov.in"],
+            REFRESH_TOKEN_EXPIRE_DAYS=60,
+        )

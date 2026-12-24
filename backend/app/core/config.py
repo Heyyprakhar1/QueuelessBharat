@@ -52,7 +52,14 @@ class Settings(BaseSettings):
     # Authentication & Security
     AUTH_SECRET_KEY: str = "dev-insecure-secret-key-replace-in-production-min-32-chars-long!"
     AUTH_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REFRESH_TOKEN_REPLAY_RETENTION_DAYS: int = 7
+    JWT_ISSUER: str = "queuelessbharat-api"
+    JWT_AUDIENCE: str = "queuelessbharat-web"
+    AUTH_COOKIE_SECURE: bool | None = None
+    AUTH_REFRESH_COOKIE_NAME: str = "qb_refresh_token"
+    AUTH_CSRF_COOKIE_NAME: str = "qb_csrf_token"
     ENABLE_HSTS: bool = False
 
     # Google Identity / OpenID Connect Settings
@@ -70,6 +77,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_LOGIN_MAX: int = 100
     RATE_LIMIT_LOGIN_WINDOW: int = 60
+    RATE_LIMIT_REFRESH_MAX: int = 60
+    RATE_LIMIT_REFRESH_WINDOW: int = 60
     RATE_LIMIT_REGISTER_MAX: int = 50
     RATE_LIMIT_REGISTER_WINDOW: int = 60
     RATE_LIMIT_CHECKIN_MAX: int = 200
@@ -119,8 +128,30 @@ class Settings(BaseSettings):
         # 1. Global bounds and algorithm hygiene across all environments
         if self.AUTH_ALGORITHM.upper() != "HS256":
             raise ValueError("AUTH_ALGORITHM must be 'HS256'.")
-        if not 1 <= self.ACCESS_TOKEN_EXPIRE_MINUTES <= 10_080:
-            raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 10080.")
+        if not 1 <= self.ACCESS_TOKEN_EXPIRE_MINUTES <= 1440:
+            raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 1440.")
+        if self.ENVIRONMENT in ("production", "staging") and self.ACCESS_TOKEN_EXPIRE_MINUTES > 60:
+            raise ValueError(
+                "ACCESS_TOKEN_EXPIRE_MINUTES must not exceed 60 in production or staging."
+            )
+        if not 1 <= self.REFRESH_TOKEN_EXPIRE_DAYS <= 90:
+            raise ValueError("REFRESH_TOKEN_EXPIRE_DAYS must be between 1 and 90.")
+        if self.ENVIRONMENT in ("production", "staging") and self.REFRESH_TOKEN_EXPIRE_DAYS > 30:
+            raise ValueError(
+                "REFRESH_TOKEN_EXPIRE_DAYS must not exceed 30 in production or staging."
+            )
+        if not 1 <= self.REFRESH_TOKEN_REPLAY_RETENTION_DAYS <= 90:
+            raise ValueError("REFRESH_TOKEN_REPLAY_RETENTION_DAYS must be between 1 and 90.")
+        if not self.JWT_ISSUER.strip() or not self.JWT_AUDIENCE.strip():
+            raise ValueError("JWT_ISSUER and JWT_AUDIENCE must be non-empty.")
+        if self.ENVIRONMENT in ("production", "staging") and self.AUTH_COOKIE_SECURE is False:
+            raise ValueError(
+                f"AUTH_COOKIE_SECURE cannot be False in {self.ENVIRONMENT} environment."
+            )
+        if not self.AUTH_REFRESH_COOKIE_NAME.strip() or not self.AUTH_CSRF_COOKIE_NAME.strip():
+            raise ValueError(
+                "AUTH_REFRESH_COOKIE_NAME and AUTH_CSRF_COOKIE_NAME must be non-empty."
+            )
         if not 1024 <= self.MAX_REQUEST_BODY_BYTES <= 52_428_800:
             raise ValueError(
                 "MAX_REQUEST_BODY_BYTES must be between 1024 bytes and 52428800 bytes."
@@ -131,6 +162,8 @@ class Settings(BaseSettings):
         rate_limit_values = (
             self.RATE_LIMIT_LOGIN_MAX,
             self.RATE_LIMIT_LOGIN_WINDOW,
+            self.RATE_LIMIT_REFRESH_MAX,
+            self.RATE_LIMIT_REFRESH_WINDOW,
             self.RATE_LIMIT_REGISTER_MAX,
             self.RATE_LIMIT_REGISTER_WINDOW,
             self.RATE_LIMIT_CHECKIN_MAX,
@@ -258,6 +291,19 @@ class Settings(BaseSettings):
                         "mode when GOOGLE_AUTH_ENABLED is True."
                     )
         return self
+
+    @property
+    def refresh_cookie_secure(self) -> bool:
+        """Enforces Secure cookies in staging/production; allows HTTP only in dev/test."""
+        if self.ENVIRONMENT in ("production", "staging"):
+            return True
+        return bool(self.AUTH_COOKIE_SECURE)
+
+    @property
+    def auth_cookie_path(self) -> str:
+        """Restrictive URL path covering refresh and logout authentication endpoints."""
+        api_prefix = self.API_V1_STR.rstrip("/") or "/api/v1"
+        return f"{api_prefix}/auth"
 
     @property
     def async_database_url(self) -> str:

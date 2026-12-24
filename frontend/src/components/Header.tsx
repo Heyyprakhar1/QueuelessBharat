@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type React from 'react'
+import type { AuthSessionStatus } from '../api/auth'
 import { useTheme } from '../context/ThemeContext'
 import { type Language, useLanguage } from '../i18n'
 import type { User } from '../types/auth'
@@ -9,6 +10,7 @@ export type Workspace = 'citizen' | 'operator' | 'staff'
 
 interface HeaderProps {
   currentUser: User | null
+  authStatus?: AuthSessionStatus
   currentWorkspace: Workspace
   onSelectWorkspace: (ws: Workspace) => void
   onLogout: () => void
@@ -17,6 +19,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   currentUser,
+  authStatus = 'unauthenticated',
   currentWorkspace,
   onSelectWorkspace,
   onLogout,
@@ -366,8 +369,16 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
           ) : (
-            /* Logged out state: Citizen Access button */
+            /* Logged out or restoring state */
             <div className="flex items-center space-x-2">
+              {authStatus === 'restoring' && (
+                <span
+                  id="auth-restoring-badge"
+                  className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-2 py-1"
+                >
+                  Restoring session...
+                </span>
+              )}
               <button
                 id="btn-open-citizen-access"
                 type="button"

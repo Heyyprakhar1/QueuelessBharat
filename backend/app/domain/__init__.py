@@ -23,6 +23,8 @@ from app.domain.exceptions import (
     ResourceNotFoundError,
 )
 from app.domain.models import (
+    AuthRefreshToken,
+    AuthSession,
     Counter,
     Estimate,
     Location,
@@ -31,10 +33,13 @@ from app.domain.models import (
     Service,
     ServiceSession,
     User,
+    UserIdentity,
     WaitObservation,
 )
 
 __all__ = [
+    "AuthRefreshToken",
+    "AuthSession",
     "Counter",
     "CounterStatus",
     "DomainError",
@@ -57,6 +62,7 @@ __all__ = [
     "ServiceSession",
     "ServiceStatus",
     "User",
+    "UserIdentity",
     "UserRole",
     "WaitObservation",
 ]

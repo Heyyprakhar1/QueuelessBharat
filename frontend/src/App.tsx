@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type React from 'react'
 import {
-  clearAuthSession,
+  type AuthSessionStatus,
   fetchGoogleAuthConfig,
+  getAuthStateSnapshot,
   getAuthToken,
-  getMe,
-  getStoredUser,
   googleLogin,
   login,
   logout,
   register,
+  restoreSession,
+  subscribeAuthState,
 } from './api/auth'
 import { ApiError } from './api/client'
 import {
@@ -56,8 +57,12 @@ function AppContent() {
   const { t } = useLanguage()
   const [routeAccessNotice, setRouteAccessNotice] = useState<string | null>(null)
 
-  // Auth & Identity State
-  const [currentUser, setCurrentUser] = useState<User | null>(() => getStoredUser())
+  // Auth & Identity State (purely in-memory credentials; never localStorage/sessionStorage)
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getAuthStateSnapshot().user)
+  const [authStatus, setAuthStatus] = useState<AuthSessionStatus>(
+    () => getAuthStateSnapshot().status
+  )
+  const previousUserIdentityRef = useRef<{ id: string; role: string } | null>(null)
   const [currentWorkspace, setCurrentWorkspace] = useState<Workspace>('citizen')
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false)
   const [authTab, setAuthTab] = useState<'citizen' | 'staff' | 'register'>('citizen')
@@ -71,8 +76,12 @@ function AppContent() {
   )
 
   // Citizen Input State (defaults to current user if logged in)
-  const [citizenName, setCitizenName] = useState<string>(() => getStoredUser()?.full_name || '')
-  const [citizenEmail, setCitizenEmail] = useState<string>(() => getStoredUser()?.email || '')
+  const [citizenName, setCitizenName] = useState<string>(
+    () => getAuthStateSnapshot().user?.full_name || ''
+  )
+  const [citizenEmail, setCitizenEmail] = useState<string>(
+    () => getAuthStateSnapshot().user?.email || ''
+  )
 
   // M6.1.2 India Demo Explorer State (20 Urban Markets)
   const [cities, setCities] = useState<string[]>([])
@@ -103,21 +112,34 @@ function AppContent() {
   const [deskData, setDeskData] = useState<OperatorDeskResponse | null>(null)
   const [activeNav, setActiveNav] = useState<SidebarTab>('findServices')
 
-  // Validate session on load
+  // Restore session via HttpOnly refresh cookie on boot and subscribe to multi-tab/expiry updates
   useEffect(() => {
-    const token = getAuthToken()
-    if (token) {
-      getMe()
-        .then((user) => {
-          setCurrentUser(user)
-          if (user.full_name && !citizenName) setCitizenName(user.full_name)
-          if (user.email && !citizenEmail) setCitizenEmail(user.email)
-          if (user.role === 'ADMIN') {
+    let active = true
+
+    const unsubscribe = subscribeAuthState((snapshot) => {
+      if (!active) return
+      const prev = previousUserIdentityRef.current
+      const nextUser = snapshot.user
+      previousUserIdentityRef.current = nextUser
+        ? { id: nextUser.id, role: nextUser.role }
+        : null
+
+      setCurrentUser(nextUser)
+      setAuthStatus(snapshot.status)
+
+      if (nextUser) {
+        const identityChanged =
+          !prev || prev.id !== nextUser.id || prev.role !== nextUser.role
+        if (identityChanged) {
+          setRouteAccessNotice(null)
+          if (nextUser.full_name) setCitizenName(nextUser.full_name)
+          if (nextUser.email) setCitizenEmail(nextUser.email)
+          if (nextUser.role === 'ADMIN') {
             setCurrentWorkspace('staff')
             localStorage.removeItem('queless_active_session_id')
             setActiveSessionId('')
             setUserStatus(null)
-          } else if (user.role === 'OPERATOR') {
+          } else if (nextUser.role === 'OPERATOR') {
             setCurrentWorkspace('operator')
             localStorage.removeItem('queless_active_session_id')
             setActiveSessionId('')
@@ -125,19 +147,38 @@ function AppContent() {
           } else {
             setCurrentWorkspace('citizen')
           }
-        })
-        .catch(() => {
-          clearAuthSession()
-          setCurrentUser(null)
+        }
+      } else {
+        setDeskData(null)
+        if (snapshot.status === 'expired') {
           setCurrentWorkspace('citizen')
-        })
+          setRouteAccessNotice(
+            'Your session has expired. Please sign in again to continue.'
+          )
+        } else if (snapshot.status === 'unauthenticated' && prev !== null) {
+          setCurrentWorkspace('citizen')
+          setRouteAccessNotice(null)
+          setActiveSessionId('')
+          setUserStatus(null)
+          setCitizenName('')
+          setCitizenEmail('')
+          localStorage.removeItem('queless_active_session_id')
+        }
+      }
+    })
+
+    void restoreSession()
+
+    return () => {
+      active = false
+      unsubscribe()
     }
   }, [])
 
   // Direct URL route checking (e.g. #admin, /admin, #operator, /operator, #citizen, /citizen)
   useEffect(() => {
     const handleUrlRoute = () => {
-      if (typeof window === 'undefined') return
+      if (typeof window === 'undefined' || authStatus === 'restoring') return
       const hash = window.location.hash.toLowerCase()
       const path = window.location.pathname.toLowerCase()
       const search = window.location.search.toLowerCase()
@@ -193,7 +234,7 @@ function AppContent() {
       window.removeEventListener('hashchange', handleUrlRoute)
       window.removeEventListener('popstate', handleUrlRoute)
     }
-  }, [currentUser])
+  }, [currentUser, authStatus])
 
   // Sync citizen inputs when currentUser changes
   useEffect(() => {
@@ -255,7 +296,9 @@ function AppContent() {
       const locs = await fetchLocations(city)
       setFacilities(locs)
       if (locs.length > 0) {
-        setSelectedFacilityId(locs[0].id)
+        setSelectedFacilityId((prev) =>
+          prev && locs.some((loc) => loc.id === prev) ? prev : locs[0].id
+        )
       } else {
         setSelectedFacilityId('')
         setFacilityServices([])
@@ -406,7 +449,7 @@ function AppContent() {
 
   // Active Ticket Status Polling with 404 recovery & terminal status detection
   useEffect(() => {
-    if (!activeSessionId) return
+    if (!activeSessionId || authStatus !== 'authenticated') return
     let isCancelled = false
     let timerId: ReturnType<typeof setInterval> | null = null
 
@@ -460,7 +503,7 @@ function AppContent() {
       isCancelled = true
       if (timerId) clearInterval(timerId)
     }
-  }, [activeSessionId])
+  }, [activeSessionId, authStatus])
 
   // --- Auth Handlers ---
 
@@ -781,6 +824,7 @@ function AppContent() {
         {/* Application Header inside container frame */}
         <Header
           currentUser={currentUser}
+          authStatus={authStatus}
           currentWorkspace={currentWorkspace}
           onSelectWorkspace={setCurrentWorkspace}
           onLogout={handleLogout}
