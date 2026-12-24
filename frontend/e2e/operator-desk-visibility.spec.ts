@@ -26,6 +26,7 @@ test.beforeAll(async ({ request }) => {
       city: 'Pune',
       state: 'Maharashtra',
       timezone: 'Asia/Kolkata',
+      data_provenance: 'simulated',
     },
   })
   const loc = await locResp.json()

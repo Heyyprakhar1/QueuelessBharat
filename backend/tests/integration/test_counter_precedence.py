@@ -15,11 +15,15 @@ from app.services.estimation_service import EstimationService
 async def sample_service(db_session):
     """Creates a sample location and service."""
     location = Location(
+        slug="pune-precedence-test-hospital",
         name="Precedence Test Hospital",
         category="hospital",
         address="1 Precedence Way",
         city="Pune",
+        city_code="pune",
         state="Maharashtra",
+        state_code="maharashtra",
+        data_provenance="simulated",
     )
     db_session.add(location)
     await db_session.flush()

@@ -148,6 +148,9 @@ async def list_waiting_sessions(
                 detail="Forbidden: Operator is not assigned to this service",
             )
 
+    catalog = CatalogService(db)
+    await catalog.get_service(service_id)
+
     service = QueueService(db)
     waiting = await service.get_waiting_sessions(service_id)
     responses = []

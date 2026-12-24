@@ -25,14 +25,20 @@ from sqlalchemy.types import JSON
 from app.db.base import Base
 from app.domain.enums import (
     CounterStatus,
+    DataProvenance,
     EstimateConfidence,
+    FacilityOwnership,
     LocationCategory,
     LocationStatus,
     ObservationSource,
+    PartnershipStatus,
+    PublicationStatus,
     QueueEventType,
     QueueSessionStatus,
+    ServiceAvailabilityStatus,
     ServiceStatus,
     UserRole,
+    VerificationStatus,
 )
 
 # Use JSONB for PostgreSQL dialect, fallback to standard JSON
@@ -40,7 +46,7 @@ JsonType = JSON().with_variant(JSONB, "postgresql")
 
 
 class Location(Base):
-    """Represents a physical public service institution (e.g., Hospital, RTO)."""
+    """Represents a physical civic, government, or private service facility."""
 
     __tablename__ = "locations"
     __table_args__ = (
@@ -52,18 +58,104 @@ class Location(Base):
             f"status IN ('{LocationStatus.ACTIVE}', '{LocationStatus.INACTIVE}')",
             name="chk_locations_status",
         ),
+        CheckConstraint(
+            f"ownership_type IN ({', '.join(repr(o.value) for o in FacilityOwnership)})",
+            name="chk_locations_ownership_type",
+        ),
+        CheckConstraint(
+            f"verification_status IN ({', '.join(repr(v.value) for v in VerificationStatus)})",
+            name="chk_locations_verification_status",
+        ),
+        CheckConstraint(
+            f"partnership_status IN ({', '.join(repr(p.value) for p in PartnershipStatus)})",
+            name="chk_locations_partnership_status",
+        ),
+        CheckConstraint(
+            f"publication_status IN ({', '.join(repr(p.value) for p in PublicationStatus)})",
+            name="chk_locations_publication_status",
+        ),
+        CheckConstraint(
+            f"data_provenance IN ({', '.join(repr(d.value) for d in DataProvenance)})",
+            name="chk_locations_data_provenance",
+        ),
+        CheckConstraint(
+            "verification_status != 'verified' OR last_verified_at IS NOT NULL",
+            name="chk_locations_verified_has_timestamp",
+        ),
+        CheckConstraint(
+            "data_provenance != 'simulated' OR verification_status != 'verified'",
+            name="chk_locations_simulated_not_verified",
+        ),
+        CheckConstraint(
+            "data_provenance != 'simulated' OR partnership_status != 'active_partner'",
+            name="chk_locations_simulated_not_partner",
+        ),
+        CheckConstraint(
+            "publication_status != 'published' OR NOT is_archived",
+            name="chk_locations_published_not_archived",
+        ),
+        UniqueConstraint("slug", name="uq_locations_slug"),
+        Index("ix_locations_city_code", "city_code"),
+        Index("ix_locations_state_code", "state_code"),
+        Index("ix_locations_city_state", "city_code", "state_code"),
+        Index(
+            "ix_locations_dir_public",
+            "publication_status",
+            "data_provenance",
+            "city_code",
+            "category",
+        ),
+        Index(
+            "ix_locations_dir_filters",
+            "ownership_type",
+            "verification_status",
+            "partnership_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(280), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     category: Mapped[str] = mapped_column(String(50), nullable=False)
     address: Mapped[str] = mapped_column(Text, nullable=False)
     city: Mapped[str] = mapped_column(String(100), nullable=False)
+    city_code: Mapped[str] = mapped_column(String(100), nullable=False)
     state: Mapped[str] = mapped_column(String(100), nullable=False)
+    state_code: Mapped[str] = mapped_column(String(100), nullable=False)
     timezone: Mapped[str] = mapped_column(String(50), nullable=False, default="Asia/Kolkata")
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default=LocationStatus.ACTIVE)
+
+    # Civic Directory & Provenance fields (Sprint 1A)
+    ownership_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=FacilityOwnership.UNKNOWN
+    )
+    verification_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=VerificationStatus.UNVERIFIED
+    )
+    partnership_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=PartnershipStatus.UNPARTNERED
+    )
+    publication_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=PublicationStatus.DRAFT
+    )
+    data_provenance: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=DataProvenance.UNVERIFIED
+    )
+    source_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    website_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -80,13 +172,48 @@ class Location(Base):
 
 
 class Service(Base):
-    """Specific operational queue or service conducted within a location."""
+    """Specific operational queue or listed directory service conducted within a location."""
 
     __tablename__ = "services"
     __table_args__ = (
         CheckConstraint(
             f"status IN ('{ServiceStatus.ACTIVE}', '{ServiceStatus.INACTIVE}')",
             name="chk_services_status",
+        ),
+        CheckConstraint(
+            f"publication_status IN ({', '.join(repr(p.value) for p in PublicationStatus)})",
+            name="chk_services_publication_status",
+        ),
+        CheckConstraint(
+            f"data_provenance IN ({', '.join(repr(d.value) for d in DataProvenance)})",
+            name="chk_services_data_provenance",
+        ),
+        CheckConstraint(
+            f"verification_status IN ({', '.join(repr(v.value) for v in VerificationStatus)})",
+            name="chk_services_verification_status",
+        ),
+        CheckConstraint(
+            f"availability_status IN "
+            f"({', '.join(repr(a.value) for a in ServiceAvailabilityStatus)})",
+            name="chk_services_availability_status",
+        ),
+        CheckConstraint(
+            "verification_status != 'verified' OR last_verified_at IS NOT NULL",
+            name="chk_services_verified_has_timestamp",
+        ),
+        CheckConstraint(
+            "data_provenance != 'simulated' OR verification_status != 'verified'",
+            name="chk_services_simulated_not_verified",
+        ),
+        CheckConstraint(
+            "publication_status != 'published' OR NOT is_archived",
+            name="chk_services_published_not_archived",
+        ),
+        Index(
+            "ix_services_dir_public",
+            "location_id",
+            "publication_status",
+            "data_provenance",
         ),
     )
 
@@ -97,6 +224,30 @@ class Service(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default=ServiceStatus.ACTIVE)
+
+    # Civic Directory & Provenance fields (Sprint 1A)
+    publication_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=PublicationStatus.DRAFT
+    )
+    data_provenance: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=DataProvenance.UNVERIFIED
+    )
+    verification_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=VerificationStatus.UNVERIFIED
+    )
+    availability_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ServiceAvailabilityStatus.UNKNOWN
+    )
+    source_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verified_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -186,7 +337,9 @@ class User(Base):
         nullable=False,
     )
 
-    assigned_service: Mapped["Service | None"] = relationship("Service")
+    assigned_service: Mapped["Service | None"] = relationship(
+        "Service", foreign_keys=[assigned_service_id]
+    )
     queue_sessions: Mapped[list["QueueSession"]] = relationship(
         "QueueSession", back_populates="user"
     )
@@ -486,3 +639,29 @@ class Estimate(Base):
     )
 
     service: Mapped["Service"] = relationship("Service", back_populates="estimates")
+
+
+class DirectoryAuditLog(Base):
+    """Immutable audit record for privileged administrative directory mutations."""
+
+    __tablename__ = "directory_audit_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "entity_type IN ('facility', 'service')",
+            name="chk_directory_audit_entity_type",
+        ),
+        Index("ix_directory_audit_entity_time", "entity_type", "entity_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    changes: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False, default=dict)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

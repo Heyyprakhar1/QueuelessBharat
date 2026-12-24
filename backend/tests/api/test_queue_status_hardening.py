@@ -17,6 +17,7 @@ async def setup_facility(client: httpx.AsyncClient) -> tuple[str, str, str]:
             "address": "Civil Lines Ward 4",
             "city": "Bhopal",
             "state": "Madhya Pradesh",
+            "data_provenance": "simulated",
         },
     )
     assert loc_resp.status_code == 201
@@ -61,6 +62,7 @@ class TestAPIContractHardening:
                 "address": "Road 1",
                 "city": "Delhi",
                 "state": "Delhi",
+                "data_provenance": "simulated",
             },
         )
         assert resp.status_code == 422

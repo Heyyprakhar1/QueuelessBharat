@@ -24,6 +24,7 @@ class TestQueueAPIIntegration:
                 "address": "Civil Lines Ward 4",
                 "city": "Bhopal",
                 "state": "Madhya Pradesh",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
                 "latitude": 23.2599,
                 "longitude": 77.4126,
@@ -168,6 +169,7 @@ class TestQueueAPIIntegration:
                     "address": "Sector 5",
                     "city": "Mumbai",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -204,6 +206,7 @@ class TestQueueAPIIntegration:
                     "address": "Court Complex",
                     "city": "Jaipur",
                     "state": "Rajasthan",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -244,6 +247,7 @@ class TestQueueAPIIntegration:
                     "address": "Ring Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -280,6 +284,7 @@ class TestQueueAPIIntegration:
                     "address": "Station Road",
                     "city": "Surat",
                     "state": "Gujarat",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -361,6 +366,7 @@ class TestQueueAPIIntegration:
                     "address": "123 Limit St",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -407,6 +413,7 @@ class TestQueueAPIIntegration:
                     "address": "FC Road, Shivajinagar",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -505,6 +512,7 @@ class TestQueueAPIIntegration:
                     "address": "Collectorate",
                     "city": "Mumbai",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -576,6 +584,7 @@ class TestQueueAPIIntegration:
                     "address": "East Highway",
                     "city": "Bengaluru",
                     "state": "Karnataka",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -616,6 +625,7 @@ class TestQueueAPIIntegration:
                     "address": "MG Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -703,6 +713,7 @@ class TestQueueAPIIntegration:
                     "address": "Sangam Bridge",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -826,6 +837,7 @@ class TestQueueAPIIntegration:
                     "address": "Main Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -881,6 +893,7 @@ class TestQueueAPIIntegration:
                     "address": "FC Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -955,6 +968,7 @@ class TestQueueAPIIntegration:
                     "address": "Shivajinagar",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -1016,6 +1030,7 @@ class TestQueueAPIIntegration:
                     "address": "Tilak Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -1146,6 +1161,7 @@ class TestQueueAPIIntegration:
                     "address": "JM Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -1269,6 +1285,7 @@ class TestQueueAPIIntegration:
                     "address": "Kothrud",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()

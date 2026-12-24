@@ -5,11 +5,30 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.exceptions import ResourceNotFoundError
+from app.core.config import get_settings
+from app.domain.enums import (
+    DataProvenance,
+    PartnershipStatus,
+    PublicationStatus,
+    VerificationStatus,
+)
+from app.domain.exceptions import OperationNotPermittedError, ResourceNotFoundError
 from app.domain.models import Counter, Location, Service
 from app.schemas.counter import CounterCreate
+from app.schemas.directory import slugify_identifier
 from app.schemas.location import LocationCreate
 from app.schemas.service import ServiceCreate
+
+
+def _is_restricted_public_env() -> bool:
+    return get_settings().ENVIRONMENT in ("production", "staging")
+
+
+def _pilot_city_codes() -> set[str] | None:
+    configured = [c.strip() for c in get_settings().DIRECTORY_PUBLIC_CITIES if c.strip()]
+    if not configured:
+        return None
+    return {slugify_identifier(c, fallback="") for c in configured if slugify_identifier(c, "")}
 
 
 class CatalogService:
@@ -18,18 +37,45 @@ class CatalogService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def _generate_slug(self, city: str, name: str) -> str:
+        base = slugify_identifier(f"{city}-{name}", fallback="facility")[:240]
+        candidate = base
+        counter = 2
+        while True:
+            exists = (
+                await self.session.execute(select(Location.id).where(Location.slug == candidate))
+            ).scalar_one_or_none()
+            if exists is None:
+                return candidate
+            candidate = f"{base}-{counter}"
+            counter += 1
+
     async def create_location(self, data: LocationCreate) -> Location:
-        """Creates and persists a new physical location."""
+        """Creates and persists a new physical location (defaults to unverified/unpartnered)."""
+        if _is_restricted_public_env() and data.data_provenance == DataProvenance.SIMULATED:
+            raise OperationNotPermittedError(
+                "Simulated locations cannot be created in staging or production environments."
+            )
+        slug = await self._generate_slug(data.city, data.name)
         location = Location(
+            slug=slug,
             name=data.name,
             category=data.category.value,
             address=data.address,
             city=data.city,
+            city_code=slugify_identifier(data.city, fallback="city"),
             state=data.state,
+            state_code=slugify_identifier(data.state, fallback="state"),
             timezone=data.timezone,
             latitude=data.latitude,
             longitude=data.longitude,
             status=data.status.value,
+            ownership_type=data.ownership_type.value,
+            verification_status=VerificationStatus.UNVERIFIED,
+            partnership_status=PartnershipStatus.UNPARTNERED,
+            publication_status=PublicationStatus.DRAFT,
+            data_provenance=data.data_provenance.value,
+            is_archived=False,
         )
         self.session.add(location)
         await self.session.commit()
@@ -37,8 +83,18 @@ class CatalogService:
         return location
 
     async def get_location(self, location_id: uuid.UUID) -> Location:
-        """Retrieves a location by its identifier."""
-        result = await self.session.execute(select(Location).where(Location.id == location_id))
+        """Retrieves a location by its identifier (enforces prod provenance/visibility)."""
+        stmt = select(Location).where(Location.id == location_id)
+        if _is_restricted_public_env():
+            stmt = stmt.where(
+                Location.data_provenance != DataProvenance.SIMULATED,
+                Location.publication_status == PublicationStatus.PUBLISHED,
+                Location.is_archived.is_(False),
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
+        result = await self.session.execute(stmt)
         location = result.scalar_one_or_none()
         if not location:
             raise ResourceNotFoundError("Location", str(location_id))
@@ -46,14 +102,31 @@ class CatalogService:
 
     async def list_cities(self) -> list[str]:
         """Lists distinct cities with registered locations."""
-        result = await self.session.execute(
-            select(Location.city).distinct().order_by(Location.city.asc())
-        )
+        stmt = select(Location.city).distinct().order_by(Location.city.asc())
+        if _is_restricted_public_env():
+            stmt = stmt.where(
+                Location.data_provenance != DataProvenance.SIMULATED,
+                Location.publication_status == PublicationStatus.PUBLISHED,
+                Location.is_archived.is_(False),
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
+        result = await self.session.execute(stmt)
         return [row[0] for row in result.all()]
 
     async def list_locations(self, city: str | None = None, limit: int = 100) -> list[Location]:
         """Lists registered locations, optionally filtered by city."""
         stmt = select(Location).order_by(Location.name.asc()).limit(min(max(1, limit), 100))
+        if _is_restricted_public_env():
+            stmt = stmt.where(
+                Location.data_provenance != DataProvenance.SIMULATED,
+                Location.publication_status == PublicationStatus.PUBLISHED,
+                Location.is_archived.is_(False),
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
         if city:
             stmt = stmt.where(func.lower(Location.city) == city.strip().lower())
         result = await self.session.execute(stmt)
@@ -61,14 +134,25 @@ class CatalogService:
 
     async def create_service(self, data: ServiceCreate) -> Service:
         """Creates and persists a new service under a location."""
-        # Verify location exists
-        await self.get_location(data.location_id)
+        location = (
+            await self.session.execute(select(Location).where(Location.id == data.location_id))
+        ).scalar_one_or_none()
+        if not location:
+            raise ResourceNotFoundError("Location", str(data.location_id))
+        if _is_restricted_public_env() and data.data_provenance == DataProvenance.SIMULATED:
+            raise OperationNotPermittedError(
+                "Simulated services cannot be created in staging or production environments."
+            )
 
         service = Service(
             location_id=data.location_id,
             name=data.name,
             description=data.description,
             status=data.status.value,
+            publication_status=PublicationStatus.DRAFT,
+            data_provenance=data.data_provenance.value,
+            verification_status=VerificationStatus.UNVERIFIED,
+            is_archived=False,
         )
         self.session.add(service)
         await self.session.commit()
@@ -77,7 +161,20 @@ class CatalogService:
 
     async def get_service(self, service_id: uuid.UUID) -> Service:
         """Retrieves a service by its identifier."""
-        result = await self.session.execute(select(Service).where(Service.id == service_id))
+        stmt = select(Service).where(Service.id == service_id)
+        if _is_restricted_public_env():
+            stmt = stmt.join(Location, Service.location_id == Location.id).where(
+                Service.data_provenance != DataProvenance.SIMULATED,
+                Service.publication_status == PublicationStatus.PUBLISHED,
+                Service.is_archived.is_(False),
+                Location.data_provenance != DataProvenance.SIMULATED,
+                Location.publication_status == PublicationStatus.PUBLISHED,
+                Location.is_archived.is_(False),
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
+        result = await self.session.execute(stmt)
         service = result.scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(service_id))
@@ -88,6 +185,18 @@ class CatalogService:
     ) -> list[Service]:
         """Lists services, optionally filtered by location."""
         stmt = select(Service).order_by(Service.name.asc()).limit(min(max(1, limit), 100))
+        if _is_restricted_public_env():
+            stmt = stmt.join(Location, Service.location_id == Location.id).where(
+                Service.data_provenance != DataProvenance.SIMULATED,
+                Service.publication_status == PublicationStatus.PUBLISHED,
+                Service.is_archived.is_(False),
+                Location.data_provenance != DataProvenance.SIMULATED,
+                Location.publication_status == PublicationStatus.PUBLISHED,
+                Location.is_archived.is_(False),
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
         if location_id:
             stmt = stmt.where(Service.location_id == location_id)
         result = await self.session.execute(stmt)
@@ -113,6 +222,22 @@ class CatalogService:
     ) -> list[Counter]:
         """Lists counters, optionally filtered by service."""
         stmt = select(Counter).order_by(Counter.name.asc()).limit(min(max(1, limit), 100))
+        if _is_restricted_public_env():
+            stmt = (
+                stmt.join(Service, Counter.service_id == Service.id)
+                .join(Location, Service.location_id == Location.id)
+                .where(
+                    Service.data_provenance != DataProvenance.SIMULATED,
+                    Service.publication_status == PublicationStatus.PUBLISHED,
+                    Service.is_archived.is_(False),
+                    Location.data_provenance != DataProvenance.SIMULATED,
+                    Location.publication_status == PublicationStatus.PUBLISHED,
+                    Location.is_archived.is_(False),
+                )
+            )
+            allowed_codes = _pilot_city_codes()
+            if allowed_codes is not None:
+                stmt = stmt.where(Location.city_code.in_(sorted(allowed_codes)))
         if service_id:
             stmt = stmt.where(Counter.service_id == service_id)
         result = await self.session.execute(stmt)

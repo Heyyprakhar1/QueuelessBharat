@@ -7,19 +7,29 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.domain.enums import (
     CounterStatus,
+    DataProvenance,
+    LocationStatus,
+    PartnershipStatus,
     QueueEventType,
     QueueSessionStatus,
+    ServiceAvailabilityStatus,
     ServiceStatus,
 )
 from app.domain.exceptions import (
     DomainError,
     DuplicateIdempotencyKeyError,
     InvalidStateTransitionError,
+    OperationNotPermittedError,
     ResourceNotFoundError,
 )
-from app.domain.models import Counter, QueueEvent, QueueSession, Service, ServiceSession
+from app.domain.models import Counter, Location, QueueEvent, QueueSession, Service, ServiceSession
+from app.services.directory_service import (
+    is_live_queue_eligible,
+    is_publicly_visible_in_restricted_env,
+)
 
 
 class QueueService:
@@ -56,13 +66,49 @@ class QueueService:
                     return await self.get_queue_session(existing_event.queue_session_id)
                 raise DuplicateIdempotencyKeyError(idempotency_key)
 
-        # 2. Verify service exists and is active
+        # 2. Verify service & facility exist, are active, and pass provenance/partnership gate
         svc_stmt = select(Service).where(Service.id == service_id)
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(service_id))
-        if service.status != ServiceStatus.ACTIVE:
+        if service.status != ServiceStatus.ACTIVE or service.is_archived:
             raise DomainError(f"Service '{service_id}' is inactive and cannot accept check-ins")
+
+        loc_stmt = select(Location).where(Location.id == service.location_id)
+        location = (await self.session.execute(loc_stmt)).scalar_one_or_none()
+        if not location:
+            raise ResourceNotFoundError("Location", str(service.location_id))
+        if location.status != LocationStatus.ACTIVE or location.is_archived:
+            raise DomainError(f"Facility '{location.id}' is inactive and cannot accept check-ins")
+
+        env = get_settings().ENVIRONMENT
+        if env in ("production", "staging"):
+            if not is_publicly_visible_in_restricted_env(location, service):
+                raise ResourceNotFoundError("Service", str(service_id))
+            if not is_live_queue_eligible(location, service):
+                raise OperationNotPermittedError(
+                    "Unpartnered, inactive, or unavailable facilities cannot accept "
+                    "live queue check-ins."
+                )
+        else:
+            # In dev/test, unpartnered or unavailable real listings remain strictly blocked.
+            # Simulated fixtures are permitted only in non-production environments.
+            is_simulated_fixture = (
+                location.data_provenance == DataProvenance.SIMULATED
+                or service.data_provenance == DataProvenance.SIMULATED
+            )
+            if not is_simulated_fixture:
+                if service.availability_status in (
+                    ServiceAvailabilityStatus.DISCONTINUED,
+                    ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+                ):
+                    raise OperationNotPermittedError(
+                        "Unavailable or discontinued services cannot accept live queue check-ins."
+                    )
+                if location.partnership_status != PartnershipStatus.ACTIVE_PARTNER:
+                    raise OperationNotPermittedError(
+                        "Unpartnered facilities cannot accept live queue check-ins."
+                    )
 
         now = datetime.now(UTC)
         queue_session = QueueSession(
@@ -147,6 +193,28 @@ class QueueService:
         (concurrency safe).
         """
         queue_session = await self.get_queue_session(session_id, for_update=True)
+
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            svc = (
+                await self.session.execute(
+                    select(Service).where(Service.id == queue_session.service_id)
+                )
+            ).scalar_one_or_none()
+            loc = (
+                (
+                    await self.session.execute(
+                        select(Location).where(Location.id == svc.location_id)
+                    )
+                ).scalar_one_or_none()
+                if svc
+                else None
+            )
+            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
+                raise ResourceNotFoundError("QueueSession", str(session_id))
+            if not is_live_queue_eligible(loc, svc):
+                raise OperationNotPermittedError(
+                    "Queue transitions are not permitted for ineligible facilities."
+                )
 
         # 1. Check idempotency key
         if idempotency_key:
@@ -233,6 +301,28 @@ class QueueService:
         """
         queue_session = await self.get_queue_session(session_id, for_update=True)
 
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            svc = (
+                await self.session.execute(
+                    select(Service).where(Service.id == queue_session.service_id)
+                )
+            ).scalar_one_or_none()
+            loc = (
+                (
+                    await self.session.execute(
+                        select(Location).where(Location.id == svc.location_id)
+                    )
+                ).scalar_one_or_none()
+                if svc
+                else None
+            )
+            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
+                raise ResourceNotFoundError("QueueSession", str(session_id))
+            if not is_live_queue_eligible(loc, svc):
+                raise OperationNotPermittedError(
+                    "Queue transitions are not permitted for ineligible facilities."
+                )
+
         # 1. Check idempotency key
         if idempotency_key:
             stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
@@ -302,6 +392,28 @@ class QueueService:
     ) -> QueueSession:
         """Transitions a WAITING participant to CANCELLED (concurrency safe)."""
         queue_session = await self.get_queue_session(session_id, for_update=True)
+
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            svc = (
+                await self.session.execute(
+                    select(Service).where(Service.id == queue_session.service_id)
+                )
+            ).scalar_one_or_none()
+            loc = (
+                (
+                    await self.session.execute(
+                        select(Location).where(Location.id == svc.location_id)
+                    )
+                ).scalar_one_or_none()
+                if svc
+                else None
+            )
+            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
+                raise ResourceNotFoundError("QueueSession", str(session_id))
+            if not is_live_queue_eligible(loc, svc):
+                raise OperationNotPermittedError(
+                    "Queue transitions are not permitted for ineligible facilities."
+                )
 
         # 1. Check idempotency key
         if idempotency_key:

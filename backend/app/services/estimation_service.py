@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.domain.enums import (
     CounterStatus,
     QueueOperationalStatus,
@@ -15,6 +16,7 @@ from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import (
     Counter,
     Estimate,
+    Location,
     QueueSession,
     Service,
     ServiceSession,
@@ -34,6 +36,7 @@ from app.schemas.queue import (
     WaitEstimatePayload,
 )
 from app.schemas.service import ServiceResponse
+from app.services.directory_service import is_publicly_visible_in_restricted_env
 
 _NON_WAITING_SESSION_SPECS: dict[
     QueueSessionStatus, tuple[QueueOperationalStatus, str, str, str]
@@ -336,11 +339,19 @@ class EstimationService:
         persist_estimate: bool = False,
     ) -> QueueStatusResponse:
         """Computes current queue status and deterministic wait estimation for a service."""
-        # 1. Verify service exists
+        # 1. Verify service exists and satisfies environment isolation
         svc_stmt = select(Service).where(Service.id == service_id)
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(service_id))
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            loc = (
+                await self.session.execute(
+                    select(Location).where(Location.id == service.location_id)
+                )
+            ).scalar_one_or_none()
+            if not loc or not is_publicly_visible_in_restricted_env(loc, service):
+                raise ResourceNotFoundError("Service", str(service_id))
 
         now = datetime.now(UTC)
 
@@ -441,11 +452,19 @@ class EstimationService:
         if not queue_session:
             raise ResourceNotFoundError("QueueSession", str(session_id))
 
-        # 2. Verify service exists
+        # 2. Verify service exists and satisfies environment isolation
         svc_stmt = select(Service).where(Service.id == queue_session.service_id)
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(queue_session.service_id))
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            loc = (
+                await self.session.execute(
+                    select(Location).where(Location.id == service.location_id)
+                )
+            ).scalar_one_or_none()
+            if not loc or not is_publicly_visible_in_restricted_env(loc, service):
+                raise ResourceNotFoundError("Service", str(queue_session.service_id))
 
         now = datetime.now(UTC)
 

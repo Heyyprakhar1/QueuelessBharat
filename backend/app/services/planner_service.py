@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.domain.enums import EstimateConfidence, QueueOperationalStatus
 from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import Service
@@ -17,6 +18,7 @@ from app.schemas.planner import (
     DocumentChecklistItem,
     VisitPlanResponse,
 )
+from app.services.directory_service import is_publicly_visible_in_restricted_env
 from app.services.estimation_service import EstimationService
 
 # Authoritative government verified and statutory document checklists
@@ -1087,6 +1089,11 @@ class PlannerService:
         )
         service = (await self.session.execute(stmt)).scalar_one_or_none()
         if not service:
+            raise ResourceNotFoundError("Service", str(service_id))
+        if get_settings().ENVIRONMENT in ("production", "staging") and (
+            not service.location
+            or not is_publicly_visible_in_restricted_env(service.location, service)
+        ):
             raise ResourceNotFoundError("Service", str(service_id))
 
         now = datetime.now(UTC)

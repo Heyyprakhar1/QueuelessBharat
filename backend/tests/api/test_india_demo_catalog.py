@@ -21,6 +21,7 @@ class TestIndiaDemoCatalogAPI:
                 "address": "38 Dr Ambedkar Road",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
                 "latitude": 18.5293,
                 "longitude": 73.8640,
@@ -36,6 +37,7 @@ class TestIndiaDemoCatalogAPI:
                 "address": "Tardeo Road",
                 "city": "Mumbai",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
                 "latitude": 18.9715,
                 "longitude": 72.8164,
@@ -51,6 +53,7 @@ class TestIndiaDemoCatalogAPI:
                 "address": "Fort Road",
                 "city": "Bengaluru",
                 "state": "Karnataka",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
                 "latitude": 12.9625,
                 "longitude": 77.5753,
@@ -97,6 +100,7 @@ class TestIndiaDemoCatalogAPI:
                 "address": "Near Pune Railway Station",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
             },
         )
         assert loc_resp.status_code == 201

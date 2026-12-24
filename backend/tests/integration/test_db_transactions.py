@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.enums import (
     CounterStatus,
+    DataProvenance,
     EstimateConfidence,
     LocationCategory,
     LocationStatus,
@@ -50,6 +51,7 @@ async def sample_service(db_session: AsyncSession) -> Service:
             state="Delhi",
             timezone="Asia/Kolkata",
             status=LocationStatus.ACTIVE,
+            data_provenance=DataProvenance.SIMULATED,
         )
     )
     svc = await cat.create_service(

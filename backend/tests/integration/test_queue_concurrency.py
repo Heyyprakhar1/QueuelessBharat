@@ -16,11 +16,15 @@ from app.domain.models import Location, QueueSession, Service, ServiceSession
 async def setup_test_service(db_session, admin_auth):
     """Sets up a facility and service for concurrency tests."""
     location = Location(
+        slug="pune-concurrency-general-hospital",
         name="Concurrency General Hospital",
         category="hospital",
         address="123 MG Road",
         city="Pune",
+        city_code="pune",
         state="Maharashtra",
+        state_code="maharashtra",
+        data_provenance="simulated",
     )
     db_session.add(location)
     await db_session.flush()

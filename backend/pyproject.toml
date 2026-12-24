@@ -48,3 +48,6 @@ minversion = "8.0"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "database: tests that require an isolated disposable PostgreSQL database",
+]

@@ -24,6 +24,26 @@ def _parse_origins(v: Any) -> list[str]:
     return ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
+def _parse_string_list(v: Any) -> list[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        stripped = v.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            except Exception:
+                pass
+        return [item.strip() for item in stripped.split(",") if item.strip()]
+    if isinstance(v, list):
+        return [str(item).strip() for item in v if str(item).strip()]
+    return []
+
+
 class Settings(BaseSettings):
     """Strongly typed application configuration."""
 
@@ -112,6 +132,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_VISIT_PLAN_WINDOW: int = 60
     RATE_LIMIT_OBSERVATION_MAX: int = 15
     RATE_LIMIT_OBSERVATION_WINDOW: int = 60
+
+    # Civic Directory (city-independent; no hardcoded pilot city)
+    DIRECTORY_PUBLIC_CITIES: Annotated[list[str], BeforeValidator(_parse_string_list)] = []
+    DIRECTORY_ALLOW_SIMULATED_PUBLIC: bool = False
 
     # Request Bounds
     MAX_REQUEST_BODY_BYTES: int = 1_048_576  # 1 MB default application-level limit
@@ -353,6 +377,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"RATE_LIMIT_BACKEND must be 'valkey' in {self.ENVIRONMENT} environment; "
                     "silent fallback to in-memory rate limiting is prohibited."
+                )
+            if self.DIRECTORY_ALLOW_SIMULATED_PUBLIC:
+                raise ValueError(
+                    f"DIRECTORY_ALLOW_SIMULATED_PUBLIC cannot be True in {self.ENVIRONMENT} "
+                    "environment."
                 )
         return self
 

@@ -43,3 +43,17 @@ class EstimationUnavailableError(DomainError):
     def __init__(self, reason: str) -> None:
         super().__init__(f"Queue wait estimate unavailable: {reason}")
         self.reason = reason
+
+
+class OperationNotPermittedError(DomainError):
+    """Raised when a domain policy forbids an operation (maps to HTTP 403)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+
+
+class ConflictError(DomainError):
+    """Raised when an entity uniqueness or state conflict occurs (maps to HTTP 409)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)

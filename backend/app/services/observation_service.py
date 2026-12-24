@@ -6,9 +6,14 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.exceptions import ResourceNotFoundError
-from app.domain.models import Service, WaitObservation
+from app.core.config import get_settings
+from app.domain.exceptions import OperationNotPermittedError, ResourceNotFoundError
+from app.domain.models import Location, Service, WaitObservation
 from app.schemas.queue import WaitObservationCreate
+from app.services.directory_service import (
+    is_live_queue_eligible,
+    is_publicly_visible_in_restricted_env,
+)
 
 
 class ObservationService:
@@ -23,11 +28,24 @@ class ObservationService:
         data: WaitObservationCreate,
     ) -> WaitObservation:
         """Records a point-in-time wait observation for a service."""
-        # Verify service exists
+        # Verify service and parent location exist and satisfy environment isolation
         svc_stmt = select(Service).where(Service.id == service_id)
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(service_id))
+
+        loc_stmt = select(Location).where(Location.id == service.location_id)
+        location = (await self.session.execute(loc_stmt)).scalar_one_or_none()
+        if not location:
+            raise ResourceNotFoundError("Location", str(service.location_id))
+
+        if get_settings().ENVIRONMENT in ("production", "staging"):
+            if not is_publicly_visible_in_restricted_env(location, service):
+                raise ResourceNotFoundError("Service", str(service_id))
+            if not is_live_queue_eligible(location, service):
+                raise OperationNotPermittedError(
+                    "Observations are only accepted for eligible active partner services."
+                )
 
         now = datetime.now(UTC)
         observation = WaitObservation(

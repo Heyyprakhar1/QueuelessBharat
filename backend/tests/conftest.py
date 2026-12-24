@@ -78,7 +78,7 @@ async def clean_database(request: pytest.FixtureRequest) -> AsyncGenerator[None,
         await assert_safe_test_database(session)
         await session.execute(
             text(
-                "TRUNCATE TABLE auth_refresh_tokens, auth_sessions, "
+                "TRUNCATE TABLE directory_audit_logs, auth_refresh_tokens, auth_sessions, "
                 "users, user_identities, locations, services, "
                 "counters, queue_sessions, queue_events, service_sessions, "
                 "wait_observations, estimates CASCADE;"

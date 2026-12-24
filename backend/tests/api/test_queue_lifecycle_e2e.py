@@ -29,6 +29,7 @@ class TestQueueLifecycleE2E:
                 "address": "74 Bungalows",
                 "city": "Bhopal",
                 "state": "Madhya Pradesh",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
             },
         )
@@ -213,6 +214,7 @@ class TestQueueLifecycleE2E:
                 "address": "Station Road",
                 "city": "Indore",
                 "state": "Madhya Pradesh",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
             },
         )
@@ -290,6 +292,7 @@ class TestQueueLifecycleE2E:
                 "address": "Kolar Road",
                 "city": "Bhopal",
                 "state": "Madhya Pradesh",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
             },
         )

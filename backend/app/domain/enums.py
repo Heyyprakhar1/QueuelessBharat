@@ -94,3 +94,58 @@ class QueueOperationalStatus(StrEnum):
     IN_SERVICE = "IN_SERVICE"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+
+
+class FacilityOwnership(StrEnum):
+    """Ownership classification of a listed facility."""
+
+    GOVERNMENT = "government"
+    PRIVATE = "private"
+    PPP = "ppp"
+    UNKNOWN = "unknown"
+
+
+class VerificationStatus(StrEnum):
+    """Directory information verification status (distinct from operational partnership)."""
+
+    UNVERIFIED = "unverified"
+    IN_REVIEW = "in_review"
+    VERIFIED = "verified"
+    NEEDS_REVERIFICATION = "needs_reverification"
+    REJECTED = "rejected"
+
+
+class PartnershipStatus(StrEnum):
+    """Operational partnership lifecycle status controlling live queue eligibility."""
+
+    UNPARTNERED = "unpartnered"
+    PARTNER_REQUESTED = "partner_requested"
+    ONBOARDING = "onboarding"
+    ACTIVE_PARTNER = "active_partner"
+    SUSPENDED = "suspended"
+
+
+class PublicationStatus(StrEnum):
+    """Visibility state within the public civic directory."""
+
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    ARCHIVED = "archived"
+
+
+class DataProvenance(StrEnum):
+    """Origin classification separating simulated fixtures from real-world directory records."""
+
+    SIMULATED = "simulated"
+    VERIFIED_SOURCE = "verified_source"
+    MANUALLY_MAINTAINED = "manually_maintained"
+    UNVERIFIED = "unverified"
+
+
+class ServiceAvailabilityStatus(StrEnum):
+    """Listed availability state of a service inside a directory facility."""
+
+    AVAILABLE = "available"
+    TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
+    DISCONTINUED = "discontinued"
+    UNKNOWN = "unknown"

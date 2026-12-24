@@ -728,7 +728,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         await startService(targetSessionId)
         setOperatorMessage('Participant moved into service at counter.')
         setOperatorIsError(false)
+        if (activeSessionId) {
+          await loadUserStatus(activeSessionId)
+        }
         await loadOperatorDesk()
+        if (isDiscoveryRoute && selectedServiceId) {
+          await loadDemoQueueStatus(selectedServiceId)
+        }
       } catch (err) {
         setOperatorIsError(true)
         setOperatorMessage(`Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -736,7 +742,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCitizenLoading(false)
       }
     },
-    [currentUser, deskData, userStatus, activeSessionId, loadOperatorDesk]
+    [
+      currentUser,
+      deskData,
+      userStatus,
+      activeSessionId,
+      isDiscoveryRoute,
+      selectedServiceId,
+      loadUserStatus,
+      loadOperatorDesk,
+      loadDemoQueueStatus,
+    ]
   )
 
   const handleOperatorComplete = useCallback(
@@ -754,7 +770,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         await completeService(targetSessionId)
         setOperatorMessage('Service marked completed. Observation recorded for wait estimator.')
         setOperatorIsError(false)
+        if (activeSessionId) {
+          await loadUserStatus(activeSessionId)
+        }
         await loadOperatorDesk()
+        if (isDiscoveryRoute && selectedServiceId) {
+          await loadDemoQueueStatus(selectedServiceId)
+        }
       } catch (err) {
         setOperatorIsError(true)
         setOperatorMessage(`Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
@@ -762,7 +784,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCitizenLoading(false)
       }
     },
-    [currentUser, deskData, userStatus, activeSessionId, loadOperatorDesk]
+    [
+      currentUser,
+      deskData,
+      userStatus,
+      activeSessionId,
+      isDiscoveryRoute,
+      selectedServiceId,
+      loadUserStatus,
+      loadOperatorDesk,
+      loadDemoQueueStatus,
+    ]
   )
 
   const value: AppStateContextValue = {

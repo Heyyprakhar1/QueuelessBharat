@@ -5,7 +5,13 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.enums import ServiceStatus
+from app.domain.enums import (
+    DataProvenance,
+    PublicationStatus,
+    ServiceAvailabilityStatus,
+    ServiceStatus,
+    VerificationStatus,
+)
 
 
 class ServiceCreate(BaseModel):
@@ -17,10 +23,11 @@ class ServiceCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: str | None = None
     status: ServiceStatus = ServiceStatus.ACTIVE
+    data_provenance: DataProvenance = DataProvenance.UNVERIFIED
 
 
 class ServiceResponse(BaseModel):
-    """Public representation of a service entity."""
+    """Representation of a service entity (backward-compatible with legacy callers)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -29,5 +36,10 @@ class ServiceResponse(BaseModel):
     name: str
     description: str | None
     status: str
+    publication_status: str = PublicationStatus.DRAFT
+    data_provenance: str = DataProvenance.UNVERIFIED
+    verification_status: str = VerificationStatus.UNVERIFIED
+    availability_status: str = ServiceAvailabilityStatus.UNKNOWN
+    is_archived: bool = False
     created_at: datetime
     updated_at: datetime

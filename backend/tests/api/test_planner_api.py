@@ -33,6 +33,7 @@ class TestPlannerAPIIntegration:
                 "address": "Alandi Road, Pune",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
                 "timezone": "Asia/Kolkata",
             },
         )
@@ -87,6 +88,7 @@ class TestPlannerAPIIntegration:
                 "address": "Camp Area, Pune",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
             },
         )
         assert loc_resp.status_code == 201
@@ -127,6 +129,7 @@ class TestPlannerAPIIntegration:
                 "address": "Station Road, Pune",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
             },
         )
         assert loc_resp.status_code == 201
@@ -185,6 +188,7 @@ class TestPlannerAPIIntegration:
                 "address": "Law College Road",
                 "city": "Pune",
                 "state": "Maharashtra",
+                "data_provenance": "simulated",
             },
         )
         assert loc_resp.status_code == 201
@@ -263,6 +267,7 @@ class TestPlannerAPIIntegration:
                     "address": "Baner",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -369,6 +374,7 @@ class TestPlannerAPIIntegration:
                     "address": "Aundh",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()

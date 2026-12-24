@@ -44,13 +44,18 @@ from app.core.security import get_password_hash
 from app.db.session import async_session_factory
 from app.domain.enums import (
     CounterStatus,
+    DataProvenance,
+    FacilityOwnership,
     LocationCategory,
     LocationStatus,
     ObservationSource,
+    PartnershipStatus,
+    PublicationStatus,
     QueueEventType,
     QueueSessionStatus,
     ServiceStatus,
     UserRole,
+    VerificationStatus,
 )
 from app.domain.models import (
     Counter,
@@ -63,6 +68,7 @@ from app.domain.models import (
     UserIdentity,
     WaitObservation,
 )
+from app.schemas.directory import slugify_identifier
 
 # Canonical dataset specifications for verified Indian civic institutions (M6.1)
 FACILITY_SPECS = [
@@ -1701,15 +1707,23 @@ async def seed() -> None:
         bhopal_loc = (await session.execute(bhopal_stmt)).scalars().first()
         if not bhopal_loc:
             bhopal_loc = Location(
+                slug=slugify_identifier("Bhopal AIIMS Central Hospital"),
                 name="AIIMS Central Hospital",
                 category=LocationCategory.HOSPITAL,
                 address="Saket Nagar",
                 city="Bhopal",
+                city_code=slugify_identifier("Bhopal"),
                 state="Madhya Pradesh",
+                state_code=slugify_identifier("Madhya Pradesh"),
                 timezone="Asia/Kolkata",
                 latitude=23.2065,
                 longitude=77.4542,
                 status=LocationStatus.ACTIVE,
+                ownership_type=FacilityOwnership.UNKNOWN,
+                verification_status=VerificationStatus.UNVERIFIED,
+                partnership_status=PartnershipStatus.UNPARTNERED,
+                publication_status=PublicationStatus.DRAFT,
+                data_provenance=DataProvenance.SIMULATED,
             )
             session.add(bhopal_loc)
             await session.flush()
@@ -1725,6 +1739,9 @@ async def seed() -> None:
                 name="OPD General Medicine",
                 description="General OPD consultation queue",
                 status=ServiceStatus.ACTIVE,
+                publication_status=PublicationStatus.DRAFT,
+                data_provenance=DataProvenance.SIMULATED,
+                verification_status=VerificationStatus.UNVERIFIED,
             )
             session.add(bhopal_svc)
             await session.flush()
@@ -1825,15 +1842,23 @@ async def seed() -> None:
             loc = (await session.execute(loc_stmt)).scalars().first()
             if not loc:
                 loc = Location(
+                    slug=slugify_identifier(f"{spec['city']}-{spec['name']}"),
                     name=spec["name"],
                     category=spec["category"],
                     address=spec["address"],
                     city=spec["city"],
+                    city_code=slugify_identifier(spec["city"]),
                     state=spec["state"],
+                    state_code=slugify_identifier(spec["state"]),
                     timezone="Asia/Kolkata",
                     latitude=spec["latitude"],
                     longitude=spec["longitude"],
                     status=LocationStatus.ACTIVE,
+                    ownership_type=FacilityOwnership.UNKNOWN,
+                    verification_status=VerificationStatus.UNVERIFIED,
+                    partnership_status=PartnershipStatus.UNPARTNERED,
+                    publication_status=PublicationStatus.DRAFT,
+                    data_provenance=DataProvenance.SIMULATED,
                 )
                 session.add(loc)
                 await session.flush()
@@ -1852,6 +1877,9 @@ async def seed() -> None:
                         name=svc_spec["name"],
                         description=svc_spec["description"],
                         status=ServiceStatus.ACTIVE,
+                        publication_status=PublicationStatus.DRAFT,
+                        data_provenance=DataProvenance.SIMULATED,
+                        verification_status=VerificationStatus.UNVERIFIED,
                     )
                     session.add(svc)
                     await session.flush()

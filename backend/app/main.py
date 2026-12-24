@@ -25,10 +25,12 @@ from app.core.rate_limit import (
     is_trusted_proxy,
 )
 from app.domain.exceptions import (
+    ConflictError,
     DomainError,
     DuplicateIdempotencyKeyError,
     EstimationUnavailableError,
     InvalidStateTransitionError,
+    OperationNotPermittedError,
     ResourceNotFoundError,
 )
 
@@ -460,6 +462,24 @@ async def estimation_unavailable_handler(
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={"detail": exc.message, "reason": exc.reason},
+    )
+
+
+@app.exception_handler(OperationNotPermittedError)
+async def operation_not_permitted_handler(
+    request: Request, exc: OperationNotPermittedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={"detail": exc.message},
+    )
+
+
+@app.exception_handler(ConflictError)
+async def conflict_error_handler(request: Request, exc: ConflictError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={"detail": exc.message},
     )
 
 

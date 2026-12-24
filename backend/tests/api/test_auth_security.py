@@ -223,6 +223,7 @@ class TestAuthenticationSecurity:
                 "address": "Transport Bhavan",
                 "city": "New Delhi",
                 "state": "Delhi",
+                "data_provenance": "simulated",
             },
             headers=admin_hdrs,
         )
@@ -487,6 +488,7 @@ class TestRoleBasedAuthorization:
                     "address": "MG Road",
                     "city": "Indore",
                     "state": "MP",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -554,6 +556,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "Kolar",
                     "city": "Bhopal",
                     "state": "MP",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -611,6 +614,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "Station Rd",
                     "city": "Jabalpur",
                     "state": "MP",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -689,6 +693,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "Ring Road",
                     "city": "Indore",
                     "state": "MP",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -769,6 +774,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "MG Road",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -844,6 +850,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "Secretariat Rd",
                     "city": "Hyderabad",
                     "state": "Telangana",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -965,6 +972,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "North Bypass",
                     "city": "Lucknow",
                     "state": "UP",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -1090,6 +1098,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "Ring Road Phase 1",
                     "city": "Nagpur",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -1267,6 +1276,7 @@ class TestResourceLevelAuthorizationBOLA:
                     "address": "MG Road Block 5",
                     "city": "Bengaluru",
                     "state": "Karnataka",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -1544,6 +1554,7 @@ class TestOperatorApprovalAndServiceAssignment:
                     "address": "Sangam Bridge, Pune",
                     "city": "Pune",
                     "state": "Maharashtra",
+                    "data_provenance": "simulated",
                 },
                 headers=admin_hdrs,
             )
@@ -1792,11 +1803,15 @@ class TestOperatorApprovalAndServiceAssignment:
 
         # 1. Setup service
         loc = Location(
+            slug="delhi-transaction-safety-center",
             name="Transaction Safety Center",
             category="government_office",
             address="Ring Road",
             city="Delhi",
+            city_code="delhi",
             state="Delhi",
+            state_code="delhi",
+            data_provenance="simulated",
         )
         db_session.add(loc)
         await db_session.flush()
