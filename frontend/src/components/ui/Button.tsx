@@ -1,7 +1,7 @@
 import type React from 'react'
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'success' | 'ghost'
   size?: 'xs' | 'sm' | 'md' | 'lg'
   isLoading?: boolean
   loadingText?: string
@@ -25,35 +25,35 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    'inline-flex items-center justify-center transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-slate-900'
+    'inline-flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] dark:focus-visible:ring-[#2BB5AC] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#0D1E30]'
 
   const sizeStyles = {
-    xs: 'text-[11px] px-2.5 py-1 rounded-md gap-1 font-semibold',
-    sm: 'text-xs px-3 py-1.5 rounded-lg gap-1.5 font-semibold',
-    md: 'text-sm px-4 py-2 rounded-xl gap-2 font-semibold',
-    lg: 'text-base px-5 py-2.5 rounded-xl gap-2.5 font-bold',
+    xs: 'text-[11px] px-2.5 py-1 rounded-md gap-1 font-medium',
+    sm: 'text-xs px-3 py-1.5 rounded-lg gap-1.5 font-medium',
+    md: 'text-sm px-4 py-2 rounded-lg gap-2 font-semibold',
+    lg: 'text-base px-5 py-2.5 rounded-xl gap-2 font-semibold',
   }[size]
 
   const variantStyles = {
     primary:
-      'bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white shadow-xs focus-visible:ring-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700',
+      'bg-[#087F78] hover:bg-[#066761] active:bg-[#05524D] text-white border border-transparent shadow-2xs dark:bg-[#0F9A91] dark:hover:bg-[#14B0A6]',
     secondary:
-      'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:bg-slate-300 dark:active:bg-slate-650 text-slate-800 dark:text-slate-100 border border-slate-200/90 dark:border-slate-700 shadow-2xs focus-visible:ring-slate-400',
+      'bg-[#F1F4F0] hover:bg-[#E5EBE6] active:bg-[#D8E0DC] text-[#0B2035] border border-[#D8E0DC] dark:bg-[#12273D] dark:hover:bg-[#19314A] dark:text-[#EDF2F6] dark:border-[#1E354D]',
     outline:
-      'bg-white dark:bg-slate-850 hover:bg-slate-50 dark:hover:bg-slate-800 active:bg-slate-100 dark:active:bg-slate-750 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-2xs focus-visible:ring-blue-600',
+      'bg-white hover:bg-[#F8FAF7] active:bg-[#F1F4F0] text-[#344054] border border-[#C9D3CE] dark:bg-[#0D1E30] dark:hover:bg-[#12273D] dark:text-[#C4D1DE] dark:border-[#2D4A66]',
     danger:
-      'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white shadow-xs focus-visible:ring-rose-500 dark:bg-rose-700 dark:hover:bg-rose-800',
+      'bg-[#B42318] hover:bg-[#912018] active:bg-[#7A1B14] text-white border border-transparent shadow-2xs dark:bg-[#D92D20] dark:hover:bg-[#B42318]',
+    success:
+      'bg-[#067647] hover:bg-[#05603A] active:bg-[#054F31] text-white border border-transparent shadow-2xs dark:bg-[#079455] dark:hover:bg-[#067647]',
     ghost:
-      'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 active:bg-slate-200 dark:active:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white focus-visible:ring-slate-400',
+      'bg-transparent hover:bg-[#F1F4F0] active:bg-[#E5EBE6] text-[#344054] hover:text-[#0B2035] dark:text-[#9FB2C5] dark:hover:text-[#EDF2F6] dark:hover:bg-[#12273D]',
   }[variant]
-
-  const widthStyle = fullWidth ? 'w-full' : ''
 
   return (
     <button
       disabled={disabled || isLoading}
-      aria-busy={isLoading}
-      className={`${baseStyles} ${sizeStyles} ${variantStyles} ${widthStyle} ${className}`}
+      aria-busy={isLoading || undefined}
+      className={`${baseStyles} ${sizeStyles} ${variantStyles} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...props}
     >
       {isLoading ? (

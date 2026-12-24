@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { fetchVisitPlan } from '../api/planner'
 import { useLanguage } from '../i18n'
 import type { VisitPlanResponse } from '../types/planner'
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, ChakraWatermark } from './ui'
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState } from './ui'
 
 interface SmartVisitPlannerProps {
   serviceId?: string | null
@@ -22,7 +22,6 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Local client-side checkbox state (privacy-conscious, no server persistence)
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
     if (!serviceId) return {}
     try {
@@ -33,19 +32,16 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
     }
   })
 
-  // Load plan when serviceId changes
   useEffect(() => {
     if (!serviceId) {
       setPlan(null)
       setError(null)
       return
     }
-
     let isMounted = true
     setLoading(true)
     setError(null)
 
-    // Load saved checklist state for this service
     try {
       const saved = localStorage.getItem(`queless_checklist_${serviceId}`)
       setCheckedItems(saved ? JSON.parse(saved) : {})
@@ -94,25 +90,25 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
     switch (type) {
       case 'ORIGINAL_ONLY':
         return (
-          <Badge variant="warning" size="sm">
+          <Badge variant="warning" size="xs">
             {t('planner.originalOnly')}
           </Badge>
         )
       case 'PHOTOCOPY_ONLY':
         return (
-          <Badge variant="neutral" size="sm">
+          <Badge variant="neutral" size="xs">
             {t('planner.photocopyOnly')}
           </Badge>
         )
       case 'BOTH_ORIGINAL_AND_PHOTOCOPY':
         return (
-          <Badge variant="primary" size="sm">
+          <Badge variant="primary" size="xs">
             {t('planner.bothOriginalAndPhotocopy')}
           </Badge>
         )
       default:
         return (
-          <Badge variant="neutral" size="sm">
+          <Badge variant="neutral" size="xs">
             {type}
           </Badge>
         )
@@ -130,43 +126,49 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
   )
 
   return (
-    <Card
-      id="smart-visit-planner-section"
-      className="relative overflow-hidden border-blue-200/60 dark:border-blue-900/40 bg-linear-to-b from-blue-50/20 via-white to-slate-50/50 dark:from-slate-900 dark:via-slate-900 dark:to-slate-850"
-    >
-      <div className="absolute -right-8 -top-8 pointer-events-none select-none z-0">
-        <ChakraWatermark className="w-56 h-56 sm:w-72 sm:h-72 text-blue-950/[0.03] dark:text-blue-300/[0.02]" />
-      </div>
-
-      <CardHeader className="relative z-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Badge variant="primary" size="sm">
+    <Card id="smart-visit-planner-section" padding="none" className="relative overflow-hidden">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 96 96"
+        className="absolute top-3 right-3 w-20 h-20 text-[#0B2035]/[0.05] dark:text-[#EDF2F6]/[0.04] pointer-events-none select-none z-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+      >
+        <rect x="12" y="18" width="44" height="6" rx="3" />
+        <rect x="12" y="34" width="60" height="6" rx="3" />
+        <rect x="12" y="50" width="32" height="6" rx="3" />
+        <path d="M56 53l12 0M62 47l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <CardHeader className="p-5 sm:p-6 pb-4 relative z-10">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="primary" size="xs">
                 {t('planner.badge')}
               </Badge>
               {plan?.is_simulated && (
-                <Badge variant="neutral" size="sm">
+                <Badge variant="warning" size="xs" dot>
                   {t('hero.simulatedBadge')}
                 </Badge>
               )}
             </div>
-            <CardTitle className="text-xl sm:text-2xl text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <CardTitle className="text-lg sm:text-xl flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span>{t('planner.title')}</span>
               {serviceName && (
-                <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-normal text-[#5A6778] dark:text-[#8EA3B8]">
                   — {serviceName}
                 </span>
               )}
             </CardTitle>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8]">
               {t('planner.subtitle')}
             </p>
           </div>
 
           {(facilityName || cityName) && (
-            <div className="text-right text-xs text-slate-500 dark:text-slate-400">
-              <div className="font-semibold text-slate-700 dark:text-slate-200">
+            <div className="text-left sm:text-right text-xs text-[#5A6778] dark:text-[#8EA3B8] shrink-0">
+              <div className="font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
                 {facilityName}
               </div>
               <div>{cityName}</div>
@@ -175,48 +177,28 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-6 pt-5 relative z-10">
-        {/* State 1: No Service Selected */}
+      <CardContent className="p-5 sm:p-6 pt-0 space-y-5">
         {!serviceId && (
-          <div className="p-8 text-center bg-slate-50 dark:bg-slate-850/60 rounded-xl border border-dashed border-slate-300 dark:border-slate-750">
-            <div className="w-12 h-12 mx-auto mb-3 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                />
-              </svg>
-            </div>
-            <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-1">
-              {t('planner.selectServicePrompt')}
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-              “Make waiting more predictable, not pretend queues don't exist.”
-            </p>
-          </div>
+          <EmptyState
+            compact
+            title={t('planner.selectServicePrompt')}
+            description="Deterministic arrival windows and document checklists load when a service counter is selected."
+          />
         )}
 
-        {/* State 2: Loading */}
         {loading && (
-          <div className="p-8 text-center bg-slate-50 dark:bg-slate-850/40 rounded-xl border border-slate-200 dark:border-slate-800 animate-pulse">
-            <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-              {t('common.loading')}
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Evaluating deterministic queue bounds and verified document catalog...
-            </p>
-          </div>
+          <LoadingState
+            title={t('common.loading')}
+            description="Evaluating deterministic queue bounds and document catalog..."
+          />
         )}
 
-        {/* State 3: Error */}
         {error && !loading && (
           <Alert variant="error" title={t('common.error')}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span>{error}</span>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
@@ -241,20 +223,14 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
           </Alert>
         )}
 
-        {/* State 4: Plan Loaded */}
         {plan && !loading && (
-          <div className="space-y-6">
-            {/* ------------------------------------------------------------- */}
-            {/* Feature A: Arrival Window                                     */}
-            {/* ------------------------------------------------------------- */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
-                    {t('planner.arrivalWindowHeading')}
-                  </h4>
-                </div>
+          <div className="space-y-5">
+            {/* Arrival Window */}
+            <div className="rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/50 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
+                <h4 className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+                  {t('planner.arrivalWindowHeading')}
+                </h4>
                 {isArrivalWindowRecommended && plan.arrival_window.confidence && (
                   <Badge
                     variant={
@@ -264,7 +240,7 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                           ? 'primary'
                           : 'warning'
                     }
-                    size="sm"
+                    size="xs"
                   >
                     {t('planner.confidenceLabel')}: {plan.arrival_window.confidence}
                   </Badge>
@@ -272,22 +248,22 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
               </div>
 
               {isArrivalWindowRecommended ? (
-                <div className="space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/60">
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white dark:bg-[#0D1E30] border border-[#B7DFDB] dark:border-[#1C5552]">
                     <div>
-                      <div className="text-xs font-semibold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+                      <div className="text-xs font-medium text-[#087F78] dark:text-[#2BB5AC]">
                         {t('planner.suggestedArrival')}
                       </div>
-                      <div className="text-2xl font-black text-blue-950 dark:text-blue-100 mt-1">
+                      <div className="text-xl sm:text-2xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] mt-0.5 tabular-nums">
                         {plan.arrival_window.suggested_arrival_text}
                       </div>
-                      <div className="text-xs text-blue-700/80 dark:text-blue-300/80 mt-1">
+                      <div className="text-xs text-[#5A6778] dark:text-[#8EA3B8] mt-1">
                         Bounded target window derived from recent counter throughput
                       </div>
                     </div>
                     {plan.arrival_window.data_freshness_seconds !== null &&
                       plan.arrival_window.data_freshness_seconds !== undefined && (
-                        <div className="text-left sm:text-right text-xs text-slate-500 dark:text-slate-400">
+                        <div className="text-left sm:text-right text-xs text-[#5A6778] dark:text-[#8EA3B8] tabular-nums shrink-0">
                           {t('planner.telemetryFreshness', {
                             seconds: plan.arrival_window.data_freshness_seconds,
                           })}
@@ -295,108 +271,103 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                       )}
                   </div>
 
-                  {/* Assumptions */}
                   {plan.arrival_window.assumptions.length > 0 && (
-                    <details className="group rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/50 p-3.5 text-xs">
-                      <summary className="font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider cursor-pointer select-none flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <span>{t('planner.assumptionsHeading')}</span>
-                          <span className="text-[11px] font-normal text-slate-400 lowercase">
-                            ({plan.arrival_window.assumptions.length} conditions)
-                          </span>
+                    <details className="group rounded-lg border border-[#D8E0DC] dark:border-[#1E354D] bg-white dark:bg-[#0D1E30] p-3 text-xs">
+                      <summary className="font-medium text-[#344054] dark:text-[#C4D1DE] cursor-pointer select-none flex items-center justify-between gap-2">
+                        <span className="tabular-nums">
+                          {t('planner.assumptionsHeading')} ({plan.arrival_window.assumptions.length})
                         </span>
-                        <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 group-open:hidden">
+                        <span className="text-[11px] text-[#087F78] dark:text-[#2BB5AC] group-open:hidden">
                           View details &darr;
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-400 hidden group-open:inline">
+                        <span className="text-[11px] text-[#5A6778] hidden group-open:inline">
                           Hide details &uarr;
                         </span>
                       </summary>
-                      <div className="pt-2.5 mt-2 border-t border-slate-200/60 dark:border-slate-800/60 space-y-1">
-                        <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1 list-disc list-inside">
-                          {plan.arrival_window.assumptions.map((asm, idx) => (
-                            <li key={idx}>{asm}</li>
-                          ))}
-                        </ul>
-                      </div>
+                      <ul className="pt-2.5 mt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#5A6778] dark:text-[#8EA3B8] space-y-1 list-disc list-inside">
+                        {plan.arrival_window.assumptions.map((asm, idx) => (
+                          <li key={idx}>{asm}</li>
+                        ))}
+                      </ul>
                     </details>
                   )}
 
-                  {/* Honest Disclaimer */}
-                  <div className="p-3 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                    <span className="font-bold">{t('planner.disclaimerHeading')}: </span>
+                  <Alert variant="warning">
+                    <span className="font-semibold">{t('planner.disclaimerHeading')}: </span>
                     {plan.arrival_window.disclaimer}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <Alert variant="warning" title={t('planner.arrivalWindowHeading')}>
-                    <div className="space-y-1">
-                      <p className="font-medium">
-                        {plan.arrival_window.reason || t('planner.staleDataNotice')}
-                      </p>
-                      <p className="text-xs opacity-90">
-                        QueuelessBharat strictly reports unavailable states rather than fabricating
-                        false arrival precision without validated live telemetry.
-                      </p>
-                    </div>
                   </Alert>
                 </div>
+              ) : (
+                <Alert variant="warning" title={t('planner.arrivalWindowHeading')}>
+                  <div className="space-y-1">
+                    <p className="font-medium">
+                      {plan.arrival_window.reason || t('planner.staleDataNotice')}
+                    </p>
+                    <p className="text-xs opacity-90">
+                      QueuelessBharat strictly reports unavailable states rather than fabricating arrival
+                      precision without validated live telemetry.
+                    </p>
+                  </div>
+                </Alert>
               )}
             </div>
 
-            {/* ------------------------------------------------------------- */}
-            {/* Feature B: Document Readiness Checklist                      */}
-            {/* ------------------------------------------------------------- */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="space-y-0.5">
-                  <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 flex-wrap">
-                    <span>{t('planner.checklistHeading')}</span>
+            {/* Document Readiness Checklist */}
+            <div className="rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/50 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+                      {t('planner.checklistHeading')}
+                    </h4>
                     {(() => {
                       const verifStatus =
                         plan.document_checklist.verification_status ||
                         (plan.document_checklist.has_verified_checklist ? 'VERIFIED' : 'UNVERIFIED')
                       if (verifStatus === 'VERIFIED') {
                         return (
-                          <Badge variant="success" size="sm">
-                            ✓ {t('planner.verifiedStatus')}
+                          <Badge variant="success" size="xs" dot>
+                            {t('planner.verifiedStatus')}
                           </Badge>
                         )
                       }
                       if (verifStatus === 'PARTIALLY_VERIFIED') {
                         return (
-                          <Badge variant="warning" size="sm">
-                            ⚡ {t('planner.partiallyVerifiedStatus')}
+                          <Badge variant="warning" size="xs" dot>
+                            {t('planner.partiallyVerifiedStatus')}
                           </Badge>
                         )
                       }
                       return (
-                        <Badge variant="neutral" size="sm">
+                        <Badge variant="neutral" size="xs">
                           {t('planner.unverifiedStatus')}
                         </Badge>
                       )
                     })()}
                     {totalCount > 0 && (
-                      <Badge variant={completedCount === totalCount ? 'success' : 'neutral'} size="sm">
+                      <Badge
+                        variant={completedCount === totalCount ? 'success' : 'neutral'}
+                        size="xs"
+                        className="tabular-nums"
+                      >
                         {t('planner.checklistProgress', {
                           ready: completedCount,
                           total: totalCount,
                         })}
                       </Badge>
                     )}
-                  </h4>
+                  </div>
                   {plan.document_checklist.has_verified_checklist && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5A6778] dark:text-[#8EA3B8]">
                       <span>
                         {t('planner.verifiedSourceLabel')}:{' '}
-                        <strong className="text-slate-700 dark:text-slate-300">
+                        <strong className="text-[#344054] dark:text-[#C4D1DE] font-medium">
                           {plan.document_checklist.source_title}
                         </strong>
                       </span>
                       {plan.document_checklist.verification_date && (
                         <span>
-                          •{' '}
+                          &bull;{' '}
                           {t('planner.verificationDateLabel', {
                             date: plan.document_checklist.verification_date,
                           })}
@@ -404,12 +375,12 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                       )}
                       {plan.document_checklist.source_url && (
                         <span>
-                          •{' '}
+                          &bull;{' '}
                           <a
                             href={plan.document_checklist.source_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                            className="text-[#087F78] dark:text-[#2BB5AC] hover:underline font-medium"
                           >
                             {t('planner.viewOfficialPortal')} &rarr;
                           </a>
@@ -420,38 +391,38 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                 </div>
 
                 {completedCount === totalCount && totalCount > 0 && (
-                  <Badge variant="success" size="md">
-                    ✓ {t('planner.allReady')}
+                  <Badge variant="success" size="sm" dot>
+                    {t('planner.allReady')}
                   </Badge>
                 )}
               </div>
 
               {plan.document_checklist.has_verified_checklist ? (
                 <div className="space-y-3">
-                  {/* Mandatory Legal / Operational Notice */}
-                  <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 italic">
-                    <strong>Notice: </strong>
+                  <div className="p-3 rounded-lg bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+                    <strong className="text-[#344054] dark:text-[#C4D1DE]">Notice: </strong>
                     {plan.document_checklist.disclaimer}
                   </div>
 
                   {plan.document_checklist.verification_status === 'PARTIALLY_VERIFIED' && (
-                    <div className="p-2.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200">
-                      ⚡ <strong>Advisory:</strong> {t('planner.partiallyVerifiedNotice')}
-                    </div>
+                    <Alert variant="warning">
+                      <strong>Advisory: </strong>
+                      {t('planner.partiallyVerifiedNotice')}
+                    </Alert>
                   )}
 
-                  {/* Checklist Items */}
+                  {/* Accessible single-target checklist rows (label wraps input — no double toggle) */}
                   <div className="space-y-2.5">
                     {checklistItems.map((item) => {
                       const isChecked = !!checkedItems[item.id]
                       return (
-                        <div
+                        <label
                           key={item.id}
-                          onClick={() => toggleItem(item.id)}
-                          className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 select-none ${
+                          htmlFor={`doc-check-${item.id}`}
+                          className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 select-none ${
                             isChecked
-                              ? 'bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                              ? 'bg-[#ECFDF3] dark:bg-[#0B2E20]/50 border-[#ABEFC6] dark:border-[#165438]'
+                              : 'bg-white dark:bg-[#0D1E30] border-[#D8E0DC] dark:border-[#1E354D] hover:border-[#087F78]/50'
                           }`}
                         >
                           <input
@@ -459,66 +430,62 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                             id={`doc-check-${item.id}`}
                             checked={isChecked}
                             onChange={() => toggleItem(item.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            className="mt-1 w-4 h-4 rounded text-blue-600 border-slate-300 dark:border-slate-700 focus:ring-blue-500 cursor-pointer"
+                            className="mt-0.5 w-4 h-4 rounded accent-[#087F78] border-[#C9D3CE] focus:ring-[#087F78] cursor-pointer shrink-0"
                             aria-label={`Mark ${item.name} as ready`}
                           />
-                          <div className="flex-1 space-y-1">
+                          <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <label
-                                htmlFor={`doc-check-${item.id}`}
-                                className={`text-xs sm:text-sm font-bold cursor-pointer ${
+                              <span
+                                className={`text-xs sm:text-sm font-semibold ${
                                   isChecked
-                                    ? 'line-through text-slate-500 dark:text-slate-400'
-                                    : 'text-slate-900 dark:text-slate-100'
+                                    ? 'line-through text-[#5A6778] dark:text-[#8EA3B8]'
+                                    : 'text-[#0B2035] dark:text-[#EDF2F6]'
                                 }`}
                               >
                                 {item.name}
-                              </label>
+                              </span>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 {renderRequirementBadge(item.requirement_type)}
                                 <Badge
                                   variant={item.is_mandatory ? 'danger' : 'neutral'}
-                                  size="sm"
+                                  size="xs"
                                 >
                                   {item.is_mandatory
                                     ? t('planner.mandatoryBadge')
                                     : t('planner.optionalBadge')}
                                 </Badge>
                                 {item.is_conditional && (
-                                  <Badge variant="warning" size="sm">
+                                  <Badge variant="warning" size="xs">
                                     {t('planner.conditionalBadge')}
                                   </Badge>
                                 )}
                               </div>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] leading-relaxed">
                               {item.description}
                             </p>
                             {item.condition_description && (
-                              <p className="text-[11px] text-amber-800 dark:text-amber-300 font-medium bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 rounded-md border border-amber-200 dark:border-amber-900/60">
-                                ⚠️ {item.condition_description}
+                              <p className="text-[11px] text-[#8A5A12] dark:text-[#F0C878] font-medium bg-[#FBF4E6] dark:bg-[#2F230E]/60 px-2.5 py-1 rounded-md border border-[#EAD09B] dark:border-[#5C441A]">
+                                Condition: {item.condition_description}
                               </p>
                             )}
                             {item.notes && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                                ℹ️ {item.notes}
+                              <p className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+                                Note: {item.notes}
                               </p>
                             )}
                           </div>
-                        </div>
+                        </label>
                       )
                     })}
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <Alert variant="neutral" title="Official Checklist Status">
-                    <p className="text-xs leading-relaxed">
-                      {t('planner.unverifiedChecklistNotice')}
-                    </p>
-                  </Alert>
-                </div>
+                <Alert variant="info" title="Official checklist status">
+                  <p className="text-xs leading-relaxed">
+                    {t('planner.unverifiedChecklistNotice')}
+                  </p>
+                </Alert>
               )}
             </div>
           </div>

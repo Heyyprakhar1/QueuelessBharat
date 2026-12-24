@@ -305,4 +305,16 @@ export interface TranslationDictionary {
     planVisitBtn: string
   }
   categories: Record<string, string>
+  routing: {
+    skipToMain: string
+    backToCitizen: string
+    notFoundTitle: string
+    notFoundDesc: string
+    unauthorizedTitle: string
+    unauthorizedSignInBtn: string
+    facilityPortalLabel: string
+    controlCenterLabel: string
+    citizenPortalLabel: string
+    restoringSession: string
+  }
 }

@@ -10,7 +10,15 @@ interface GoogleIdCredentialResponse {
 
 declare global {
   interface Window {
-    google?: any
+    google?: {
+      accounts?: {
+        id: {
+          initialize: (cfg: Record<string, unknown>) => void
+          renderButton: (el: HTMLElement, cfg: Record<string, unknown>) => void
+          prompt: () => void
+        }
+      }
+    }
     __queless_simulate_google_auth?: (idToken: string) => Promise<void>
   }
 }
@@ -50,22 +58,18 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
     }
   }, [onSuccess, onError])
 
-  // Load Google Identity Services script
   useEffect(() => {
     if (typeof window === 'undefined') return
-
     if (window.google?.accounts?.id) {
       setScriptLoaded(true)
       return
     }
-
     const existingScript = document.getElementById('google-gsi-client')
     if (existingScript) {
       existingScript.addEventListener('load', () => setScriptLoaded(true))
       existingScript.addEventListener('error', () => setScriptError(true))
       return
     }
-
     const script = document.createElement('script')
     script.id = 'google-gsi-client'
     script.src = 'https://accounts.google.com/gsi/client'
@@ -76,16 +80,14 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
     document.head.appendChild(script)
   }, [])
 
-  // Initialize and render GIS button when script & client_id are available
   useEffect(() => {
     if (!scriptLoaded || !clientId || !containerRef.current) return
-
     try {
-      window.google?.accounts.id.initialize({
+      window.google?.accounts?.id.initialize({
         client_id: clientId,
         callback: (response: GoogleIdCredentialResponse) => {
           if (response?.credential) {
-            onSuccess(response.credential)
+            void onSuccess(response.credential)
           } else {
             onError('Google authentication did not return a valid credential.')
           }
@@ -93,10 +95,8 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
         auto_select: false,
         cancel_on_tap_outside: true,
       })
-
-      // Clear previous buttons before rendering
       containerRef.current.innerHTML = ''
-      window.google?.accounts.id.renderButton(containerRef.current, {
+      window.google?.accounts?.id.renderButton(containerRef.current, {
         type: 'standard',
         theme: 'outline',
         size: 'large',
@@ -111,7 +111,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
 
   if (scriptError) {
     return (
-      <Alert variant="error" title="Network Error">
+      <Alert variant="error" title="Network error">
         Could not load Google Identity Services library. Please check your internet connection or ad-blocker.
       </Alert>
     )
@@ -119,17 +119,12 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* If Client ID is missing, show configuration-required warning banner */}
       {!clientId && (
-        <Alert
-          variant="warning"
-          title={t('authModal.configRequiredTitle')}
-        >
+        <Alert variant="warning" title={t('authModal.configRequiredTitle')}>
           {t('authModal.configRequiredDesc')}
         </Alert>
       )}
 
-      {/* Container where Google GIS renders its official iframe/button */}
       {clientId && (
         <div
           id="google-signin-btn-container"
@@ -140,7 +135,6 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
         />
       )}
 
-      {/* Accessible native fallback / trigger button */}
       <div className="flex flex-col items-center">
         <Button
           id="btn-google-signin-fallback"
@@ -159,9 +153,9 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
               window.google.accounts.id.prompt()
             }
           }}
-          className="w-full sm:w-80 justify-center border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-100 font-medium text-xs sm:text-sm py-2.5 rounded-xl shadow-2xs"
+          className="w-full sm:w-80 text-xs sm:text-sm"
         >
-          <svg className="w-4 h-4 mr-2" viewBox="0 0 24 24">
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="#4285F4"
               d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -179,7 +173,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
             />
           </svg>
-          {t('authModal.continueGoogleFallback')}
+          <span>{t('authModal.continueGoogleFallback')}</span>
         </Button>
       </div>
     </div>

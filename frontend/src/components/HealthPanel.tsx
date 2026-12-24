@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useLanguage } from '../i18n'
 import type { HealthResponse } from '../types/health'
+import { Alert, Button, Card } from './ui'
 
 interface HealthPanelProps {
   health: HealthResponse | null
@@ -21,84 +22,92 @@ export const HealthPanel: React.FC<HealthPanelProps> = ({
   const isHealthy = health?.status === 'ok' && health?.database === 'connected'
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 text-slate-900 dark:text-slate-100">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
+    <Card className="space-y-5">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
             {t('health.title')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8] mt-0.5">
             {t('health.subtitle')}
           </p>
         </div>
-        <button
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
           onClick={onCheckHealth}
           disabled={healthLoading}
-          className="inline-flex items-center px-4 py-2 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 transition cursor-pointer shadow-xs"
         >
           {healthLoading ? t('health.checkingBtn') : t('health.refreshBtn')}
-        </button>
+        </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-100 dark:border-slate-700/60">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 rounded-lg p-4 border border-[#D8E0DC] dark:border-[#1E354D] space-y-1.5">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8] block">
             {t('health.apiService')}
           </span>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             <span
-              className={`w-3 h-3 rounded-full ${
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                 isHealthy
-                  ? 'bg-emerald-500'
+                  ? 'bg-[#079455]'
                   : healthError
-                    ? 'bg-rose-500'
-                    : 'bg-amber-500'
+                    ? 'bg-[#D92D20]'
+                    : 'bg-[#D99B45]'
               }`}
+              aria-hidden="true"
             />
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
-              {healthError ? t('health.unreachable') : health?.status === 'ok' ? t('health.healthy') : t('health.degraded')}
+            <span className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+              {healthError
+                ? t('health.unreachable')
+                : health?.status === 'ok'
+                  ? t('health.healthy')
+                  : t('health.degraded')}
             </span>
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-100 dark:border-slate-700/60">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+        <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 rounded-lg p-4 border border-[#D8E0DC] dark:border-[#1E354D] space-y-1.5">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8] block">
             {t('health.dbService')}
           </span>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             <span
-              className={`w-3 h-3 rounded-full ${
-                health?.database === 'connected' ? 'bg-emerald-500' : 'bg-rose-500'
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                health?.database === 'connected' ? 'bg-[#079455]' : 'bg-[#D92D20]'
               }`}
+              aria-hidden="true"
             />
-            <span className="font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
               {health?.database === 'connected' ? t('health.connected') : t('health.unreachable')}
             </span>
           </div>
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-100 dark:border-slate-700/60">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1">
+        <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 rounded-lg p-4 border border-[#D8E0DC] dark:border-[#1E354D] space-y-1.5">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8] block">
             {t('health.env')}
           </span>
-          <div className="font-semibold text-slate-900 dark:text-slate-100 capitalize">
+          <div className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6] capitalize">
             {health?.environment || 'Unknown'}
           </div>
         </div>
       </div>
 
       {healthError && (
-        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300 text-sm mb-4">
-          <strong>Connection Error:</strong> {healthError}. Ensure backend is running.
-        </div>
+        <Alert variant="error" title="Connection error">
+          {healthError}. Ensure backend is running.
+        </Alert>
       )}
 
-      <div className="text-xs text-slate-400 dark:text-slate-500 flex items-center justify-between">
+      <div className="text-xs text-[#5A6778] dark:text-[#8EA3B8] flex flex-wrap items-center justify-between gap-2 tabular-nums">
         <span>{t('health.autoPolling')}</span>
         {lastChecked && (
           <span>{t('health.lastChecked', { time: lastChecked.toLocaleTimeString() })}</span>
         )}
       </div>
-    </div>
+    </Card>
   )
 }

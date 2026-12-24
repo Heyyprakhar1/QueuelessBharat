@@ -7,7 +7,7 @@ import type {
   Service,
   UserQueueStatusResponse,
 } from '../types/queue'
-import { Alert, Badge, EmptyState } from './ui'
+import { Alert, Badge, Button, Card, EmptyState, Select } from './ui'
 
 interface OperatorDeskProps {
   currentUser: User | null
@@ -42,12 +42,10 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
   const isOperatorOrAdmin =
     currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN'
 
-  // Resolve active session (if any currently seated / in-service)
   const activeSession: QueueSession | null =
     deskData?.active_session ||
     (userStatus?.session.status === 'IN_SERVICE' ? userStatus.session : null)
 
-  // Resolve waiting queue
   const waitingSessions: QueueSession[] =
     deskData?.waiting_sessions ||
     (userStatus?.session.status === 'WAITING' ? [userStatus.session] : [])
@@ -55,15 +53,12 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
   const nextWaitingSession: QueueSession | null =
     waitingSessions.length > 0 ? waitingSessions[0] : null
 
-  // Determine button enabled states
-  // Start is enabled if authorized, not loading, desk is not occupied, and someone is waiting
   const canStartService =
     isOperatorOrAdmin &&
     !citizenLoading &&
     !activeSession &&
     Boolean(nextWaitingSession || userStatus?.session.status === 'WAITING')
 
-  // Complete is enabled if authorized, not loading, and desk is currently occupied
   const canCompleteService =
     isOperatorOrAdmin &&
     !citizenLoading &&
@@ -76,14 +71,14 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
     'Assigned Service Counter'
 
   return (
-    <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 bg-slate-50 dark:bg-slate-900/60 space-y-4">
-      {/* 1. Header with Role & Assignment Notice */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
-        <div>
-          <div className="flex items-center space-x-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+    <Card className="space-y-5 min-w-0 overflow-hidden">
+      {/* Header with Role & Assignment */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-[#D8E0DC] dark:border-[#1E354D]">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
               {t('operator.heading')}
-            </span>
+            </h2>
             <Badge
               id="operator-role-indicator"
               variant={isOperatorOrAdmin ? 'success' : 'warning'}
@@ -95,86 +90,90 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
                 : t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })}
             </Badge>
           </div>
-          <div className="text-xs font-medium text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-1.5">
-            <span className="text-slate-400">Desk Service:</span>
-            <strong className="text-blue-700 dark:text-blue-400">{activeServiceTitle}</strong>
+          <div className="text-xs text-[#5A6778] dark:text-[#8EA3B8] flex flex-wrap items-center gap-1.5">
+            <span>Desk service:</span>
+            <strong className="text-[#087F78] dark:text-[#2BB5AC] font-semibold">
+              {activeServiceTitle}
+            </strong>
           </div>
         </div>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+
+        <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
           {t('operator.advancesNotice')}
         </span>
       </div>
 
-      {/* Service Selector if unassigned or admin */}
+      {/* Service Selector for Admins / Unassigned */}
       {!currentUser?.assigned_service_id && services && services.length > 0 && onSelectService && (
-        <div className="p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-slate-600 dark:text-slate-300">
-            Select Active Service Desk:
-          </span>
-          <select
+        <div className="p-3 rounded-lg bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <label
+            htmlFor="operator-service-select"
+            className="font-medium text-[#344054] dark:text-[#C4D1DE] shrink-0"
+          >
+            Active service desk
+          </label>
+          <Select
             id="operator-service-select"
             value={selectedServiceId || ''}
             onChange={(e) => onSelectService(e.target.value)}
-            className="text-xs border border-slate-300 dark:border-slate-600 rounded px-2 py-1 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="sm:max-w-sm text-xs py-1.5"
           >
             {services.map((svc) => (
               <option key={svc.id} value={svc.id}>
                 {svc.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
 
-      {/* 2. Active Participant / Current Desk State */}
-      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 space-y-2">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-          Current Counter Status
+      {/* Current Counter Status */}
+      <div className="p-4 sm:p-5 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-2.5">
+        <div className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+          Current counter status
         </div>
         {activeSession ? (
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Badge variant="success" size="sm" dot>
                 COUNTER ACTIVE: IN SERVICE
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                Serving now
-              </span>
+              </Badge>
+              <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">Serving now</span>
             </div>
             <div className="flex items-baseline justify-between gap-2">
-              <div className="text-base font-bold text-slate-900 dark:text-slate-100">
+              <div className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6] truncate">
                 {activeSession.user_id || 'Citizen Participant'}
               </div>
-              <div className="font-mono text-xs font-bold text-blue-700 dark:text-blue-400">
+              <div className="font-mono text-xs font-semibold text-[#087F78] dark:text-[#2BB5AC] tabular-nums shrink-0">
                 {activeSession.position
                   ? `#Q-${String(activeSession.position).padStart(3, '0')}`
                   : `TK-${activeSession.id.slice(0, 6).toUpperCase()}`}
               </div>
             </div>
-            <div className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
-              Session Ref: {activeSession.id}
+            <div className="text-[11px] font-mono text-[#5A6778] dark:text-[#8EA3B8] tabular-nums">
+              Session ref: {activeSession.id}
             </div>
           </div>
         ) : (
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <p className="text-sm font-medium text-[#0B2035] dark:text-[#EDF2F6]">
               {t('operator.noParticipantTitle')}
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
               {t('operator.noParticipantDesc')}
             </p>
           </div>
         )}
       </div>
 
-      {/* 3. Waiting Queue Section */}
+      {/* Waiting Queue */}
       {(deskData || waitingSessions.length > 0) && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-            <span>Waiting in Queue ({waitingSessions.length})</span>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-[#344054] dark:text-[#C4D1DE]">
+            <span className="tabular-nums">Waiting in queue ({waitingSessions.length})</span>
             {waitingSessions.length > 0 && (
-              <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 lowercase">
-                next in line: {nextWaitingSession?.user_id || 'Citizen'}
+              <span className="text-[#5A6778] dark:text-[#8EA3B8]">
+                Next: {nextWaitingSession?.user_id || 'Citizen'}
               </span>
             )}
           </div>
@@ -188,7 +187,7 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
           ) : (
             <div
               id="operator-waiting-queue-list"
-              className="space-y-1.5 max-h-52 overflow-y-auto pr-1"
+              className="space-y-2 max-h-64 overflow-y-auto pr-1"
             >
               {waitingSessions.map((session, idx) => {
                 const position = session.position ?? idx + 1
@@ -196,33 +195,35 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
                 return (
                   <div
                     key={session.id}
-                    className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-lg bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="flex items-center space-x-2 truncate">
-                      <span className="font-mono font-bold text-xs text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 px-1.5 py-0.5 rounded border border-blue-200 dark:border-blue-900 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono font-semibold text-xs text-[#087F78] dark:text-[#2BB5AC] bg-[#E6F4F2] dark:bg-[#0D3333] px-1.5 py-0.5 rounded border border-[#B7DFDB] dark:border-[#1C5552] shrink-0 tabular-nums">
                         {tokenDisplay}
                       </span>
-                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                      <span className="font-medium text-[#0B2035] dark:text-[#EDF2F6] truncate">
                         {session.user_id || 'Citizen Participant'}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-400 truncate">
+                      <span className="text-[11px] font-mono text-[#5A6778] dark:text-[#8EA3B8] truncate hidden sm:inline tabular-nums">
                         ({session.id.slice(0, 8)})
                       </span>
                     </div>
 
-                    <div className="flex items-center space-x-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <Badge variant="warning" size="xs">
                         WAITING
                       </Badge>
                       {isOperatorOrAdmin && !activeSession && idx === 0 && (
-                        <button
+                        <Button
                           type="button"
+                          variant="success"
+                          size="sm"
                           onClick={() => onStartService(session.id)}
                           disabled={citizenLoading}
-                          className="px-2 py-0.5 text-[11px] font-semibold rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                          className="text-[11px] py-1 px-2.5 h-auto"
                         >
-                          Call In
-                        </button>
+                          Call in
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -233,11 +234,13 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
         </div>
       )}
 
-      {/* 4. Action Controls */}
-      <div className="flex flex-wrap items-center gap-3 pt-1">
-        <button
+      {/* Action Controls */}
+      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+        <Button
           id="btn-operator-start"
           type="button"
+          variant="success"
+          size="sm"
           onClick={() => onStartService(nextWaitingSession?.id)}
           disabled={!canStartService}
           title={
@@ -245,13 +248,14 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
               ? t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })
               : undefined
           }
-          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.callIntoService')}
-        </button>
-        <button
+        </Button>
+        <Button
           id="btn-operator-complete"
           type="button"
+          variant="primary"
+          size="sm"
           onClick={() => onCompleteService(activeSession?.id)}
           disabled={!canCompleteService}
           title={
@@ -259,31 +263,27 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
               ? t('operator.restricted', { role: currentUser?.role || 'Unauthenticated' })
               : undefined
           }
-          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-700 text-white hover:bg-blue-800 active:bg-blue-900 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.finishService')}
-        </button>
-        <button
+        </Button>
+        <Button
           id="btn-operator-refresh"
           type="button"
+          variant="outline"
+          size="sm"
           onClick={onRefreshStatus}
           disabled={citizenLoading}
-          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-750 transition cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 shadow-2xs"
         >
           {t('operator.manualRefresh')}
-        </button>
+        </Button>
       </div>
 
-      {/* 5. Feedback Notice */}
       {operatorMessage && (
-        <Alert
-          id="operator-message"
-          variant={operatorIsError ? 'error' : 'success'}
-        >
+        <Alert id="operator-message" variant={operatorIsError ? 'error' : 'success'}>
           {operatorMessage}
         </Alert>
       )}
-    </div>
+    </Card>
   )
 }
 

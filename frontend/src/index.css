@@ -3,76 +3,141 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Slate neutral extensions */
-  --color-slate-750: #26354a;
-  --color-slate-850: #172033;
+  /* QueuelessBharat Brand Tokens */
+  --color-qb-navy: #0b2035;
+  --color-qb-navy-hover: #13304d;
+  --color-qb-navy-soft: #e8eef4;
+  --color-qb-teal: #087f78;
+  --color-qb-teal-hover: #066761;
+  --color-qb-teal-dark: #2bb5ac;
+  --color-qb-teal-soft: #e6f4f2;
+  --color-qb-ivory: #f8faf7;
+  --color-qb-slate: #344054;
+  --color-qb-saffron: #d99b45;
+  --color-qb-saffron-soft: #fbf4e6;
 
-  /* Ashoka Navy Civic Brand Palette */
-  --color-civic-navy-50: #f0f4f9;
-  --color-civic-navy-100: #d9e2ec;
-  --color-civic-navy-200: #bcccdc;
-  --color-civic-navy-300: #9fb3c8;
-  --color-civic-navy-400: #829ab1;
-  --color-civic-navy-500: #627d98;
-  --color-civic-navy-600: #486581;
-  --color-civic-navy-700: #334e68;
-  --color-civic-navy-800: #1b3554;
-  --color-civic-navy-900: #0b2545;
-  --color-civic-navy-950: #06152b;
-
-  /* Indian Civic Accents */
-  --color-civic-saffron: #ff9933;
-  --color-civic-saffron-muted: #ea580c;
-  --color-civic-saffron-subtle: #fff7ed;
-
-  --color-civic-green: #138808;
-  --color-civic-green-muted: #15803d;
-  --color-civic-green-subtle: #f0fdf4;
-
-  --color-civic-ashoka: #000080;
+  /* Compatibility aliases for subtle dark surfaces */
+  --color-slate-750: #23364b;
+  --color-slate-850: #112236;
 
   /* Semantic Dynamic Surfaces */
-  --color-surface-bg: var(--color-surface-bg);
-  --color-surface-card: var(--color-surface-card);
-  --color-surface-card-subtle: var(--color-surface-card-subtle);
-  --color-surface-border: var(--color-surface-border);
-  --color-surface-border-subtle: var(--color-surface-border-subtle);
-  --color-surface-border-strong: var(--color-surface-border-strong);
+  --color-surface-bg: var(--qb-bg);
+  --color-surface-card: var(--qb-surface);
+  --color-surface-card-subtle: var(--qb-surface-subtle);
+  --color-surface-border: var(--qb-border);
+  --color-surface-border-subtle: var(--qb-border-subtle);
+  --color-surface-border-strong: var(--qb-border-strong);
 }
 
 :root {
-  font-family: 'Inter', 'Noto Sans Devanagari', 'Kohinoor Devanagari', 'Devanagari Sangam MN', 'Nirmala UI', 'Mangal', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-family:
+    'Inter',
+    'Noto Sans Devanagari',
+    'Kohinoor Devanagari',
+    'Devanagari Sangam MN',
+    'Nirmala UI',
+    'Mangal',
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
   color-scheme: light;
 
-  /* Light Theme Surface and Contrast Tokens */
-  --color-surface-bg: #f8fafc;
-  --color-surface-card: #ffffff;
-  --color-surface-card-subtle: #f8fafc;
-  --color-surface-border: #e2e8f0;
-  --color-surface-border-subtle: #f1f5f9;
-  --color-surface-border-strong: #cbd5e1;
-  --color-ring-focus: #1d4ed8;
-  --color-ring-offset: #ffffff;
+  /* Light Theme Tokens */
+  --qb-bg: #f8faf7;
+  --qb-surface: #ffffff;
+  --qb-surface-subtle: #f1f4f0;
+  --qb-surface-inset: #e9eeea;
+  --qb-border: #d8e0dc;
+  --qb-border-subtle: #e7ece9;
+  --qb-border-strong: #b9c5c0;
+  --qb-text: #0b2035;
+  --qb-text-secondary: #344054;
+  --qb-text-muted: #5a6778;
+  --qb-accent: #087f78;
+  --qb-accent-hover: #066761;
+  --qb-saffron: #d99b45;
+  --qb-ring: #087f78;
+  --qb-ring-offset: #ffffff;
 }
 
 :root.dark,
 .dark {
   color-scheme: dark;
 
-  /* Dark Theme Surface and Contrast Tokens */
-  --color-surface-bg: #0b1120;
-  --color-surface-card: #0f172a;
-  --color-surface-card-subtle: #172033;
-  --color-surface-border: #1e293b;
-  --color-surface-border-subtle: #334155;
-  --color-surface-border-strong: #475569;
-  --color-ring-focus: #3b82f6;
-  --color-ring-offset: #0f172a;
+  /* Dark Theme Tokens */
+  --qb-bg: #071320;
+  --qb-surface: #0d1e30;
+  --qb-surface-subtle: #12273d;
+  --qb-surface-inset: #19314a;
+  --qb-border: #1e354d;
+  --qb-border-subtle: #162b40;
+  --qb-border-strong: #2d4a66;
+  --qb-text: #edf2f6;
+  --qb-text-secondary: #c4d1de;
+  --qb-text-muted: #8ea3b8;
+  --qb-accent: #2bb5ac;
+  --qb-accent-hover: #42c9c0;
+  --qb-saffron: #d99b45;
+  --qb-ring: #2bb5ac;
+  --qb-ring-offset: #0d1e30;
 }
 
+html,
 body {
   margin: 0;
   min-height: 100vh;
+  background-color: var(--qb-bg);
+  color: var(--qb-text);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Numeric alignment for queue metrics & tables */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Quiet restrained top brand hairline */
+.qb-brand-rule {
+  height: 2px;
+  width: 100%;
+  background: linear-gradient(90deg, #0b2035 0%, #087f78 62%, #d99b45 100%);
+}
+
+:root.dark .qb-brand-rule,
+.dark .qb-brand-rule {
+  background: linear-gradient(90deg, #1b3c5c 0%, #2bb5ac 62%, #d99b45 100%);
+}
+
+/* Accessible skip link */
+.skip-to-main {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  background-color: #0b2035;
+  color: #f8faf7;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 0 0 0.5rem 0;
+}
+.skip-to-main:focus {
+  left: 0;
+  outline: 2px solid #087f78;
+  outline-offset: 2px;
+}
+
+/* Hide scrollbars cleanly on horizontal mobile tab strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Accessible prefers-reduced-motion treatment */
@@ -85,54 +150,4 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Subtle Indian Civic Tricolour Ambient Mesh Treatment */
-.civic-tricolour-mesh {
-  background-color: #f8fafc;
-  background-image:
-    radial-gradient(at 95% 5%, rgba(255, 153, 51, 0.045) 0px, transparent 45%),
-    radial-gradient(at 5% 95%, rgba(19, 136, 8, 0.04) 0px, transparent 45%),
-    radial-gradient(at 50% 30%, rgba(59, 130, 246, 0.015) 0px, transparent 50%);
-  background-attachment: fixed;
-}
-
-:root.dark .civic-tricolour-mesh,
-.dark .civic-tricolour-mesh {
-  background-color: #0b1120;
-  background-image:
-    radial-gradient(at 95% 5%, rgba(255, 153, 51, 0.025) 0px, transparent 40%),
-    radial-gradient(at 5% 95%, rgba(19, 136, 8, 0.025) 0px, transparent 40%),
-    radial-gradient(at 50% 30%, rgba(59, 130, 246, 0.015) 0px, transparent 50%);
-  background-attachment: fixed;
-}
-
-/* Refined Tricolour Hairline Ribbon Accent */
-.civic-tricolour-hairline {
-  height: 3px;
-  width: 100%;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 153, 51, 0.75) 0%,
-    rgba(255, 153, 51, 0.4) 30%,
-    rgba(255, 255, 255, 0.2) 48%,
-    rgba(0, 0, 128, 0.5) 50%,
-    rgba(255, 255, 255, 0.2) 52%,
-    rgba(19, 136, 8, 0.4) 70%,
-    rgba(19, 136, 8, 0.75) 100%
-  );
-}
-
-:root.dark .civic-tricolour-hairline,
-.dark .civic-tricolour-hairline {
-  background: linear-gradient(
-    90deg,
-    rgba(255, 153, 51, 0.5) 0%,
-    rgba(255, 153, 51, 0.25) 30%,
-    rgba(148, 163, 184, 0.1) 48%,
-    rgba(96, 165, 250, 0.4) 50%,
-    rgba(148, 163, 184, 0.1) 52%,
-    rgba(19, 136, 8, 0.25) 70%,
-    rgba(19, 136, 8, 0.5) 100%
-  );
 }

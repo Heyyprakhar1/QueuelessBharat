@@ -1,12 +1,25 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { useLanguage } from '../i18n'
-import type { User, UserRole } from '../types/auth'
-import type { Location, Service } from '../types/queue'
-import type { HealthResponse } from '../types/health'
-import { listUsers, activateUser, createPrivilegedUser } from '../api/auth'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { activateUser, createPrivilegedUser, listUsers } from '../api/auth'
 import { fetchHealth } from '../api/health'
 import { fetchServices } from '../api/queue'
+import { useLanguage } from '../i18n'
+import type { User, UserRole } from '../types/auth'
+import type { HealthResponse } from '../types/health'
+import type { Location, Service } from '../types/queue'
 import { HealthPanel } from './HealthPanel'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  DataTableHead,
+  DataTableShell,
+  Dialog,
+  FieldLabel,
+  Input,
+  Select,
+} from './ui'
 
 interface AdminWorkspaceProps {
   currentUser: User
@@ -27,24 +40,20 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 }) => {
   const { t } = useLanguage()
 
-  // Staff management state
   const [users, setUsers] = useState<User[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
   const [userError, setUserError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [filterPendingOnly, setFilterPendingOnly] = useState(false)
 
-  // Service catalog for staff desk assignments
   const [services, setServices] = useState<Service[]>([])
   const [inlineSelectedService, setInlineSelectedService] = useState<Record<string, string>>({})
 
-  // Modal approval confirmation state
   const [approvingUser, setApprovingUser] = useState<User | null>(null)
   const [modalServiceId, setModalServiceId] = useState<string>('')
   const [modalError, setModalError] = useState<string | null>(null)
   const [isApproving, setIsApproving] = useState<boolean>(false)
 
-  // Direct provisioning form state
   const [showProvisionForm, setShowProvisionForm] = useState(false)
   const [newEmail, setNewEmail] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -53,7 +62,6 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [provisionServiceId, setProvisionServiceId] = useState<string>('')
   const [isProvisioning, setIsProvisioning] = useState(false)
 
-  // Internal health & infrastructure diagnostics (authorized admins only)
   const [health, setHealth] = useState<HealthResponse | null>(null)
   const [healthLoading, setHealthLoading] = useState<boolean>(true)
   const [healthError, setHealthError] = useState<string | null>(null)
@@ -75,8 +83,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   }, [])
 
   useEffect(() => {
-    checkHealth()
-    const interval = setInterval(checkHealth, 15000)
+    void checkHealth()
+    const interval = setInterval(() => void checkHealth(), 15000)
     return () => clearInterval(interval)
   }, [checkHealth])
 
@@ -85,12 +93,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       const data = await fetchServices()
       setServices(data)
     } catch {
-      // Best-effort load of services
+      // Best-effort load
     }
   }, [])
 
   useEffect(() => {
-    loadServices()
+    void loadServices()
   }, [loadServices])
 
   const loadUsers = useCallback(async () => {
@@ -107,7 +115,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   }, [])
 
   useEffect(() => {
-    loadUsers()
+    void loadUsers()
   }, [loadUsers])
 
   const openApprovalModal = (user: User) => {
@@ -119,16 +127,13 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   const handleConfirmApproval = async () => {
     if (!approvingUser) return
-
     if (approvingUser.role === 'OPERATOR' && !modalServiceId) {
       setModalError('Please select a valid service desk before approving this operator.')
       return
     }
-
     setIsApproving(true)
     setModalError(null)
     setUserError(null)
-
     try {
       await activateUser(approvingUser.id, modalServiceId || null)
       const targetService = services.find((s) => s.id === modalServiceId)
@@ -159,7 +164,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         password: newPassword,
         full_name: newFullName,
         role: newRole,
-        assigned_service_id: newRole === 'OPERATOR' && provisionServiceId ? provisionServiceId : undefined,
+        assigned_service_id:
+          newRole === 'OPERATOR' && provisionServiceId ? provisionServiceId : undefined,
       })
       setSuccessMessage(t('admin.provisionSuccess'))
       setTimeout(() => setSuccessMessage(null), 4000)
@@ -193,322 +199,333 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   }, [services])
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-8 text-slate-900 dark:text-slate-100">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+    <Card className="space-y-6 min-w-0 overflow-hidden">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
               {t('admin.heading')}
             </h2>
-            <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+            <Badge variant="warning" size="xs">
               {t('admin.badge')}
-            </span>
+            </Badge>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8] mt-0.5">
             {t('admin.subheading')}
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
-          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            {t('admin.loggedInAs')} <strong>{currentUser.full_name || currentUser.email}</strong>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+            {t('admin.loggedInAs')}{' '}
+            <strong className="text-[#0B2035] dark:text-[#EDF2F6]">
+              {currentUser.full_name || currentUser.email}
+            </strong>
           </span>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               onRefreshData()
-              loadUsers()
-              loadServices()
-              checkHealth()
+              void loadUsers()
+              void loadServices()
+              void checkHealth()
             }}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 transition cursor-pointer"
           >
             {t('admin.refreshTelemetry')}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* High-level system KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      {/* System KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-1">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
             {t('admin.marketsCovered')}
           </span>
-          <div className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
+          <div className="text-2xl font-semibold text-[#087F78] dark:text-[#2BB5AC] tabular-nums">
             {cities.length}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('admin.tier1Tier2')}</span>
+          <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+            {t('admin.tier1Tier2')}
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-1">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
             {t('admin.facilitiesActive')}
           </span>
-          <div className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+          <div className="text-2xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] tabular-nums">
             {facilities.length > 0 ? facilities.length : '—'}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
             {t('admin.inSelectedCity', { city: selectedCity })}
           </span>
         </div>
 
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-1">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
             {t('admin.deterministicEngine')}
           </span>
-          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
+          <div className="text-2xl font-semibold text-[#067647] dark:text-[#75E0A7]">
             {t('admin.active')}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('admin.empiricalWeighted')}</span>
+          <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+            {t('admin.empiricalWeighted')}
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-1">
+          <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
             {t('admin.securityRbac')}
           </span>
-          <div className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
+          <div className="text-2xl font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
             {t('admin.strict')}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">{t('admin.bolaEnforced')}</span>
+          <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+            {t('admin.bolaEnforced')}
+          </span>
         </div>
       </div>
 
-      {/* Staff Provisioning & Account Approvals */}
-      <div className="space-y-4 rounded-xl border border-slate-200 dark:border-slate-800 p-5 bg-slate-50/50 dark:bg-slate-800/30">
+      {/* Staff Provisioning & Approvals */}
+      <div className="space-y-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] p-5 bg-[#F8FAF7] dark:bg-[#12273D]/40">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center space-x-2">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
                 {t('admin.staffManagementHeading')}
               </h3>
               {pendingCount > 0 && (
-                <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-amber-500 text-white animate-pulse">
+                <Badge variant="warning" size="xs" className="tabular-nums">
                   {pendingCount}
-                </span>
+                </Badge>
               )}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] mt-0.5">
               {t('admin.staffManagementSubheading')}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setFilterPendingOnly(!filterPendingOnly)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition cursor-pointer ${
-                filterPendingOnly
-                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
             >
-              {filterPendingOnly ? 'Showing Pending Only' : `Show Pending (${pendingCount})`}
-            </button>
-            <button
+              {filterPendingOnly ? 'Showing pending only' : `Show pending (${pendingCount})`}
+            </Button>
+            <Button
               type="button"
+              variant="primary"
+              size="sm"
               onClick={() => setShowProvisionForm(!showProvisionForm)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer"
             >
-              {showProvisionForm ? 'Cancel' : t('admin.provisionStaffBtn')}
-            </button>
+              {showProvisionForm ? t('common.cancel') : t('admin.provisionStaffBtn')}
+            </Button>
           </div>
         </div>
 
-        {/* Success / Error Banners */}
         {successMessage && (
-          <div
-            id="admin-success-banner"
-            className="p-3 text-xs rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 font-medium"
-          >
+          <Alert id="admin-success-banner" variant="success">
             {successMessage}
-          </div>
+          </Alert>
         )}
         {userError && (
-          <div
-            id="admin-error-banner"
-            className="p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
-          >
+          <Alert id="admin-error-banner" variant="error">
             {userError}
-          </div>
+          </Alert>
         )}
 
-        {/* Provision New Staff Form */}
+        {/* Direct Provisioning Form (fixed broken auth.* -> authModal.* keys & explicit labels) */}
         {showProvisionForm && (
           <form
             onSubmit={handleProvision}
-            className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/50 bg-white dark:bg-slate-900 space-y-4"
+            className="p-4 rounded-xl border border-[#B7DFDB] dark:border-[#1C5552] bg-white dark:bg-[#0D1E30] space-y-4"
           >
-            <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            <h4 className="text-xs font-semibold text-[#087F78] dark:text-[#2BB5AC]">
               {t('admin.provisionStaffBtn')}
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('auth.fullNameLabel')}
-                </label>
-                <input
+                <FieldLabel htmlFor="provision-full-name">
+                  {t('authModal.fullNameLabel')}
+                </FieldLabel>
+                <Input
+                  id="provision-full-name"
                   type="text"
                   required
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
                   placeholder="e.g. Officer Sharma"
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('auth.staffEmailLabel')}
-                </label>
-                <input
+                <FieldLabel htmlFor="provision-email">
+                  {t('authModal.staffEmailLabel')}
+                </FieldLabel>
+                <Input
+                  id="provision-email"
                   type="email"
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="officer@morth.gov.in"
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('auth.passwordMinChars')}
-                </label>
-                <input
+                <FieldLabel htmlFor="provision-password">
+                  {t('authModal.passwordMinChars')}
+                </FieldLabel>
+                <Input
+                  id="provision-password"
                   type="password"
                   required
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <FieldLabel htmlFor="provision-role">
                   {t('admin.provisionRoleLabel')}
-                </label>
-                <select
+                </FieldLabel>
+                <Select
+                  id="provision-role"
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value as UserRole)}
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
                   <option value="OPERATOR">OPERATOR</option>
                   <option value="CITIZEN">CITIZEN</option>
-                </select>
+                </Select>
               </div>
             </div>
 
             {newRole === 'OPERATOR' && (
               <div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  Assigned Service Desk Counter
-                </label>
-                <select
+                <FieldLabel htmlFor="provision-service-desk">
+                  Assigned service desk counter
+                </FieldLabel>
+                <Select
+                  id="provision-service-desk"
                   value={provisionServiceId}
                   onChange={(e) => setProvisionServiceId(e.target.value)}
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
-                  <option value="">-- Select Service Desk (Optional for Direct Provisioning) --</option>
+                  <option value="">-- Select service desk (optional) --</option>
                   {services.map((svc) => (
                     <option key={svc.id} value={svc.id}>
                       {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => setShowProvisionForm(false)}
-                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
-                Cancel
-              </button>
-              <button
+                {t('common.cancel')}
+              </Button>
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={isProvisioning}
-                className="px-4 py-1.5 text-xs font-bold rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white transition cursor-pointer"
+                isLoading={isProvisioning}
+                loadingText="Creating..."
               >
-                {isProvisioning ? 'Creating...' : 'Provision Staff Account'}
-              </button>
+                Provision staff account
+              </Button>
             </div>
           </form>
         )}
 
         {/* Users Table */}
-        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
+        <DataTableShell>
+          <DataTable>
+            <DataTableHead>
               <tr>
                 <th className="px-4 py-2.5">{t('admin.colStaffUser')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffEmail')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffRole')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffStatus')}</th>
-                <th className="px-4 py-2.5">Assigned Service Desk</th>
+                <th className="px-4 py-2.5">Assigned service desk</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffAction')}</th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            </DataTableHead>
+            <tbody className="divide-y divide-[#D8E0DC] dark:divide-[#1E354D]">
               {loadingUsers ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                  <td colSpan={6} className="px-4 py-6 text-center text-[#5A6778] dark:text-[#8EA3B8]">
                     Loading accounts...
                   </td>
                 </tr>
               ) : displayedUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                  <td colSpan={6} className="px-4 py-6 text-center text-[#5A6778] dark:text-[#8EA3B8]">
                     {t('admin.noStaffUsers')}
                   </td>
                 </tr>
               ) : (
                 displayedUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">
-                      {u.full_name?.trim() || (u.role === 'OPERATOR' ? 'Operator' : u.role === 'ADMIN' ? 'Administrator' : '—')}
+                  <tr
+                    key={u.id}
+                    className="hover:bg-[#F8FAF7] dark:hover:bg-[#12273D]/50 transition-colors"
+                  >
+                    <td className="px-4 py-2.5 font-medium text-[#0B2035] dark:text-[#EDF2F6]">
+                      {u.full_name?.trim() ||
+                        (u.role === 'OPERATOR'
+                          ? 'Operator'
+                          : u.role === 'ADMIN'
+                            ? 'Administrator'
+                            : '—')}
                     </td>
-                    <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                    <td className="px-4 py-2.5 text-[#5A6778] dark:text-[#8EA3B8] font-mono text-[11px]">
                       {u.email}
                     </td>
                     <td className="px-4 py-2.5">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      <Badge
+                        variant={
                           u.role === 'ADMIN'
-                            ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300'
+                            ? 'navy'
                             : u.role === 'OPERATOR'
-                              ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                        }`}
+                              ? 'primary'
+                              : 'neutral'
+                        }
+                        size="xs"
                       >
                         {u.role}
-                      </span>
+                      </Badge>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 whitespace-nowrap">
                       {u.is_active ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <Badge variant="success" size="xs" dot className="whitespace-nowrap">
                           {t('admin.statusActive')}
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                        <Badge variant="warning" size="xs" dot className="whitespace-nowrap">
                           {t('admin.statusPending')}
-                        </span>
+                        </Badge>
                       )}
                     </td>
                     <td className="px-4 py-2.5">
                       {u.assigned_service_id ? (
-                        <div className="flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span>
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {serviceLookup.get(u.assigned_service_id) || u.assigned_service_id}
-                          </span>
-                        </div>
+                        <span className="font-medium text-[#0B2035] dark:text-[#EDF2F6]">
+                          {serviceLookup.get(u.assigned_service_id) || u.assigned_service_id}
+                        </span>
                       ) : !u.is_active ? (
-                        <select
+                        <Select
                           id={`select-service-${u.id}`}
                           data-testid={`select-service-${u.id}`}
+                          aria-label={`Assign service desk for ${u.email}`}
                           value={inlineSelectedService[u.id] || ''}
                           onChange={(e) =>
                             setInlineSelectedService((prev) => ({
@@ -516,32 +533,34 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                               [u.id]: e.target.value,
                             }))
                           }
-                          className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded px-2 py-1 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                          className="text-xs py-1 px-2"
                         >
-                          <option value="">Select Service Desk...</option>
+                          <option value="">Select service desk...</option>
                           {services.map((svc) => (
                             <option key={svc.id} value={svc.id}>
                               {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       ) : (
-                        <span className="text-slate-400 text-[11px]">—</span>
+                        <span className="text-[#5A6778] dark:text-[#8EA3B8]">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 whitespace-nowrap">
                       {!u.is_active ? (
-                        <button
+                        <Button
                           type="button"
                           id={`btn-approve-${u.id}`}
                           data-testid={`btn-approve-${u.id}`}
+                          variant="success"
+                          size="sm"
                           onClick={() => openApprovalModal(u)}
-                          className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
+                          className="text-[11px] py-1 px-2.5 h-auto whitespace-nowrap"
                         >
                           {t('admin.approveStaffBtn')}
-                        </button>
+                        </Button>
                       ) : (
-                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
+                        <span className="text-[#067647] dark:text-[#75E0A7] font-medium text-[11px]">
                           Active
                         </span>
                       )}
@@ -550,21 +569,22 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 ))
               )}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </DataTableShell>
       </div>
 
-      {/* Facilities Table in Current City */}
+      {/* Configured Facilities Table */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
             {t('admin.configuredFacilities', { city: selectedCity })}
           </h3>
-          <select
+          <Select
+            aria-label="Filter facilities by city"
             value={selectedCity}
             onChange={(e) => onSelectCity(e.target.value)}
             disabled={cities.length === 0}
-            className="text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-auto min-w-[140px] text-xs py-1.5"
           >
             {cities.length === 0 ? (
               <option value="" disabled>
@@ -577,156 +597,177 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 </option>
               ))
             )}
-          </select>
+          </Select>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
+        <DataTableShell>
+          <DataTable>
+            <DataTableHead>
               <tr>
                 <th className="px-4 py-2.5">{t('admin.colFacility')}</th>
                 <th className="px-4 py-2.5">{t('admin.colCategory')}</th>
                 <th className="px-4 py-2.5">{t('admin.colAddress')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStatus')}</th>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {facilities.map((fac) => (
-                <tr key={fac.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-2.5 font-semibold text-slate-900 dark:text-slate-100">{fac.name}</td>
-                  <td className="px-4 py-2.5 capitalize text-slate-700 dark:text-slate-300">
-                    {t(`categories.${fac.category}`) !== `categories.${fac.category}`
-                      ? t(`categories.${fac.category}`)
-                      : fac.category.replace(/_/g, ' ')}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400">{fac.address}</td>
-                  <td className="px-4 py-2.5">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-                      {fac.status}
-                    </span>
+            </DataTableHead>
+            <tbody className="divide-y divide-[#D8E0DC] dark:divide-[#1E354D]">
+              {facilities.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-6 text-center text-[#5A6778] dark:text-[#8EA3B8]">
+                    No registered facilities in {selectedCity}.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                facilities.map((fac) => (
+                  <tr
+                    key={fac.id}
+                    className="hover:bg-[#F8FAF7] dark:hover:bg-[#12273D]/50 transition-colors"
+                  >
+                    <td className="px-4 py-2.5 font-medium text-[#0B2035] dark:text-[#EDF2F6]">
+                      {fac.name}
+                    </td>
+                    <td className="px-4 py-2.5 capitalize text-[#344054] dark:text-[#C4D1DE]">
+                      {t(`categories.${fac.category}`) !== `categories.${fac.category}`
+                        ? t(`categories.${fac.category}`)
+                        : fac.category.replace(/_/g, ' ')}
+                    </td>
+                    <td className="px-4 py-2.5 text-[#5A6778] dark:text-[#8EA3B8]">{fac.address}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge
+                        variant={fac.status?.toUpperCase() === 'ACTIVE' ? 'success' : 'neutral'}
+                        size="xs"
+                      >
+                        {fac.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
-          </table>
-        </div>
+          </DataTable>
+        </DataTableShell>
       </div>
 
-      {/* Infrastructure Health & Diagnostics (Admin Workspace Only) */}
-      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+      {/* Infrastructure Health & Diagnostics */}
+      <div className="pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D]">
         <HealthPanel
           health={health}
           healthLoading={healthLoading}
           healthError={healthError}
           lastChecked={lastChecked}
-          onCheckHealth={checkHealth}
+          onCheckHealth={() => void checkHealth()}
         />
       </div>
 
-      {/* Operator Approval & Service Assignment Confirmation Modal */}
-      {approvingUser && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="approval-modal-title"
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4"
-        >
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full overflow-hidden text-slate-900 dark:text-slate-100">
-            <div className="civic-tricolour-hairline" />
-            <div className="p-6 space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h3 id="approval-modal-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  Approve Staff Operator & Assign Service Desk
-                </h3>
-                <button
-                  type="button"
-                  id="btn-close-approval-modal"
-                  onClick={() => setApprovingUser(null)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 font-bold text-xl cursor-pointer p-1"
-                >
-                  &times;
-                </button>
+      {/* Accessible Operator Approval Modal */}
+      <Dialog
+        isOpen={Boolean(approvingUser)}
+        onClose={() => setApprovingUser(null)}
+        titleId="approval-modal-title"
+        maxWidthClass="max-w-lg"
+      >
+        {approvingUser && (
+          <div className="p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
+              <h3
+                id="approval-modal-title"
+                className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]"
+              >
+                Approve Staff Operator &amp; Assign Service Desk
+              </h3>
+              <button
+                type="button"
+                id="btn-close-approval-modal"
+                onClick={() => setApprovingUser(null)}
+                aria-label={t('common.close')}
+                className="p-1.5 rounded-lg text-[#5A6778] hover:text-[#0B2035] hover:bg-[#F1F4F0] dark:text-[#8EA3B8] dark:hover:text-[#EDF2F6] dark:hover:bg-[#12273D] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {modalError && (
+              <Alert id="modal-approval-error" variant="error">
+                {modalError}
+              </Alert>
+            )}
+
+            <div className="p-3.5 rounded-lg bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Operator name:</span>
+                <strong className="text-[#0B2035] dark:text-[#EDF2F6]">
+                  {approvingUser.full_name?.trim() || 'Staff Member'}
+                </strong>
               </div>
-
-              {modalError && (
-                <div
-                  id="modal-approval-error"
-                  className="p-3 text-xs rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 font-medium"
-                >
-                  {modalError}
-                </div>
-              )}
-
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Operator Name:</span>
-                  <strong className="text-slate-900 dark:text-slate-100">
-                    {approvingUser.full_name?.trim() || 'Staff Member'}
-                  </strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Operator Email:</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-300">{approvingUser.email}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Assigned Role:</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300">
-                    {approvingUser.role}
-                  </span>
-                </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Operator email:</span>
+                <span className="font-mono text-[#344054] dark:text-[#C4D1DE]">
+                  {approvingUser.email}
+                </span>
               </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="select-operator-service" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Assign Service Desk Counter <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  id="select-operator-service"
-                  data-testid="select-operator-service"
-                  value={modalServiceId}
-                  onChange={(e) => {
-                    setModalServiceId(e.target.value)
-                    setModalError(null)
-                  }}
-                  className="w-full text-xs border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Select an operational service desk --</option>
-                  {services.map((svc) => (
-                    <option key={svc.id} value={svc.id}>
-                      {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Account activation and service assignment are atomically committed in one database transaction. The operator will be authorized for this queue upon confirmation.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  id="btn-cancel-approval"
-                  onClick={() => setApprovingUser(null)}
-                  disabled={isApproving}
-                  className="px-3.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  id="btn-confirm-approval"
-                  data-testid="btn-confirm-approval"
-                  disabled={isApproving}
-                  onClick={handleConfirmApproval}
-                  className="px-4 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition cursor-pointer flex items-center gap-1.5"
-                >
-                  {isApproving ? 'Activating & Assigning...' : 'Confirm & Activate Operator'}
-                </button>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Assigned role:</span>
+                <Badge variant="primary" size="xs">
+                  {approvingUser.role}
+                </Badge>
               </div>
             </div>
+
+            <div className="space-y-1.5">
+              <FieldLabel htmlFor="select-operator-service">
+                Assign service desk counter <span className="text-[#B42318]">*</span>
+              </FieldLabel>
+              <Select
+                id="select-operator-service"
+                data-testid="select-operator-service"
+                value={modalServiceId}
+                onChange={(e) => {
+                  setModalServiceId(e.target.value)
+                  setModalError(null)
+                }}
+              >
+                <option value="">-- Select an operational service desk --</option>
+                {services.map((svc) => (
+                  <option key={svc.id} value={svc.id}>
+                    {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
+                  </option>
+                ))}
+              </Select>
+              <p className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+                Account activation and service assignment are committed in one database transaction.
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D]">
+              <Button
+                type="button"
+                id="btn-cancel-approval"
+                variant="outline"
+                size="sm"
+                onClick={() => setApprovingUser(null)}
+                disabled={isApproving}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="button"
+                id="btn-confirm-approval"
+                data-testid="btn-confirm-approval"
+                variant="success"
+                size="sm"
+                disabled={isApproving}
+                isLoading={isApproving}
+                loadingText="Activating..."
+                onClick={() => void handleConfirmApproval()}
+              >
+                Confirm &amp; Activate Operator
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </Dialog>
+    </Card>
   )
 }
