@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const BACKEND_URL = 'http://localhost:8001'
+const BACKEND_URL = process.env.E2E_BACKEND_URL || 'http://localhost:8001'
 
 let adminToken: string
 let locationId: string
@@ -89,7 +89,7 @@ async function setupIsolatedServiceWithOperator(request: any, name: string) {
 
 test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
   })
@@ -99,7 +99,7 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     request,
   }) => {
     // 1. Citizen logs in and navigates to Pune Admissions service
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')
@@ -227,7 +227,7 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     )
 
     // 1. Citizen joins isolated queue
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'citizen@queless.gov.in')

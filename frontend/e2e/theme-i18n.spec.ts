@@ -13,7 +13,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
   test('Test 1: Theme toggle switches to dark mode, applies .dark class, and persists in localStorage', async ({
     page,
   }) => {
-    const themeBtn = page.locator('#btn-toggle-theme')
+    const themeBtn = page.locator('#btn-theme-toggle')
     await expect(themeBtn).toBeVisible()
 
     // Default state: light mode (no .dark on html)
@@ -35,7 +35,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await expect(htmlEl).toHaveAttribute('data-theme', 'dark')
 
     // Toggle back to Light Mode
-    await page.locator('#btn-toggle-theme').click()
+    await page.locator('#btn-theme-toggle').click()
     await expect(htmlEl).not.toHaveClass(/dark/)
     await expect(htmlEl).toHaveAttribute('data-theme', 'light')
 
@@ -51,18 +51,16 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await expect(langSelect).toHaveValue('en')
 
     // Verify English UI text
-    await expect(page.locator('h1')).toContainText('Predictable Waiting for Public Services Across India')
-    await expect(page.locator('#btn-open-citizen-access')).toContainText('Citizen Access')
-    await expect(page.locator('#simulation-notice-banner')).toContainText('SIMULATED DEMO DATA')
+    await expect(page.locator('h1')).toContainText('Arrive prepared. Spend less time waiting.')
+    await expect(page.locator('#btn-open-citizen-access')).toContainText('Sign in')
 
     // Switch to Hindi (hi)
     await langSelect.selectOption('hi')
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
 
     // Verify Hindi civic headings and labels
-    await expect(page.locator('h1')).toContainText('पूरे भारत में सार्वजनिक सेवाओं के लिए अनुमानित प्रतीक्षा')
-    await expect(page.locator('#btn-open-citizen-access')).toContainText('नागरिक प्रवेश')
-    await expect(page.locator('#simulation-notice-banner')).toContainText('सिम्युलेटेड डेमो डेटा')
+    await expect(page.locator('h1')).toContainText('तैयार होकर पहुँचें')
+    await expect(page.locator('#btn-open-citizen-access')).toContainText('साइन इन')
 
     // Verify localStorage persistence
     const storedLangHi = await page.evaluate(() => localStorage.getItem('queless_language'))
@@ -72,16 +70,15 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
     await expect(page.locator('#language-select')).toHaveValue('hi')
-    await expect(page.locator('h1')).toContainText('पूरे भारत में सार्वजनिक सेवाओं के लिए अनुमानित प्रतीक्षा')
+    await expect(page.locator('h1')).toContainText('तैयार होकर पहुँचें')
 
     // Switch to Marathi (mr)
     await page.locator('#language-select').selectOption('mr')
     await expect(page.locator('html')).toHaveAttribute('lang', 'mr')
 
     // Verify Marathi civic headings and labels
-    await expect(page.locator('h1')).toContainText('संपूर्ण भारतात सार्वजनिक सेवांसाठी अंदाजित प्रतीक्षा')
-    await expect(page.locator('#btn-open-citizen-access')).toContainText('नागरीक प्रवेश')
-    await expect(page.locator('#simulation-notice-banner')).toContainText('सिम्युलेटेड डेमो डेटा')
+    await expect(page.locator('h1')).toContainText('तयार होऊन पोहोचा')
+    await expect(page.locator('#btn-open-citizen-access')).toContainText('साइन इन')
 
     // Verify localStorage persistence
     const storedLangMr = await page.evaluate(() => localStorage.getItem('queless_language'))
@@ -90,8 +87,8 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     // Switch back to English
     await page.locator('#language-select').selectOption('en')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect(page.locator('h1')).toContainText('Predictable Waiting for Public Services Across India')
-    await expect(page.locator('#btn-open-citizen-access')).toContainText('Citizen Access')
+    await expect(page.locator('h1')).toContainText('Arrive prepared. Spend less time waiting.')
+    await expect(page.locator('#btn-open-citizen-access')).toContainText('Sign in')
   })
 
   test('Test 3: Mobile viewport accommodates theme toggle and language dropdown cleanly', async ({
@@ -100,7 +97,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/')
 
-    const themeBtn = page.locator('#btn-toggle-theme')
+    const themeBtn = page.locator('#btn-theme-toggle')
     const langSelect = page.locator('#language-select')
 
     await expect(themeBtn).toBeVisible()
@@ -112,7 +109,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
 
     // Switch to Hindi on mobile
     await langSelect.selectOption('hi')
-    await expect(page.locator('h1')).toContainText('पूरे भारत में सार्वजनिक सेवाओं के लिए अनुमानित प्रतीक्षा')
+    await expect(page.locator('h1')).toContainText('तैयार होकर पहुँचें')
 
     // Verify horizontal scrolling does not break mobile layout
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth)
@@ -123,13 +120,14 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
   test('Test 4: Switching theme or language does not reset user application state or selected city', async ({
     page,
   }) => {
+    await page.goto('/simulation')
     // 1. Select a non-default city (e.g. Mumbai)
     const citySelect = page.locator('#city-select')
     await citySelect.selectOption('Mumbai')
     await expect(citySelect).toHaveValue('Mumbai')
 
     // 2. Toggle theme to dark mode
-    await page.locator('#btn-toggle-theme').click()
+    await page.locator('#btn-theme-toggle').click()
     await expect(page.locator('html')).toHaveClass(/dark/)
 
     // Verify selected city was not reset
@@ -150,7 +148,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await expect(citySelect).toHaveValue('Mumbai')
 
     // 5. Toggle theme back to light
-    await page.locator('#btn-toggle-theme').click()
+    await page.locator('#btn-theme-toggle').click()
     await expect(page.locator('html')).not.toHaveClass(/dark/)
     await expect(citySelect).toHaveValue('Mumbai')
   })

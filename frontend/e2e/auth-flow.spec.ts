@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const BACKEND_URL = 'http://localhost:8001'
+const BACKEND_URL = process.env.E2E_BACKEND_URL || 'http://localhost:8001'
 
 let adminToken: string
 let locationId: string
@@ -91,7 +91,7 @@ async function loginAsCitizenHelper(
 
 test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
   })
@@ -99,7 +99,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Regression: Logged-out header displays Citizen Access and omits standalone Staff Portal button', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     // 1. Citizen Access button is visible
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
 
@@ -119,7 +119,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 1: Successful login displays identity and role in browser UI', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
     await expect(page.locator('#btn-open-auth')).toHaveCount(0)
 
@@ -153,7 +153,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     page,
     request,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
 
     // 1. Verify signed-out Token Desk state
@@ -163,7 +163,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // 2. Open citizen access modal
     await page.click('#btn-open-citizen-access')
-    await expect(page.getByText('Verified Citizen Entry')).toBeVisible()
+    await expect(page.getByText('Citizen Sign-In')).toBeVisible()
     await expect(page.locator('#btn-google-signin-fallback')).toBeVisible()
 
     // 3. Mock Google OAuth endpoint and trigger simulated Google sign-in
@@ -214,7 +214,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 2: Invalid login credentials display browser-visible error', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
 
@@ -238,7 +238,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Citizen OPD Consultation')
 
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     // Select service and join queue
@@ -265,7 +265,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Citizen RBAC Guard')
 
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -306,7 +306,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     )
 
     // Step 1: Citizen creates a ticket
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -378,7 +378,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     const { serviceId } = await setupIsolatedService(request, 'IDOR BOLA Verification')
 
     // Citizen A joins queue and gets sessionId
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -429,7 +429,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 7: Logout clears session and removes authenticated access', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#auth-user-badge')).toBeVisible()
 
@@ -456,7 +456,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 8: Page refresh restores auth state and identity via HttpOnly refresh cookie without localStorage', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
     await expect(page.locator('#auth-role-badge')).toHaveText('CITIZEN')
@@ -479,7 +479,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 9: Legacy localStorage and sessionStorage auth tokens are purged cleanly on load', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // Inject legacy web storage tokens prior to boot
     await page.evaluate(() => {
@@ -513,7 +513,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     )
 
     // 1. Citizen joins
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -548,8 +548,9 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-operator-complete')
     await expect(page.getByText('No active participant currently seated at this desk')).toBeVisible()
 
-    // 5. Citizen logs back in, and loads their completed ticket
+    // 5. Citizen logs back in on simulation desk, and loads their completed ticket
     await page.click('#btn-logout')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await page.evaluate((sid) => {
       localStorage.setItem('queless_active_session_id', sid!)
@@ -564,7 +565,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 11: Stale session (404) auto-recovers cleanly and allows issuing a new token', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     // Inject a non-existent / stale session ID into localStorage
@@ -605,11 +606,11 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
-    await expect(page.getByText('Google Sign-In Configuration Required')).toBeVisible()
+    await expect(page.getByText('Google Sign-In Unavailable')).toBeVisible()
     await expect(
-      page.getByText('Google OAuth Client ID is not configured on this environment')
+      page.getByText('Google sign-in is not available right now')
     ).toBeVisible()
   })
 
@@ -625,11 +626,11 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
-    await expect(page.getByText('Google Sign-In Configuration Required')).toBeVisible()
+    await expect(page.getByText('Google Sign-In Unavailable')).toBeVisible()
     await expect(
-      page.getByText('Google OAuth Client ID is not configured on this environment')
+      page.getByText('Google sign-in is not available right now')
     ).toBeVisible()
   })
 
@@ -684,12 +685,12 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 15: No duplicate token rendering and clean operator login without citizen token', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     // In citizen view on default tab, exactly one token desk exists in DOM (Column 3)
     await expect(page.locator('#citizen-token-desk-section')).toHaveCount(1)
 
     // Switch to myTokens tab: exactly one token desk exists in DOM (Column 2)
-    await page.click('button:has-text("My Tokens")')
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'My Tokens' }).click()
     await expect(page.locator('#citizen-token-desk-section')).toHaveCount(1)
 
     // Clean login as operator without any citizen token in browser
@@ -714,7 +715,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     request,
   }) => {
     // 1. Unnamed operator displays neutral "Operator"
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'operator@queless.gov.in')
@@ -868,7 +869,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 17: Concurrent 401 API requests coalesce onto a single-flight refresh and retry once', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     // Authenticate as Admin so multiple concurrent dashboard calls run
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
@@ -930,7 +931,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     context,
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
 
     const page2 = await context.newPage()
@@ -954,7 +955,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 19: Explicit session-expired state surfaces when refresh fails after login', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#btn-check-queue')).toBeEnabled()
 
@@ -983,7 +984,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 20: Logout during in-flight refresh and delayed SESSION_UPDATED cannot resurrect session', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#btn-check-queue')).toBeEnabled()
 
@@ -1085,7 +1086,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
   test('Scenario 21: Account switching cannot replay in-flight request under new user credentials', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     let citizenToken = ''
     let adminTokenObserved = ''
     page.on('response', async (resp) => {
@@ -1159,7 +1160,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     page,
     request,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await expect(page.locator('#btn-check-queue')).toBeEnabled()
 
@@ -1230,7 +1231,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizenHelper(page)
     await page.reload()
     await expect(page.locator('#auth-user-badge')).toContainText('Citizen Amit Sharma')
@@ -1243,7 +1244,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     page,
     request,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.click('#btn-open-citizen-access')
     await page.click('#tab-login')
     await page.fill('#input-login-email', 'operator@queless.gov.in')
@@ -1261,7 +1262,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     const revokeResp = await request.post(`${BACKEND_URL}/api/v1/auth/logout`, {
       headers: {
-        Origin: 'http://localhost:5173',
+        Origin: new URL(page.url()).origin,
         'X-CSRF-Token': csrfCookie!.value,
         Cookie: `qb_csrf_token=${csrfCookie!.value}; qb_refresh_token=${refreshCookie!.value}`,
       },

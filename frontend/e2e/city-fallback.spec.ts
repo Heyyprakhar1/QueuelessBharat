@@ -13,7 +13,7 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // Step 1: City dropdown in IndiaDemoExplorer must fall back to the 20 demo cities
     const citySelect = page.locator('#city-select')
@@ -40,7 +40,7 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     const citySelect = page.locator('#city-select')
     await expect(citySelect).toBeVisible()

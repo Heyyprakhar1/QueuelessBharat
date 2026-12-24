@@ -15,7 +15,7 @@ test.describe('QueuelessBharat — M6.1 India Demo Coverage E2E Suite', () => {
   })
 
   test.beforeEach(async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
   })
 
   test('Test 1: Simulation disclaimer banner and DEMO DATA badges are prominently visible', async ({

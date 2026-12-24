@@ -1,80 +1,283 @@
+import { useEffect, useState } from 'react'
 import type React from 'react'
 import { Link } from 'react-router-dom'
-import { CitizenTokenDesk } from '../components/CitizenTokenDesk'
+import { isDevSimulationAllowed } from '../api/directory'
+import {
+  ErrorState,
+  HonestEmptyState,
+  LoadingSkeleton,
+  QueuePassCard,
+} from '../components/citizen'
+import { AlertTriangleIcon } from '../components/citizen/CitizenIcons'
+import { Dialog } from '../components/ui'
 import { useAppState } from '../context/AppStateContext'
-import { useLanguage } from '../i18n'
+import { CITIZEN_COPY, useLanguage } from '../i18n'
 
+/**
+ * Citizen My Tokens page displaying the signature Wayfinder digital queue pass
+ * backed strictly by real authenticated API state (never fabricated tokens).
+ */
 export const CitizenTokensPage: React.FC = () => {
-  const { t } = useLanguage()
+  const { language } = useLanguage()
+  const copy = CITIZEN_COPY[language].tokens
+  const passCopy = CITIZEN_COPY[language].pass
   const {
     currentUser,
+    authStatus,
     openAuthModal,
-    services,
-    selectedServiceId,
-    handleSelectService,
-    citizenName,
-    setCitizenName,
-    citizenEmail,
-    setCitizenEmail,
     activeSessionId,
     userStatus,
     citizenLoading,
     citizenError,
     sessionNotice,
-    clearSessionNotice,
-    handleJoinQueue,
     handleCancelTicket,
     handleDismissTicket,
     loadUserStatus,
   } = useAppState()
 
-  return (
-    <div className="space-y-5 max-w-3xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-[#0B2035] dark:text-[#EDF2F6]">
-            {t('tokenDesk.heading')}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8]">
-            {t('tokenDesk.subheading')}
-          </p>
-        </div>
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false)
 
-        <Link
-          to="/"
-          className="text-xs font-medium text-[#087F78] dark:text-[#2BB5AC] hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] rounded px-1 py-0.5"
-        >
-          &larr; {t('routing.backToCitizen')}
-        </Link>
+  useEffect(() => {
+    document.title = `${copy.heading} — QueuelessBharat`
+  }, [copy.heading])
+
+  const formatUpdated = (iso?: string | null) => {
+    if (!iso) return null
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return null
+    return `${passCopy.lastUpdated}: ${d.toLocaleTimeString(
+      language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN',
+      { hour: '2-digit', minute: '2-digit' }
+    )}`
+  }
+
+  const isActive =
+    userStatus?.session.status === 'WAITING' || userStatus?.session.status === 'IN_SERVICE'
+  const isFinished =
+    userStatus?.session.status === 'COMPLETED' || userStatus?.session.status === 'CANCELLED'
+
+  const devSimAllowed = isDevSimulationAllowed()
+
+  return (
+    <section id="citizen-token-desk-section" className="max-w-2xl mx-auto space-y-6">
+      <div>
+        <h1 className="font-display text-3xl sm:text-[34px] font-medium text-[var(--qb-text)]">
+          {copy.heading}
+        </h1>
+        <p className="text-sm sm:text-[15px] text-[var(--qb-text-secondary)] mt-1">
+          {copy.subtitle}
+        </p>
       </div>
 
-      <section id="citizen-token-desk-section" aria-label={t('tokenPanel.title')}>
-        <CitizenTokenDesk
-          currentUser={currentUser}
-          onOpenSignIn={() => openAuthModal('citizen')}
-          services={services}
-          selectedServiceId={selectedServiceId}
-          onSelectService={handleSelectService}
-          citizenName={citizenName}
-          onChangeCitizenName={setCitizenName}
-          citizenEmail={citizenEmail}
-          onChangeCitizenEmail={setCitizenEmail}
-          activeSessionId={activeSessionId}
-          userStatus={userStatus}
-          citizenLoading={citizenLoading}
-          citizenError={citizenError}
-          sessionNotice={sessionNotice}
-          onClearSessionNotice={clearSessionNotice}
-          selectedDemoServiceId={selectedServiceId}
-          onJoinQueue={() => void handleJoinQueue()}
-          onCancelTicket={() => void handleCancelTicket()}
-          onDismissTicket={handleDismissTicket}
-          onRefreshTicket={() => {
-            if (activeSessionId) void loadUserStatus(activeSessionId)
-          }}
-          compact={false}
+      {authStatus === 'expired' && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <span>{copy.expiredNotice}</span>
+          <button
+            type="button"
+            onClick={() => openAuthModal('citizen')}
+            className="min-h-[40px] px-4 rounded-lg bg-[var(--qb-accent)] text-[var(--qb-accent-ink)] text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            {copy.signInBtn}
+          </button>
+        </div>
+      )}
+
+      {sessionNotice && (
+        <div
+          role="status"
+          className="p-4 rounded-xl bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] text-sm text-[var(--qb-text-secondary)]"
+        >
+          {sessionNotice}
+        </div>
+      )}
+
+      {authStatus === 'restoring' ? (
+        <LoadingSkeleton label={copy.loadingTicket} rows={2} />
+      ) : !currentUser ? (
+        <HonestEmptyState
+          title={copy.signInTitle}
+          description={copy.signInDesc}
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => openAuthModal('citizen')}
+                className="min-h-[44px] px-5 rounded-[10px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-sm font-semibold cursor-pointer"
+              >
+                {copy.signInBtn}
+              </button>
+              <Link
+                to="/discover"
+                className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-sm font-medium text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)]"
+              >
+                {copy.backToDiscover}
+              </Link>
+            </>
+          }
         />
-      </section>
-    </div>
+      ) : !activeSessionId ? (
+        <HonestEmptyState
+          title={copy.emptyTitle}
+          description={copy.emptyDesc}
+          actions={
+            <>
+              <Link
+                to="/discover"
+                className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-sm font-semibold"
+              >
+                {copy.findServiceBtn}
+              </Link>
+              {devSimAllowed && (
+                <Link
+                  to="/simulation"
+                  className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-sm font-medium text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)]"
+                >
+                  {CITIZEN_COPY[language].home.simLink}
+                </Link>
+              )}
+            </>
+          }
+        />
+      ) : citizenError && !userStatus ? (
+        <ErrorState
+          title={copy.unavailableTitle}
+          description={citizenError || copy.unavailableDesc}
+          retryLabel={copy.refreshBtn}
+          onRetry={() => void loadUserStatus(activeSessionId)}
+        />
+      ) : !userStatus ? (
+        <LoadingSkeleton label={copy.loadingTicket} rows={2} />
+      ) : (
+        <div className="space-y-4">
+          {userStatus.is_simulated && (
+            <div
+              role="status"
+              className="px-4 py-2.5 rounded-xl bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-xs sm:text-sm font-medium flex items-center gap-2"
+            >
+              <AlertTriangleIcon className="w-4 h-4 shrink-0" />
+              <span>{CITIZEN_COPY[language].service.simulatedBanner}</span>
+            </div>
+          )}
+
+          {citizenError && (
+            <div
+              role="alert"
+              className="px-4 py-2.5 rounded-xl bg-[var(--qb-err-bg)] border border-[var(--qb-err-line)] text-[var(--qb-err-ink)] text-xs sm:text-sm"
+            >
+              {citizenError}
+            </div>
+          )}
+
+          <QueuePassCard
+            tokenNumber={
+              userStatus.position
+                ? `Q-${userStatus.position}`
+                : `#${userStatus.session.id.slice(0, 6).toUpperCase()}`
+            }
+            facilityName={userStatus.service.name}
+            serviceName={`Ref ${userStatus.session.id.slice(0, 8).toUpperCase()}`}
+            status={userStatus.session.status}
+            peopleAhead={isActive ? userStatus.people_ahead : null}
+            countersOpen={userStatus.queue_state.active_counters}
+            estimatedWaitText={
+              userStatus.estimated_wait.is_available &&
+              userStatus.estimated_wait.lower_minutes != null &&
+              userStatus.estimated_wait.upper_minutes != null
+                ? `${userStatus.estimated_wait.lower_minutes}–${userStatus.estimated_wait.upper_minutes} min`
+                : null
+            }
+            lastUpdatedText={formatUpdated(userStatus.session.updated_at)}
+          />
+
+          <p className="text-xs sm:text-[13px] text-[var(--qb-text-muted)] text-center leading-relaxed">
+            {passCopy.approxNote}
+            {isActive ? ` ${copy.statusLiveNote}` : ''}
+          </p>
+
+          {isActive && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={citizenLoading}
+                aria-busy={citizenLoading}
+                onClick={() => void loadUserStatus(activeSessionId)}
+                className="min-h-[44px] px-4 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-sm font-medium text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] active:scale-[0.985] cursor-pointer transition-[background-color,transform] disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                {copy.refreshBtn}
+              </button>
+              <button
+                type="button"
+                disabled={citizenLoading}
+                aria-busy={citizenLoading}
+                onClick={() => setConfirmLeaveOpen(true)}
+                className="min-h-[44px] px-4 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-sm font-semibold text-[var(--qb-err-ink)] hover:opacity-90 active:scale-[0.985] cursor-pointer transition-[opacity,transform] disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                {copy.leaveBtn}
+              </button>
+            </div>
+          )}
+
+          {isFinished && (
+            <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
+              <button
+                type="button"
+                onClick={handleDismissTicket}
+                className="min-h-[44px] px-5 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-sm font-medium text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] active:scale-[0.985] cursor-pointer transition-[background-color,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                {copy.dismissBtn}
+              </button>
+              <Link
+                to="/discover"
+                className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-[10px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                {copy.findServiceBtn}
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Accessible cancellation confirmation dialog */}
+      <Dialog
+        isOpen={confirmLeaveOpen}
+        onClose={() => setConfirmLeaveOpen(false)}
+        titleId="leave-queue-dialog-title"
+        maxWidthClass="max-w-sm"
+      >
+        <div className="p-6 space-y-4">
+          <h2
+            id="leave-queue-dialog-title"
+            className="font-display text-lg font-semibold text-[var(--qb-text)]"
+          >
+            {copy.leaveConfirmTitle}
+          </h2>
+          <p className="text-sm text-[var(--qb-text-secondary)] leading-relaxed">
+            {copy.leaveConfirmDesc}
+          </p>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setConfirmLeaveOpen(false)}
+              className="min-h-[44px] px-4 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-sm font-medium text-[var(--qb-text)] cursor-pointer"
+            >
+              {copy.keepWaitingBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmLeaveOpen(false)
+                void handleCancelTicket()
+              }}
+              className="min-h-[44px] px-4 rounded-[10px] bg-[#B42318] text-white text-sm font-semibold cursor-pointer hover:opacity-90"
+            >
+              {copy.leaveConfirmBtn}
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    </section>
   )
 }

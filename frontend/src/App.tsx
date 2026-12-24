@@ -1,23 +1,30 @@
 import { lazy, Suspense } from 'react'
 import type React from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { isDevSimulationAllowed } from './api/directory'
 import { AuthModal } from './components/AuthModal'
 import { LoadingState } from './components/ui'
 import { useAppState } from './context/AppStateContext'
 import { CitizenShell } from './layouts/CitizenShell'
 import { ControlShell } from './layouts/ControlShell'
 import { PartnerShell } from './layouts/PartnerShell'
+import { CitizenAuthPage } from './routes/CitizenAuthPage'
 import { CitizenDiscoverPage } from './routes/CitizenDiscoverPage'
+import { CitizenHelpPage } from './routes/CitizenHelpPage'
+import { CitizenHomePage } from './routes/CitizenHomePage'
 import { CitizenTokensPage } from './routes/CitizenTokensPage'
+import { FacilityDetailPage } from './routes/FacilityDetailPage'
 import { NotFoundPage } from './routes/NotFoundPage'
 import { LegacyRedirectHandler, RequireRole } from './routes/RouteGuards'
+import { ServiceDetailPage } from './routes/ServiceDetailPage'
 
-// Route-level code splitting for privileged portals
+// Route-level code splitting for privileged portals & dev-only simulation sandbox
 const PartnerDeskPage = lazy(() => import('./routes/PartnerDeskPage'))
 const ControlOverviewPage = lazy(() => import('./routes/ControlOverviewPage'))
+const SimulationSandboxPage = lazy(() => import('./routes/SimulationSandboxPage'))
 
 const PortalSuspense: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <Suspense fallback={<LoadingState title="Loading portal..." className="my-6" />}>
+  <Suspense fallback={<LoadingState title="Loading..." className="my-6" />}>
     {children}
   </Suspense>
 )
@@ -43,21 +50,37 @@ export default function App() {
     clearAuthError,
   } = useAppState()
 
+  const devSimulationEnabled = isDevSimulationAllowed()
+
   return (
     <>
       <LegacyRedirectHandler />
 
       <Routes>
-        {/* Citizen Portal */}
+        {/* Citizen Portal (Hybrid Civic Path + Refined Wayfinder) */}
         <Route element={<CitizenShell />}>
-          <Route index element={<CitizenDiscoverPage />} />
+          <Route index element={<CitizenHomePage />} />
           <Route path="discover" element={<CitizenDiscoverPage />} />
+          <Route path="facilities/:slug" element={<FacilityDetailPage />} />
+          <Route path="facilities/:slug/services/:serviceId" element={<ServiceDetailPage />} />
           <Route path="tokens" element={<CitizenTokensPage />} />
+          <Route path="help" element={<CitizenHelpPage />} />
+          <Route path="auth" element={<CitizenAuthPage />} />
+          {devSimulationEnabled && (
+            <Route
+              path="simulation"
+              element={
+                <PortalSuspense>
+                  <SimulationSandboxPage />
+                </PortalSuspense>
+              }
+            />
+          )}
           <Route path="citizen" element={<Navigate to="/" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* Facility Portal (OPERATOR / ADMIN) */}
+        {/* Facility Portal (OPERATOR / ADMIN) — preserved */}
         <Route path="partner" element={<PartnerShell />}>
           <Route
             index
@@ -82,7 +105,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* Startup Control Center (ADMIN only) */}
+        {/* Startup Control Center (ADMIN only) — preserved */}
         <Route path="control" element={<ControlShell />}>
           <Route
             index

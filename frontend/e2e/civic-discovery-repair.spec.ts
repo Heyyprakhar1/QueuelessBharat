@@ -184,7 +184,7 @@ test.describe('QueuelessBharat — Civic Discovery & Smart Visit Planner Repair 
   test('Requirement 1 & 6: Redundant 20-city button collection is removed; single dropdown handles city selection', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // Single city dropdown exists
     const citySelect = page.locator('#city-select')
@@ -226,7 +226,7 @@ test.describe('QueuelessBharat — Civic Discovery & Smart Visit Planner Repair 
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockVisitPlanDl) })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // Verify user is anonymous (no login token) - Citizen Access button is visible and separate Staff Portal button is absent
     await expect(page.locator('#btn-open-citizen-access')).toBeVisible()
@@ -288,7 +288,7 @@ test.describe('QueuelessBharat — Civic Discovery & Smart Visit Planner Repair 
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockRtoServices) })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // 1. Select Pune first
     await page.locator('#city-select').selectOption('Pune')
@@ -341,7 +341,7 @@ test.describe('QueuelessBharat — Civic Discovery & Smart Visit Planner Repair 
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockVisitPlanPatnaBd) })
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     await page.locator('#city-select').selectOption('Patna')
 

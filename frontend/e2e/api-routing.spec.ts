@@ -56,7 +56,7 @@ test.describe('API Routing & Base URL Configuration', () => {
       }
     })
 
-    await page.goto('/')
+    await page.goto('/simulation')
 
     // Wait for page to initialize; public citizen homepage does not show Backend Health & Readiness
     await expect(page.locator('#city-select')).toBeVisible()

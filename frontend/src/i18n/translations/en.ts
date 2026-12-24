@@ -138,10 +138,10 @@ export const en: TranslationDictionary = {
     staffPortalTab: 'Staff Portal',
     passwordRegisterTab: 'Password Register',
     authNotice: 'Authentication Notice',
-    verifiedCitizenEntry: 'Verified Citizen Entry',
+    verifiedCitizenEntry: 'Citizen Sign-In',
     verifiedCitizenEntryDesc:
-      'Sign in with Google to issue, track, and manage your civic queue tokens. QueuelessBharat verifies your identity through Google OpenID Connect to prevent impersonation and spot-hoarding.',
-    openIdScopeNote: 'Only standard OpenID profile and email scopes are requested.',
+      'Sign in with Google or email to manage online queue tokens at participating centers. Neither method verifies citizenship or government ID.',
+    openIdScopeNote: 'Only your basic name and email profile are requested.',
     staffPortalNotice:
       'Staff Portal: For counter operators and system administrators. Enter assigned credentials. Permissions are verified strictly by the backend.',
     staffEmailLabel: 'Staff Work Email',
@@ -155,9 +155,9 @@ export const en: TranslationDictionary = {
     emailAddressLabel: 'Email Address',
     createAccountBtn: 'Create Account',
     creatingAccount: 'Creating account...',
-    configRequiredTitle: 'Google Sign-In Configuration Required',
+    configRequiredTitle: 'Google Sign-In Unavailable',
     configRequiredDesc:
-      'Google OAuth Client ID is not configured on this environment. Please configure VITE_GOOGLE_CLIENT_ID in frontend or GOOGLE_CLIENT_ID in backend.',
+      'Google sign-in is not available right now. Please continue with email or try again later.',
     continueGoogleFallback: 'Continue with Google',
     verifyingGoogle: 'Verifying with Google...',
     fillOperatorDemo: 'Use Operator Demo',

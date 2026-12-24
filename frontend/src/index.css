@@ -3,22 +3,30 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* QueuelessBharat Brand Tokens */
-  --color-qb-navy: #0b2035;
-  --color-qb-navy-hover: #13304d;
-  --color-qb-navy-soft: #e8eef4;
-  --color-qb-teal: #087f78;
-  --color-qb-teal-hover: #066761;
-  --color-qb-teal-dark: #2bb5ac;
-  --color-qb-teal-soft: #e6f4f2;
-  --color-qb-ivory: #f8faf7;
-  --color-qb-slate: #344054;
-  --color-qb-saffron: #d99b45;
-  --color-qb-saffron-soft: #fbf4e6;
+  /* Approved Hybrid Brand Tokens (Civic Path + Refined Wayfinder) */
+  --color-qb-porcelain: #f7f6f2;
+  --color-qb-limestone: #efece6;
+  --color-qb-obsidian: #11161b;
+  --color-qb-forest: #0a5749;
+  --color-qb-forest-hover: #074137;
+  --color-qb-mint: #47c5ad;
+  --color-qb-mint-hover: #6adac4;
+  --color-qb-brass: #e5ba67;
 
-  /* Compatibility aliases for subtle dark surfaces */
-  --color-slate-750: #23364b;
-  --color-slate-850: #112236;
+  /* Compatibility aliases for preserved Partner & Control portals */
+  --color-qb-navy: #11161b;
+  --color-qb-navy-hover: #1d252d;
+  --color-qb-navy-soft: #efece6;
+  --color-qb-teal: #0a5749;
+  --color-qb-teal-hover: #074137;
+  --color-qb-teal-dark: #47c5ad;
+  --color-qb-teal-soft: #e3f0ed;
+  --color-qb-ivory: #f7f6f2;
+  --color-qb-slate: #3a444c;
+  --color-qb-saffron: #e5ba67;
+  --color-qb-saffron-soft: #fbf4e4;
+  --color-slate-750: #25303a;
+  --color-slate-850: #131a21;
 
   /* Semantic Dynamic Surfaces */
   --color-surface-bg: var(--qb-bg);
@@ -30,7 +38,14 @@
 }
 
 :root {
-  font-family:
+  --qb-font-display:
+    'Bricolage Grotesque',
+    'Noto Sans Devanagari',
+    'Kohinoor Devanagari',
+    'Nirmala UI',
+    system-ui,
+    sans-serif;
+  --qb-font-body:
     'Inter',
     'Noto Sans Devanagari',
     'Kohinoor Devanagari',
@@ -39,50 +54,95 @@
     'Mangal',
     system-ui,
     -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
     sans-serif;
+  --qb-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  font-family: var(--qb-font-body);
   color-scheme: light;
 
-  /* Light Theme Tokens */
-  --qb-bg: #f8faf7;
+  /* Light Theme Tokens (measured WCAG 2.2 AA contrast >= 5.8:1) */
+  --qb-bg: #f7f6f2;
   --qb-surface: #ffffff;
-  --qb-surface-subtle: #f1f4f0;
-  --qb-surface-inset: #e9eeea;
-  --qb-border: #d8e0dc;
-  --qb-border-subtle: #e7ece9;
-  --qb-border-strong: #b9c5c0;
-  --qb-text: #0b2035;
-  --qb-text-secondary: #344054;
-  --qb-text-muted: #5a6778;
-  --qb-accent: #087f78;
-  --qb-accent-hover: #066761;
-  --qb-saffron: #d99b45;
-  --qb-ring: #087f78;
-  --qb-ring-offset: #ffffff;
+  --qb-surface-subtle: #efece6;
+  --qb-surface-inset: #e7e3db;
+  --qb-border: rgba(16, 20, 23, 0.11);
+  --qb-border-subtle: rgba(16, 20, 23, 0.08);
+  --qb-border-strong: rgba(16, 20, 23, 0.22);
+  --qb-text: #101417;
+  --qb-text-secondary: #353f47;
+  --qb-text-muted: #4b545c;
+  --qb-accent: #0a5749;
+  --qb-accent-hover: #074137;
+  --qb-accent-ink: #ffffff;
+  --qb-accent-soft: #e3f0ed;
+  --qb-accent-soft-ink: #074137;
+  --qb-warn-bg: #fbf4e4;
+  --qb-warn-line: #e0c485;
+  --qb-warn-ink: #644206;
+  --qb-ok-bg: #e6f4ee;
+  --qb-ok-line: #a5d5be;
+  --qb-ok-ink: #0a4d33;
+  --qb-err-bg: #fdf0ee;
+  --qb-err-line: #e5b4ae;
+  --qb-err-ink: #8a241c;
+  --qb-btn-dark-bg: #11161b;
+  --qb-btn-dark-ink: #f7f6f2;
+  --qb-pass-bg: #11161b;
+  --qb-pass-stub: #171e24;
+  --qb-pass-ink: #f4f3ee;
+  --qb-pass-muted: #b6c0c8;
+  --qb-pass-line: rgba(244, 243, 238, 0.16);
+  --qb-pass-accent: #47c5ad;
+  --qb-pass-amber: #e5ba67;
+  --qb-saffron: #e5ba67;
+  --qb-ring: #0a5749;
+  --qb-ring-offset: #f7f6f2;
+  --qb-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --qb-shadow-float: 0 1px 2px rgba(16, 20, 23, 0.04), 0 12px 32px rgba(16, 20, 23, 0.08);
 }
 
 :root.dark,
 .dark {
   color-scheme: dark;
 
-  /* Dark Theme Tokens */
-  --qb-bg: #071320;
-  --qb-surface: #0d1e30;
-  --qb-surface-subtle: #12273d;
-  --qb-surface-inset: #19314a;
-  --qb-border: #1e354d;
-  --qb-border-subtle: #162b40;
-  --qb-border-strong: #2d4a66;
-  --qb-text: #edf2f6;
-  --qb-text-secondary: #c4d1de;
-  --qb-text-muted: #8ea3b8;
-  --qb-accent: #2bb5ac;
-  --qb-accent-hover: #42c9c0;
-  --qb-saffron: #d99b45;
-  --qb-ring: #2bb5ac;
-  --qb-ring-offset: #0d1e30;
+  /* Dark Theme Tokens (measured WCAG 2.2 AA contrast >= 6.6:1) */
+  --qb-bg: #0a0e11;
+  --qb-surface: #11161b;
+  --qb-surface-subtle: #182026;
+  --qb-surface-inset: #1f2931;
+  --qb-border: rgba(242, 241, 237, 0.11);
+  --qb-border-subtle: rgba(242, 241, 237, 0.08);
+  --qb-border-strong: rgba(242, 241, 237, 0.22);
+  --qb-text: #f2f1ed;
+  --qb-text-secondary: #cdd5dc;
+  --qb-text-muted: #aab6c0;
+  --qb-accent: #47c5ad;
+  --qb-accent-hover: #6adac4;
+  --qb-accent-ink: #071714;
+  --qb-accent-soft: rgba(71, 197, 173, 0.14);
+  --qb-accent-soft-ink: #8ce5d4;
+  --qb-warn-bg: rgba(229, 186, 103, 0.12);
+  --qb-warn-line: rgba(229, 186, 103, 0.34);
+  --qb-warn-ink: #f5d58e;
+  --qb-ok-bg: rgba(71, 197, 173, 0.13);
+  --qb-ok-line: rgba(71, 197, 173, 0.34);
+  --qb-ok-ink: #91e6d6;
+  --qb-err-bg: rgba(242, 139, 130, 0.12);
+  --qb-err-line: rgba(242, 139, 130, 0.34);
+  --qb-err-ink: #f7a8a0;
+  --qb-btn-dark-bg: #f2f1ed;
+  --qb-btn-dark-ink: #0a0e11;
+  --qb-pass-bg: #13191f;
+  --qb-pass-stub: #1a222a;
+  --qb-pass-ink: #f5f4ef;
+  --qb-pass-muted: #c4ced6;
+  --qb-pass-line: rgba(245, 244, 239, 0.16);
+  --qb-pass-accent: #63d9c2;
+  --qb-pass-amber: #f5d58e;
+  --qb-saffron: #e5ba67;
+  --qb-ring: #47c5ad;
+  --qb-ring-offset: #0a0e11;
+  --qb-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.35), 0 18px 40px rgba(0, 0, 0, 0.45);
 }
 
 html,
@@ -95,7 +155,27 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Numeric alignment for queue metrics & tables */
+.font-display {
+  font-family: var(--qb-font-display);
+  letter-spacing: -0.03em;
+}
+
+.font-mono-num {
+  font-family: var(--qb-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Devanagari line-height & tracking safeguard for matra clarity */
+:lang(hi) .font-display,
+:lang(mr) .font-display,
+:lang(hi) h1,
+:lang(mr) h1,
+:lang(hi) h2,
+:lang(mr) h2 {
+  line-height: 1.3 !important;
+  letter-spacing: 0 !important;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -104,12 +184,12 @@ body {
 .qb-brand-rule {
   height: 2px;
   width: 100%;
-  background: linear-gradient(90deg, #0b2035 0%, #087f78 62%, #d99b45 100%);
+  background: linear-gradient(90deg, #11161b 0%, #0a5749 62%, #e5ba67 100%);
 }
 
 :root.dark .qb-brand-rule,
 .dark .qb-brand-rule {
-  background: linear-gradient(90deg, #1b3c5c 0%, #2bb5ac 62%, #d99b45 100%);
+  background: linear-gradient(90deg, #1f2d38 0%, #47c5ad 62%, #e5ba67 100%);
 }
 
 /* Accessible skip link */
@@ -118,17 +198,76 @@ body {
   left: -9999px;
   top: 0;
   z-index: 100;
-  padding: 0.5rem 1rem;
-  background-color: #0b2035;
-  color: #f8faf7;
+  padding: 0.625rem 1rem;
+  background-color: var(--qb-btn-dark-bg);
+  color: var(--qb-btn-dark-ink);
   font-size: 0.875rem;
   font-weight: 600;
   border-radius: 0 0 0.5rem 0;
 }
 .skip-to-main:focus {
   left: 0;
-  outline: 2px solid #087f78;
+  outline: 2px solid var(--qb-ring);
   outline-offset: 2px;
+}
+
+/* Concrete floating elevation (reliable across Tailwind v4 shadow vars) */
+.qb-float-shadow {
+  box-shadow: var(--qb-shadow-float);
+}
+
+/* Signature Obsidian Digital Queue Pass (true transparent side notches) */
+.qb-pass {
+  background: transparent;
+  color: var(--qb-pass-ink);
+  border-radius: 20px;
+  width: 100%;
+  filter: drop-shadow(0 20px 34px rgba(10, 14, 17, 0.22));
+}
+:root.dark .qb-pass,
+.dark .qb-pass {
+  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.58));
+}
+.qb-pass-top {
+  background: var(--qb-pass-bg);
+  border: 1px solid var(--qb-pass-line);
+  border-bottom: none;
+  border-radius: 20px 20px 0 0;
+}
+.qb-pass-perf {
+  height: 18px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 22px;
+  border-left: 1px solid var(--qb-pass-line);
+  border-right: 1px solid var(--qb-pass-line);
+  background:
+    radial-gradient(circle 9px at 0 50%, transparent 9px, var(--qb-pass-bg) 9.4px) left center / 50.5% 100% no-repeat,
+    radial-gradient(circle 9px at 100% 50%, transparent 9px, var(--qb-pass-bg) 9.4px) right center / 50.5% 100% no-repeat;
+}
+.qb-pass-perf::before {
+  content: '';
+  width: 100%;
+  border-top: 1px dashed rgba(244, 243, 238, 0.22);
+}
+.qb-pass-stub {
+  background: var(--qb-pass-stub);
+  background-image: radial-gradient(rgba(244, 243, 238, 0.05) 1px, transparent 1px);
+  background-size: 12px 12px;
+  border: 1px solid var(--qb-pass-line);
+  border-top: none;
+  border-radius: 0 0 20px 20px;
+}
+
+/* Safe-area spacing helper for mobile bottom nav */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: 84px;
+  }
 }
 
 /* Hide scrollbars cleanly on horizontal mobile tab strips */
@@ -138,6 +277,50 @@ body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Subtle hero architectural veil */
+.qb-hero-veil {
+  background:
+    linear-gradient(
+      92deg,
+      rgba(247, 246, 242, 0.96) 0%,
+      rgba(247, 246, 242, 0.88) 43%,
+      rgba(247, 246, 242, 0.36) 74%,
+      rgba(247, 246, 242, 0.22) 100%
+    ),
+    linear-gradient(180deg, transparent 62%, rgba(247, 246, 242, 0.42) 100%);
+}
+:root.dark .qb-hero-veil,
+.dark .qb-hero-veil {
+  background:
+    linear-gradient(
+      92deg,
+      rgba(10, 14, 17, 0.96) 0%,
+      rgba(10, 14, 17, 0.86) 46%,
+      rgba(10, 14, 17, 0.34) 76%,
+      rgba(10, 14, 17, 0.16) 100%
+    ),
+    linear-gradient(180deg, transparent 68%, rgba(10, 14, 17, 0.36) 100%);
+}
+@media (max-width: 767px) {
+  .qb-hero-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(247, 246, 242, 0.95) 0%,
+      rgba(247, 246, 242, 0.89) 65%,
+      rgba(247, 246, 242, 0.72) 100%
+    );
+  }
+  :root.dark .qb-hero-veil,
+  .dark .qb-hero-veil {
+    background: linear-gradient(
+      180deg,
+      rgba(10, 14, 17, 0.95) 0%,
+      rgba(10, 14, 17, 0.89) 65%,
+      rgba(10, 14, 17, 0.74) 100%
+    );
+  }
 }
 
 /* Accessible prefers-reduced-motion treatment */

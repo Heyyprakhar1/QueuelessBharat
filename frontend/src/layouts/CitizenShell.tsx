@@ -1,29 +1,33 @@
 import type React from 'react'
-import { Outlet } from 'react-router-dom'
-import { Footer } from '../components/Footer'
-import { Header } from '../components/Header'
-import { Sidebar } from '../components/Sidebar'
+import { Outlet, useLocation } from 'react-router-dom'
+import { CitizenHeader, MobileBottomNav } from '../components/citizen'
 import { Alert } from '../components/ui'
 import { useAppState } from '../context/AppStateContext'
-import { useLanguage } from '../i18n'
+import { CITIZEN_COPY, useLanguage } from '../i18n'
 
 export const CitizenShell: React.FC = () => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const copy = CITIZEN_COPY[language]
   const { activeSessionId, routeAccessNotice, setRouteAccessNotice, openAuthModal } = useAppState()
+  const { pathname } = useLocation()
+  const isFullBleedHome = pathname === '/'
 
   return (
-    <div className="min-h-screen bg-[#F8FAF7] dark:bg-[#081523] text-[#0B2035] dark:text-[#EDF2F6] flex flex-col transition-colors">
+    <div className="min-h-screen bg-[var(--qb-bg)] text-[var(--qb-text)] flex flex-col transition-colors">
       <a href="#main-content" className="skip-to-main">
-        {t('routing.skipToMain')}
+        {copy.nav.skipToMain}
       </a>
 
-      <Header />
+      <CitizenHeader />
 
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 lg:py-6 flex flex-col lg:flex-row gap-6">
-        <Sidebar activeTokenCount={activeSessionId ? 1 : 0} />
-
-        <main id="main-content" className="flex-1 min-w-0 space-y-5">
-          {routeAccessNotice && (
+      <main
+        id="main-content"
+        className={`flex-1 w-full min-w-0 pb-24 md:pb-14 ${
+          isFullBleedHome ? '' : 'max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8'
+        }`}
+      >
+        {routeAccessNotice && (
+          <div className={isFullBleedHome ? 'max-w-[1240px] mx-auto px-4 sm:px-6 pt-4' : 'mb-5'}>
             <Alert
               id="route-access-notice"
               variant="warning"
@@ -35,19 +39,29 @@ export const CitizenShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openAuthModal('staff')}
-                  className="text-xs font-semibold text-[#0B2035] dark:text-[#F0C878] underline underline-offset-2 cursor-pointer self-start sm:self-auto"
+                  className="text-xs font-semibold text-[var(--qb-text)] underline underline-offset-2 cursor-pointer self-start sm:self-auto"
                 >
                   {t('routing.unauthorizedSignInBtn')}
                 </button>
               </div>
             </Alert>
-          )}
+          </div>
+        )}
 
-          <Outlet />
-        </main>
-      </div>
+        <Outlet />
+      </main>
 
-      <Footer />
+      <footer className="border-t border-[var(--qb-border)] bg-[var(--qb-bg)] mb-16 md:mb-0">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs sm:text-[13px] text-[var(--qb-text-muted)]">
+          <span>
+            <strong className="font-semibold text-[var(--qb-text)]">QueuelessBharat</strong> —{' '}
+            {copy.nav.tagline}
+          </span>
+          <span>{copy.home.footerNote}</span>
+        </div>
+      </footer>
+
+      <MobileBottomNav hasActiveToken={Boolean(activeSessionId)} />
     </div>
   )
 }

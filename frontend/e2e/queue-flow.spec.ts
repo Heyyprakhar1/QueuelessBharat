@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const BACKEND_URL = 'http://localhost:8001'
+const BACKEND_URL = process.env.E2E_BACKEND_URL || 'http://localhost:8001'
 
 let adminToken: string
 let locationId: string
@@ -77,15 +77,13 @@ async function loginAsAdmin(page: any) {
   await page.fill('#input-login-password', 'queuelessbharat')
   await page.click('#btn-submit-login')
   await expect(page.locator('#auth-user-badge')).toContainText('System Administrator')
-  if (await page.locator('#tab-view-citizen').isVisible()) {
-    await page.click('#tab-view-citizen')
-  }
+  await page.goto('/simulation')
 }
 
 test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
   test.beforeEach(async ({ page }) => {
     // Clear localStorage before each test for clean slate
-    await page.goto('/')
+    await page.goto('/simulation')
     await page.evaluate(() => localStorage.clear())
     await page.reload()
   })
@@ -96,9 +94,9 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'OPD Registration')
 
-    // 1. Open frontend in real browser and authenticate as citizen
-    await page.goto('/')
-    await expect(page.locator('h1')).toContainText('Predictable Waiting for Public Services')
+    // 1. Open simulation desk in real browser and authenticate as citizen
+    await page.goto('/simulation')
+    await expect(page.locator('#simulation-notice-banner')).toContainText('DEMO / SIMULATED DATA')
 
     await loginAsCitizen(page)
 
@@ -145,7 +143,7 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     request,
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Laboratory Intake')
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizen(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -176,7 +174,7 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     request,
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Radiology Token')
-    await page.goto('/')
+    await page.goto('/simulation')
     // Log in as Admin to perform both citizen check-in and operator start/complete
     await loginAsAdmin(page)
 
@@ -201,8 +199,9 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     await page.click('#btn-operator-start')
     await startPromise
 
-    // Verify UI reflects IN_SERVICE state in citizen portal
+    // Verify UI reflects IN_SERVICE state in simulation token desk (SPA navigation keeps session)
     await page.click('#tab-view-citizen')
+    await page.getByRole('link', { name: /Open simulation sandbox/i }).click()
     await expect(page.getByText('NOW AT COUNTER (IN SERVICE)', { exact: true })).toBeVisible()
     await expect(page.locator('text=currently being served')).toBeVisible()
 
@@ -223,8 +222,9 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     await page.click('#btn-operator-complete')
     await completePromise
 
-    // Verify UI reflects COMPLETED terminal state in citizen portal
+    // Verify UI reflects COMPLETED terminal state in simulation token desk (SPA navigation keeps session)
     await page.click('#tab-view-citizen')
+    await page.getByRole('link', { name: /Open simulation sandbox/i }).click()
     await expect(page.getByText('COMPLETED', { exact: true })).toBeVisible()
     await expect(page.locator('text=lifecycle completed')).toBeVisible()
     await expect(page.locator('button:has-text("Take New Token")')).toBeVisible()
@@ -244,7 +244,7 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     request,
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Emergency Desk')
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizen(page)
 
     await page.selectOption('#facility-service', { value: serviceId })
@@ -289,7 +289,7 @@ test.describe('QueuelessBharat — Real Browser E2E Suite', () => {
     request,
   }) => {
     const { serviceId } = await setupIsolatedService(request, 'Billing Counter')
-    await page.goto('/')
+    await page.goto('/simulation')
     await loginAsCitizen(page)
 
     await page.selectOption('#facility-service', { value: serviceId })

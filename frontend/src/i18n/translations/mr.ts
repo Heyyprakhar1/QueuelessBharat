@@ -138,10 +138,10 @@ export const mr: TranslationDictionary = {
     staffPortalTab: 'कर्मचारी पोर्टल',
     passwordRegisterTab: 'पासवर्ड नोंदणी',
     authNotice: 'प्रमाणीकरण सूचना',
-    verifiedCitizenEntry: 'प्रमाणित नागरीक प्रवेश',
+    verifiedCitizenEntry: 'नागरिक साइन-इन',
     verifiedCitizenEntryDesc:
-      'आपले नागरीक रांग टोकन मिळवण्यासाठी, ट्रॅक करण्यासाठी आणि व्यवस्थापित करण्यासाठी Google सह साइन इन करा. गैरवापर रोखण्यासाठी QueuelessBharat Google OpenID Connect वापरते.',
-    openIdScopeNote: 'फक्त मानक OpenID प्रोफाइल आणि ईमेल परवानग्या मागितल्या जातात.',
+      'सहभागी केंद्रांवर ऑनलाइन रांग टोकन घेण्यासाठी Google किंवा ईमेलने साइन इन करा. कोणतीही पद्धत नागरिकत्व किंवा ओळखपत्र पडताळत नाही।',
+    openIdScopeNote: 'फक्त तुमचे मूळ नाव आणि ईमेल प्रोफाइल मागितले जाते.',
     staffPortalNotice:
       'कर्मचारी पोर्टल: काउंटर ऑपरेटर आणि प्रशासकांसाठी. दिलेली माहिती प्रविष्ट करा. परवानग्या बॅकएंडद्वारे तपासल्या जातात.',
     staffEmailLabel: 'कर्मचारी अधिकृत ईमेल',
@@ -155,9 +155,9 @@ export const mr: TranslationDictionary = {
     emailAddressLabel: 'ईमेल पत्ता',
     createAccountBtn: 'खाते तयार करा',
     creatingAccount: 'खाते तयार होत आहे...',
-    configRequiredTitle: 'Google साइन-इन कॉन्फिगरेशन आवश्यक',
+    configRequiredTitle: 'Google साइन-इन उपलब्ध नाही',
     configRequiredDesc:
-      'या वातावरणात Google OAuth Client ID कॉन्फिगर केलेले नाही. कृपया फ्रंटएंडमध्ये VITE_GOOGLE_CLIENT_ID किंवा बॅकएंडमध्ये GOOGLE_CLIENT_ID सेट करा.',
+      'Google साइन-इन सध्या उपलब्ध नाही. कृपया ईमेलने पुढे जा किंवा नंतर पुन्हा प्रयत्न करा.',
     continueGoogleFallback: 'Google सह पुढे जा',
     verifyingGoogle: 'Google द्वारे पडताळणी सुरू आहे...',
     fillOperatorDemo: 'ऑपरेटर डेमो क्रेडेंशियल भरा',

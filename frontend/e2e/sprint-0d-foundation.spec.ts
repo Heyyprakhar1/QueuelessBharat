@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test'
 test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundation', () => {
   test('real routing, direct reload, browser back/forward, and 404 handling', async ({ page }) => {
     await page.goto('/')
-    await expect(page.locator('#service-discovery-heading')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Arrive prepared/i })).toBeVisible()
 
-    // Navigate to dedicated token desk route via sidebar
-    await page.getByRole('button', { name: 'My Tokens' }).click()
+    // Navigate to dedicated token desk route via top navigation
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'My Tokens' }).click()
     await expect(page).toHaveURL(/\/tokens$/)
     await expect(page.locator('#citizen-token-desk-section')).toHaveCount(1)
 
@@ -18,7 +18,7 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
     // Browser back returns to discovery
     await page.goBack()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.locator('#service-discovery-heading')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Arrive prepared/i })).toBeVisible()
 
     // Browser forward returns to tokens
     await page.goForward()
@@ -58,14 +58,14 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
 
     await page.goto('/#citizen')
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.locator('#service-discovery-heading')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Arrive prepared/i })).toBeVisible()
   })
 
   test('single brand header, no nested interactive controls, and accessible modal lifecycle', async ({
     page,
   }) => {
     await page.goto('/')
-    await expect(page.locator('#service-discovery-heading')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Arrive prepared/i })).toBeVisible()
 
     // Single header branding (no duplicate brand logo header)
     const brandHeaders = await page.locator('header').count()
@@ -122,7 +122,7 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
     for (const vp of viewports) {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await page.goto('/')
-      await expect(page.locator('#service-discovery-heading')).toBeVisible()
+      await expect(page.getByRole('heading', { name: /Arrive prepared/i })).toBeVisible()
       await page.waitForTimeout(250)
 
       const overflow = await page.evaluate(() => ({
@@ -158,7 +158,7 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
   })
 
   test('facility status reflects API status and no raw broken i18n keys leak', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await expect(page.locator('#facility-spatial-card')).toBeVisible()
     // Must not render legacy hardcoded operational label
     await expect(page.locator('#facility-spatial-card')).not.toContainText('Open • Operational')
@@ -174,7 +174,7 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
   test('single synchronized service selection across explorer, planner, and token desk', async ({
     page,
   }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     // Sign in as citizen so token desk service selector is rendered
     await page.locator('#btn-open-citizen-access').click()
     await page.locator('#tab-login').click()

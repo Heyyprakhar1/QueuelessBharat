@@ -103,7 +103,7 @@ const staleVisitPlanFixture = {
 
 test.describe('Smart Visit Planner E2E Suite', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/simulation')
     await expect(page.locator('#smart-visit-planner-section')).toBeVisible()
   })
 

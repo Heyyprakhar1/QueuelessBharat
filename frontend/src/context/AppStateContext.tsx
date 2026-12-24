@@ -188,7 +188,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [operatorIsError, setOperatorIsError] = useState<boolean>(false)
 
   const pathname = location.pathname
-  const isDiscoveryRoute = pathname === '/' || pathname === '/discover'
+  const isDiscoveryRoute = pathname === '/simulation'
   const isPartnerRoute = pathname.startsWith('/partner')
 
   // Restore session on boot and react to cross-tab/expiry events
@@ -582,7 +582,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setCitizenError(null)
           navigate('/partner')
         } else {
-          navigate('/')
+          if (pathname !== '/simulation') {
+            navigate('/')
+          }
         }
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Login failed')
@@ -590,7 +592,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setAuthLoading(false)
       }
     },
-    [authEmail, authPassword, navigate]
+    [authEmail, authPassword, navigate, pathname]
   )
 
   const handleGoogleSignIn = useCallback(
