@@ -648,6 +648,7 @@ class TestQueueAPIIntegration:
         completed_qs = QueueSession(
             service_id=svc_uuid,
             user_id="Completed Citizen",
+            token_code="TST-C01",
             status=QueueSessionStatus.COMPLETED.value,
             checked_in_at=now - timedelta(minutes=10),
             service_started_at=now - timedelta(minutes=6),
@@ -740,6 +741,7 @@ class TestQueueAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Past Citizen {i}",
+                token_code=f"TST-P{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=2),
                 service_started_at=started_time,
@@ -914,6 +916,7 @@ class TestQueueAPIIntegration:
         qs = QueueSession(
             service_id=svc_uuid,
             user_id="Single Past Citizen",
+            token_code="TST-S01",
             status=QueueSessionStatus.COMPLETED.value,
             checked_in_at=now - timedelta(minutes=8),
             service_started_at=now - timedelta(minutes=6),
@@ -1058,6 +1061,7 @@ class TestQueueAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Completed Citizen {i}",
+                token_code=f"TST-CC{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=1),
                 service_started_at=started_time,
@@ -1188,6 +1192,7 @@ class TestQueueAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Past {i}",
+                token_code=f"TST-O{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=1),
                 service_started_at=started_time,
@@ -1210,6 +1215,7 @@ class TestQueueAPIIntegration:
             active_qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Concurrent In-Service {i}",
+                token_code=f"TST-A{i:03d}",
                 status=QueueSessionStatus.IN_SERVICE.value,
                 checked_in_at=now - timedelta(minutes=3),
                 service_started_at=now - timedelta(minutes=1),
@@ -1306,6 +1312,7 @@ class TestQueueAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Past Citizen {i}",
+                token_code=f"TST-PC{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=1),
                 service_started_at=started_time,

@@ -37,10 +37,17 @@ from app.schemas.queue import (
 )
 from app.schemas.service import ServiceResponse
 from app.services.directory_service import is_publicly_visible_in_restricted_env
+from app.services.provenance import is_fully_simulated_fixture
 
 _NON_WAITING_SESSION_SPECS: dict[
     QueueSessionStatus, tuple[QueueOperationalStatus, str, str, str]
 ] = {
+    QueueSessionStatus.CALLED: (
+        QueueOperationalStatus.CALLED,
+        "called",
+        "Called to counter",
+        "Your token has been called. Please proceed to the assigned counter.",
+    ),
     QueueSessionStatus.IN_SERVICE: (
         QueueOperationalStatus.IN_SERVICE,
         "in_service",
@@ -58,6 +65,12 @@ _NON_WAITING_SESSION_SPECS: dict[
         "cancelled",
         "Queue session cancelled",
         "Queue session was cancelled.",
+    ),
+    QueueSessionStatus.NO_SHOW: (
+        QueueOperationalStatus.NO_SHOW,
+        "no_show",
+        "Marked as no-show",
+        "Participant did not arrive after being called to the counter.",
     ),
 }
 
@@ -138,8 +151,23 @@ class EstimationService:
         )
         return (await self.session.execute(open_ss_stmt)).scalar() or 0
 
-    async def _get_queue_counts(self, service_id: uuid.UUID) -> tuple[int, int]:
-        """Counts WAITING and IN_SERVICE participants for a service."""
+    async def _get_occupied_counters_count(self, service_id: uuid.UUID) -> int:
+        """Counts counters currently occupied by CALLED or IN_SERVICE reservations."""
+        reserved_stmt = (
+            select(func.count(func.distinct(QueueSession.active_counter_id)))
+            .select_from(QueueSession)
+            .where(
+                QueueSession.service_id == service_id,
+                QueueSession.active_counter_id.is_not(None),
+                QueueSession.status.in_((QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE)),
+            )
+        )
+        reserved_count = (await self.session.execute(reserved_stmt)).scalar() or 0
+        open_ss_count = await self._get_open_service_sessions_count(service_id)
+        return max(reserved_count, open_ss_count)
+
+    async def _get_queue_counts(self, service_id: uuid.UUID) -> tuple[int, int, int]:
+        """Counts WAITING, CALLED, and IN_SERVICE participants for a service."""
         waiting_stmt = (
             select(func.count())
             .select_from(QueueSession)
@@ -150,6 +178,16 @@ class EstimationService:
         )
         waiting_count = (await self.session.execute(waiting_stmt)).scalar() or 0
 
+        called_stmt = (
+            select(func.count())
+            .select_from(QueueSession)
+            .where(
+                QueueSession.service_id == service_id,
+                QueueSession.status == QueueSessionStatus.CALLED,
+            )
+        )
+        called_count = (await self.session.execute(called_stmt)).scalar() or 0
+
         in_service_stmt = (
             select(func.count())
             .select_from(QueueSession)
@@ -159,7 +197,7 @@ class EstimationService:
             )
         )
         in_service_count = (await self.session.execute(in_service_stmt)).scalar() or 0
-        return waiting_count, in_service_count
+        return waiting_count, called_count, in_service_count
 
     async def _get_recent_completed_sessions(self, service_id: uuid.UUID) -> list[ServiceSession]:
         """Fetches up to 50 most recent completed service sessions with duration."""
@@ -303,8 +341,10 @@ class EstimationService:
         estimate_result: WaitEstimate,
         queue_state: QueueStateSummary,
         operational_status: OperationalStatusPayload,
+        *,
+        is_simulated: bool,
     ) -> WaitEstimatePayload:
-        """Builds API WaitEstimatePayload with standardized signals and provenance."""
+        """Builds API WaitEstimatePayload with standardized signals and accurate provenance."""
         signals = dict(estimate_result.supporting_signals)
         signals.setdefault("waiting_count", queue_state.waiting_count)
         signals.setdefault("in_service_count", queue_state.in_service_count)
@@ -316,10 +356,11 @@ class EstimationService:
         )
         signals.setdefault("operational_status", operational_status.status.value)
         signals.setdefault("data_freshness_seconds", estimate_result.data_freshness_seconds)
-        signals.setdefault("is_simulated", True)
-        signals.setdefault(
-            "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
-        )
+        signals.setdefault("is_simulated", is_simulated)
+        if is_simulated:
+            signals.setdefault(
+                "simulation_notice", "DEMO / SIMULATED DATA — Not live queue measurements"
+            )
         return WaitEstimatePayload(
             is_available=estimate_result.is_available,
             lower_minutes=estimate_result.lower_minutes,
@@ -344,21 +385,22 @@ class EstimationService:
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(service_id))
+        loc = (
+            await self.session.execute(select(Location).where(Location.id == service.location_id))
+        ).scalar_one_or_none()
         if get_settings().ENVIRONMENT in ("production", "staging"):
-            loc = (
-                await self.session.execute(
-                    select(Location).where(Location.id == service.location_id)
-                )
-            ).scalar_one_or_none()
             if not loc or not is_publicly_visible_in_restricted_env(loc, service):
                 raise ResourceNotFoundError("Service", str(service_id))
+        is_simulated = bool(loc and is_fully_simulated_fixture(loc, service))
 
         now = datetime.now(UTC)
 
-        # 2. Count waiting and in-service participants plus active ServiceSession occupancy
-        waiting_count, in_service_count = await self._get_queue_counts(service_id)
-        open_service_sessions_count = await self._get_open_service_sessions_count(service_id)
-        occupied_counters = max(in_service_count, open_service_sessions_count)
+        # 2. Count waiting, called, in-service participants plus CALLED+IN_SERVICE counter occupancy
+        waiting_count, called_count, in_service_count = await self._get_queue_counts(service_id)
+        occupied_counters = max(
+            in_service_count + called_count,
+            await self._get_occupied_counters_count(service_id),
+        )
 
         # 3. Resolve active counters and authoritative DB verification
         (
@@ -406,11 +448,12 @@ class EstimationService:
             counters_verified=counters_verified,
         )
 
-        # 7. Format response payload with standardized operational and simulation provenance
+        # 7. Format response payload with standardized operational and accurate provenance
         estimate_payload = self._build_estimate_payload(
             estimate_result,
             queue_state=queue_state,
             operational_status=operational_status,
+            is_simulated=is_simulated,
         )
 
         # 8. Persist derived estimate only when explicitly requested by non-GET workflows
@@ -438,7 +481,7 @@ class EstimationService:
             active_counters=effective_counters,
             operational_status=operational_status,
             estimated_wait=estimate_payload,
-            is_simulated=True,
+            is_simulated=is_simulated,
         )
 
     async def get_user_queue_status(
@@ -457,41 +500,22 @@ class EstimationService:
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
         if not service:
             raise ResourceNotFoundError("Service", str(queue_session.service_id))
+        loc = (
+            await self.session.execute(select(Location).where(Location.id == service.location_id))
+        ).scalar_one_or_none()
         if get_settings().ENVIRONMENT in ("production", "staging"):
-            loc = (
-                await self.session.execute(
-                    select(Location).where(Location.id == service.location_id)
-                )
-            ).scalar_one_or_none()
             if not loc or not is_publicly_visible_in_restricted_env(loc, service):
                 raise ResourceNotFoundError("Service", str(queue_session.service_id))
+        is_simulated = bool(loc and is_fully_simulated_fixture(loc, service))
 
         now = datetime.now(UTC)
 
-        # 3. Overall queue state metrics
-        waiting_stmt = (
-            select(func.count())
-            .select_from(QueueSession)
-            .where(
-                QueueSession.service_id == service.id,
-                QueueSession.status == QueueSessionStatus.WAITING,
-            )
+        # 3. Overall queue state metrics including CALLED + IN_SERVICE counter occupancy
+        waiting_count, called_count, in_service_count = await self._get_queue_counts(service.id)
+        occupied_counters = max(
+            in_service_count + called_count,
+            await self._get_occupied_counters_count(service.id),
         )
-        waiting_count = (await self.session.execute(waiting_stmt)).scalar() or 0
-
-        in_service_stmt = (
-            select(func.count())
-            .select_from(QueueSession)
-            .where(
-                QueueSession.service_id == service.id,
-                QueueSession.status == QueueSessionStatus.IN_SERVICE,
-            )
-        )
-        in_service_count = (await self.session.execute(in_service_stmt)).scalar() or 0
-
-        # Active counters and occupancy resolved via authoritative precedence
-        open_service_sessions_count = await self._get_open_service_sessions_count(service.id)
-        occupied_counters = max(in_service_count, open_service_sessions_count)
         (
             effective_counters,
             counters_verified,
@@ -504,7 +528,7 @@ class EstimationService:
             active_counters=effective_counters,
         )
 
-        # 4. Handle Terminal & In-Service States uniformly without fabricating wait predictions
+        # 4. Handle Terminal, Called & In-Service States uniformly without fabricating wait times
         if queue_session.status in _NON_WAITING_SESSION_SPECS:
             _, signal_status, reason, _ = _NON_WAITING_SESSION_SPECS[queue_session.status]
             operational_status = self._build_operational_status(
@@ -531,6 +555,7 @@ class EstimationService:
                 non_waiting_estimate,
                 queue_state=queue_state,
                 operational_status=operational_status,
+                is_simulated=is_simulated,
             )
             return UserQueueStatusResponse(
                 session=QueueSessionResponse.model_validate(queue_session),
@@ -540,7 +565,7 @@ class EstimationService:
                 queue_state=queue_state,
                 operational_status=operational_status,
                 estimated_wait=estimate_payload,
-                is_simulated=True,
+                is_simulated=is_simulated,
             )
 
         # 5. WAITING State: calculate FIFO people ahead and personalized wait
@@ -595,6 +620,7 @@ class EstimationService:
             estimate_result,
             queue_state=queue_state,
             operational_status=operational_status,
+            is_simulated=is_simulated,
         )
 
         return UserQueueStatusResponse(
@@ -605,5 +631,5 @@ class EstimationService:
             queue_state=queue_state,
             operational_status=operational_status,
             estimated_wait=estimate_payload,
-            is_simulated=True,
+            is_simulated=is_simulated,
         )

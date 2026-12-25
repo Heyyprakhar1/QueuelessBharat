@@ -22,6 +22,7 @@ import {
 } from '../api/auth'
 import { ApiError } from '../api/client'
 import {
+  callNextParticipant,
   cancelQueueSession,
   checkInQueue,
   completeService,
@@ -31,6 +32,8 @@ import {
   fetchQueueStatus,
   fetchServices,
   fetchUserQueueStatus,
+  markNoShow,
+  recallQueueSession,
   startService,
 } from '../api/queue'
 import type { User } from '../types/auth'
@@ -115,6 +118,9 @@ interface AppStateContextValue {
   operatorMessage: string | null
   operatorIsError: boolean
   loadOperatorDesk: (targetSvcId?: string) => Promise<void>
+  handleOperatorCallNext: () => Promise<void>
+  handleOperatorRecall: (sessionId?: string) => Promise<void>
+  handleOperatorNoShow: (sessionId?: string) => Promise<void>
   handleOperatorStart: (sessionId?: string) => Promise<void>
   handleOperatorComplete: (sessionId?: string) => Promise<void>
 }
@@ -168,6 +174,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [demoQueueError, setDemoQueueError] = useState<string | null>(null)
   const latestQueueServiceIdRef = useRef<string>('')
   const latestCityRequestRef = useRef<string>('')
+  const userStatusSeqRef = useRef<number>(0)
+  const deskSeqRef = useRef<number>(0)
 
   // Active ticket state
   const [activeSessionId, setActiveSessionId] = useState<string>(() => {
@@ -186,6 +194,22 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [deskData, setDeskData] = useState<OperatorDeskResponse | null>(null)
   const [operatorMessage, setOperatorMessage] = useState<string | null>(null)
   const [operatorIsError, setOperatorIsError] = useState<boolean>(false)
+
+  // Stable per-intent idempotency keys reused across retries of the same user intent
+  const pendingIntentKeysRef = useRef<Record<string, { sig: string; key: string }>>({})
+  const getIntentKey = useCallback((bucket: string, sig: string): string => {
+    const existing = pendingIntentKeysRef.current[bucket]
+    if (existing && existing.sig === sig) return existing.key
+    const key =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `${bucket}-${crypto.randomUUID()}`
+        : `${bucket}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    pendingIntentKeysRef.current[bucket] = { sig, key }
+    return key
+  }, [])
+  const clearIntentKey = useCallback((bucket: string) => {
+    delete pendingIntentKeysRef.current[bucket]
+  }, [])
 
   const pathname = location.pathname
   const isDiscoveryRoute = pathname === '/simulation'
@@ -441,15 +465,18 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => clearInterval(interval)
   }, [isDiscoveryRoute, selectedServiceId, selectedFacilityHasService, loadDemoQueueStatus])
 
-  // Citizen ticket status loading & 5s polling
+  // Citizen ticket status loading & 5s polling (monotonic seq prevents stale overwrites)
   const loadUserStatus = useCallback(async (sessionId: string) => {
     if (!sessionId) return
+    const reqSeq = ++userStatusSeqRef.current
     try {
       const status = await fetchUserQueueStatus(sessionId)
+      if (reqSeq !== userStatusSeqRef.current) return
       setUserStatus(status)
       setCitizenError(null)
       setSessionNotice(null)
     } catch (err: unknown) {
+      if (reqSeq !== userStatusSeqRef.current) return
       if (err instanceof ApiError && err.status === 404) {
         localStorage.removeItem('queless_active_session_id')
         setActiveSessionId('')
@@ -470,19 +497,24 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let timerId: ReturnType<typeof setInterval> | null = null
 
     const pollTicket = async () => {
+      const reqSeq = ++userStatusSeqRef.current
       try {
         const status = await fetchUserQueueStatus(activeSessionId)
-        if (cancelled) return
+        if (cancelled || reqSeq !== userStatusSeqRef.current) return
         setUserStatus(status)
         setCitizenError(null)
-        if (status.session.status === 'COMPLETED' || status.session.status === 'CANCELLED') {
+        if (
+          status.session.status === 'COMPLETED' ||
+          status.session.status === 'CANCELLED' ||
+          status.session.status === 'NO_SHOW'
+        ) {
           if (timerId) {
             clearInterval(timerId)
             timerId = null
           }
         }
       } catch (err: unknown) {
-        if (cancelled) return
+        if (cancelled || reqSeq !== userStatusSeqRef.current) return
         if (err instanceof ApiError && err.status === 404) {
           localStorage.removeItem('queless_active_session_id')
           setActiveSessionId('')
@@ -515,7 +547,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [activeSessionId, authStatus])
 
-  // Operator desk loader & 5s polling (ONLY on /partner* route with authorized role)
+  // Operator desk loader & 5s polling (monotonic seq prevents stale poll overwrites)
   const loadOperatorDesk = useCallback(
     async (targetSvcId?: string) => {
       if (!currentUser || (currentUser.role !== 'OPERATOR' && currentUser.role !== 'ADMIN')) {
@@ -526,8 +558,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return
       }
       const svcId = targetSvcId || currentUser.assigned_service_id || selectedServiceId
+      const reqSeq = ++deskSeqRef.current
       try {
         const data = await fetchOperatorDesk(svcId || undefined)
+        if (reqSeq !== deskSeqRef.current) return
         setDeskData(data)
       } catch {
         // Retain prior view state on transient errors
@@ -674,9 +708,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCitizenError('Please sign in with Google to issue your personal digital queue token.')
         return
       }
-      const idempotencyKey = `ticket-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       const participantName = currentUser.full_name || citizenName.trim() || undefined
+      const idempotencyKey = getIntentKey(
+        'checkin',
+        `${selectedServiceId}|${participantName || ''}`
+      )
       const session = await checkInQueue(selectedServiceId, participantName, idempotencyKey)
+      clearIntentKey('checkin')
       setActiveSessionId(session.id)
       localStorage.setItem('queless_active_session_id', session.id)
       await loadUserStatus(session.id)
@@ -684,27 +722,53 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         await loadDemoQueueStatus(selectedServiceId)
       }
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        clearIntentKey('checkin')
+      }
       setCitizenError(err instanceof Error ? err.message : 'Failed to join queue')
     } finally {
       setCitizenLoading(false)
     }
-  }, [selectedServiceId, currentUser, citizenName, loadUserStatus, isDiscoveryRoute, loadDemoQueueStatus])
+  }, [
+    selectedServiceId,
+    currentUser,
+    citizenName,
+    getIntentKey,
+    clearIntentKey,
+    loadUserStatus,
+    isDiscoveryRoute,
+    loadDemoQueueStatus,
+  ])
 
   const handleCancelTicket = useCallback(async () => {
     if (!activeSessionId) return
     setCitizenLoading(true)
+    const idempotencyKey = getIntentKey('cancel', activeSessionId)
     try {
-      await cancelQueueSession(activeSessionId, 'Citizen cancelled via web portal')
+      await cancelQueueSession(activeSessionId, 'Citizen cancelled via web portal', idempotencyKey)
+      clearIntentKey('cancel')
       await loadUserStatus(activeSessionId)
       if (isDiscoveryRoute && selectedServiceId) {
         await loadDemoQueueStatus(selectedServiceId)
       }
     } catch (err) {
+      if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+        clearIntentKey('cancel')
+        await loadUserStatus(activeSessionId)
+      }
       setCitizenError(err instanceof Error ? err.message : 'Failed to cancel session')
     } finally {
       setCitizenLoading(false)
     }
-  }, [activeSessionId, loadUserStatus, isDiscoveryRoute, selectedServiceId, loadDemoQueueStatus])
+  }, [
+    activeSessionId,
+    getIntentKey,
+    clearIntentKey,
+    loadUserStatus,
+    isDiscoveryRoute,
+    selectedServiceId,
+    loadDemoQueueStatus,
+  ])
 
   const handleDismissTicket = useCallback(() => {
     setActiveSessionId('')
@@ -714,20 +778,134 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSessionNotice(null)
   }, [])
 
+  const handleOperatorCallNext = useCallback(async () => {
+    if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
+    const targetSvcId =
+      deskData?.service?.id || currentUser?.assigned_service_id || selectedServiceId
+    if (!targetSvcId) return
+    setCitizenLoading(true)
+    setOperatorMessage(null)
+    setOperatorIsError(false)
+    const idempotencyKey = getIntentKey('call-next', targetSvcId)
+    try {
+      const called = await callNextParticipant(targetSvcId, undefined, idempotencyKey)
+      clearIntentKey('call-next')
+      if (!called) {
+        setOperatorMessage('No participants currently waiting in queue.')
+      } else {
+        setOperatorMessage(
+          `Called token ${called.token_code || called.id.slice(0, 8)} to counter.`
+        )
+      }
+      if (activeSessionId) await loadUserStatus(activeSessionId)
+      await loadOperatorDesk(targetSvcId)
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+        clearIntentKey('call-next')
+        await loadOperatorDesk(targetSvcId)
+      }
+      setOperatorIsError(true)
+      setOperatorMessage(`Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
+    } finally {
+      setCitizenLoading(false)
+    }
+  }, [
+    currentUser,
+    deskData,
+    selectedServiceId,
+    activeSessionId,
+    getIntentKey,
+    clearIntentKey,
+    loadUserStatus,
+    loadOperatorDesk,
+  ])
+
+  const handleOperatorRecall = useCallback(
+    async (sessionId?: string) => {
+      if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
+      const targetSessionId =
+        sessionId || deskData?.my_active_session?.id || deskData?.active_session?.id || ''
+      if (!targetSessionId) return
+      setCitizenLoading(true)
+      setOperatorMessage(null)
+      setOperatorIsError(false)
+      const idempotencyKey = getIntentKey('recall', targetSessionId)
+      try {
+        await recallQueueSession(targetSessionId, undefined, idempotencyKey)
+        clearIntentKey('recall')
+        setOperatorMessage('Token returned to waiting queue.')
+        if (activeSessionId) await loadUserStatus(activeSessionId)
+        await loadOperatorDesk()
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+          clearIntentKey('recall')
+          await loadOperatorDesk()
+        }
+        setOperatorIsError(true)
+        setOperatorMessage(
+          `Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+        )
+      } finally {
+        setCitizenLoading(false)
+      }
+    },
+    [currentUser, deskData, activeSessionId, getIntentKey, clearIntentKey, loadUserStatus, loadOperatorDesk]
+  )
+
+  const handleOperatorNoShow = useCallback(
+    async (sessionId?: string) => {
+      if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
+      const targetSessionId =
+        sessionId || deskData?.my_active_session?.id || deskData?.active_session?.id || ''
+      if (!targetSessionId) return
+      setCitizenLoading(true)
+      setOperatorMessage(null)
+      setOperatorIsError(false)
+      const idempotencyKey = getIntentKey('no-show', targetSessionId)
+      try {
+        await markNoShow(targetSessionId, undefined, idempotencyKey)
+        clearIntentKey('no-show')
+        setOperatorMessage('Participant marked as no-show. Counter is now free.')
+        if (activeSessionId) await loadUserStatus(activeSessionId)
+        await loadOperatorDesk()
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+          clearIntentKey('no-show')
+          await loadOperatorDesk()
+        }
+        setOperatorIsError(true)
+        setOperatorMessage(
+          `Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+        )
+      } finally {
+        setCitizenLoading(false)
+      }
+    },
+    [currentUser, deskData, activeSessionId, getIntentKey, clearIntentKey, loadUserStatus, loadOperatorDesk]
+  )
+
   // Operator desk actions
   const handleOperatorStart = useCallback(
     async (sessionId?: string) => {
       if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
       const targetSessionId =
         sessionId ||
-        deskData?.waiting_sessions?.[0]?.id ||
-        (userStatus?.session.status === 'WAITING' ? activeSessionId : '')
+        (deskData?.my_active_session?.status === 'CALLED'
+          ? deskData.my_active_session.id
+          : deskData?.active_session?.status === 'CALLED'
+            ? deskData.active_session.id
+            : deskData?.waiting_sessions?.[0]?.id) ||
+        (userStatus?.session.status === 'WAITING' || userStatus?.session.status === 'CALLED'
+          ? activeSessionId
+          : '')
       if (!targetSessionId) return
       setCitizenLoading(true)
       setOperatorMessage(null)
       setOperatorIsError(false)
+      const idempotencyKey = getIntentKey('start', targetSessionId)
       try {
-        await startService(targetSessionId)
+        await startService(targetSessionId, undefined, idempotencyKey)
+        clearIntentKey('start')
         setOperatorMessage('Participant moved into service at counter.')
         setOperatorIsError(false)
         if (activeSessionId) {
@@ -738,6 +916,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           await loadDemoQueueStatus(selectedServiceId)
         }
       } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+          clearIntentKey('start')
+          await loadOperatorDesk()
+        }
         setOperatorIsError(true)
         setOperatorMessage(`Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
       } finally {
@@ -751,6 +933,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activeSessionId,
       isDiscoveryRoute,
       selectedServiceId,
+      getIntentKey,
+      clearIntentKey,
       loadUserStatus,
       loadOperatorDesk,
       loadDemoQueueStatus,
@@ -762,14 +946,17 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
       const targetSessionId =
         sessionId ||
+        deskData?.my_active_session?.id ||
         deskData?.active_session?.id ||
         (userStatus?.session.status === 'IN_SERVICE' ? activeSessionId : '')
       if (!targetSessionId) return
       setCitizenLoading(true)
       setOperatorMessage(null)
       setOperatorIsError(false)
+      const idempotencyKey = getIntentKey('complete', targetSessionId)
       try {
-        await completeService(targetSessionId)
+        await completeService(targetSessionId, idempotencyKey)
+        clearIntentKey('complete')
         setOperatorMessage('Service marked completed. Observation recorded for wait estimator.')
         setOperatorIsError(false)
         if (activeSessionId) {
@@ -780,6 +967,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           await loadDemoQueueStatus(selectedServiceId)
         }
       } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+          clearIntentKey('complete')
+          await loadOperatorDesk()
+        }
         setOperatorIsError(true)
         setOperatorMessage(`Action failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
       } finally {
@@ -793,6 +984,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activeSessionId,
       isDiscoveryRoute,
       selectedServiceId,
+      getIntentKey,
+      clearIntentKey,
       loadUserStatus,
       loadOperatorDesk,
       loadDemoQueueStatus,
@@ -861,6 +1054,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     operatorMessage,
     operatorIsError,
     loadOperatorDesk,
+    handleOperatorCallNext,
+    handleOperatorRecall,
+    handleOperatorNoShow,
     handleOperatorStart,
     handleOperatorComplete,
   }

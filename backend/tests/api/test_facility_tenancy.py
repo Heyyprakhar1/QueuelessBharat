@@ -22,6 +22,8 @@ from app.domain.models import (
     DirectoryAuditLog,
     FacilityMembership,
     Location,
+    QueueSession,
+    Service,
     ServiceSession,
 )
 from app.services.access_scope_service import AccessScopeService
@@ -250,7 +252,14 @@ class TestFacilityTenancyIsolation:
             )
         ).status_code == 403
 
-        # 4. Valid assigned counter C1 succeeds
+        # 4. Valid assigned counter C1 succeeds (real lifecycle: CALL -> START)
+        ok_call = await unauth_client.post(
+            f"/api/v1/queue/{sess_a['id']}/call",
+            json={"counter_id": A["cnt1"]["id"]},
+            headers=A["op_hdrs"],
+        )
+        assert ok_call.status_code == 200
+        assert ok_call.json()["status"] == "CALLED"
         ok_start = await unauth_client.post(
             f"/api/v1/queue/{sess_a['id']}/start",
             json={"counter_id": A["cnt1"]["id"]},
@@ -720,6 +729,9 @@ class TestFacilityTenancyIsolation:
         ).status_code == 403
 
         # 3. Assigned Operator A1 OMITTING counter_id -> server resolves Counter 1 & persists it!
+        call_resp = await unauth_client.post(f"/api/v1/queue/{sess1_id}/call", headers=A["op_hdrs"])
+        assert call_resp.status_code == 200
+        assert call_resp.json()["active_counter_id"] == A["cnt1"]["id"]
         start_resp = await unauth_client.post(
             f"/api/v1/queue/{sess1_id}/start", headers=A["op_hdrs"]
         )
@@ -773,8 +785,9 @@ class TestFacilityTenancyIsolation:
         assert mgr_comp.status_code == 200
         assert mgr_comp.json()["status"] == "COMPLETED"
 
-        # 8. Session started by ADMIN with counter_id=NULL CANNOT be completed by scoped OPERATOR,
-        #    but CAN be completed by FACILITY_MANAGER.
+        # 8. Real operational facility forbids ADMIN starting without a valid counter (403);
+        #    and a legacy IN_SERVICE session with NULL counter CANNOT be completed by scoped
+        #    OPERATOR, but CAN be recovered by FACILITY_MANAGER.
         sess2 = (
             await unauth_client.post(
                 "/api/v1/queue/check-in",
@@ -783,8 +796,24 @@ class TestFacilityTenancyIsolation:
             )
         ).json()
         assert (
-            await unauth_client.post(f"/api/v1/queue/{sess2['id']}/start", headers=adm_hdrs)
-        ).status_code == 200
+            await unauth_client.post(f"/api/v1/queue/{sess2['id']}/call", headers=adm_hdrs)
+        ).status_code == 403
+        qs2_db = (
+            await db_session.execute(
+                select(QueueSession).where(QueueSession.id == uuid.UUID(sess2["id"]))
+            )
+        ).scalar_one()
+        qs2_db.status = "IN_SERVICE"
+        qs2_db.active_counter_id = None
+        db_session.add(
+            ServiceSession(
+                queue_session_id=qs2_db.id,
+                service_id=qs2_db.service_id,
+                counter_id=None,
+                started_at=qs2_db.checked_in_at,
+            )
+        )
+        await db_session.commit()
         assert (
             await unauth_client.post(f"/api/v1/queue/{sess2['id']}/complete", headers=op2_hdrs)
         ).status_code == 403
@@ -944,25 +973,35 @@ class TestFacilityTenancyIsolation:
                 headers=adm_hdrs,
             )
         ).json()
-        sim_under_real = (
-            await unauth_client.post(
-                "/api/v1/services",
-                json={
-                    "location_id": real_loc["id"],
-                    "name": "Sim Under Real",
-                    "data_provenance": "simulated",
-                },
-                headers=adm_hdrs,
-            )
-        ).json()
+        # API rejects attaching a simulated service to a real facility (403)
+        api_mixed = await unauth_client.post(
+            "/api/v1/services",
+            json={
+                "location_id": real_loc["id"],
+                "name": "Sim Under Real",
+                "data_provenance": "simulated",
+            },
+            headers=adm_hdrs,
+        )
+        assert api_mixed.status_code == 403
+        # Even if a legacy mixed-provenance row exists directly in DB, access MUST fail closed:
+        sim_under_real_obj = Service(
+            location_id=uuid.UUID(real_loc["id"]),
+            name="Sim Under Real Legacy",
+            status="active",
+            data_provenance=DataProvenance.SIMULATED.value,
+        )
+        db_session.add(sim_under_real_obj)
+        await db_session.commit()
+        await db_session.refresh(sim_under_real_obj)
         _, _, mixed_hdrs2 = await make_user(
             "mixed.op2@example.org",
             role=UserRole.OPERATOR,
-            assigned_service_id=uuid.UUID(sim_under_real["id"]),
+            assigned_service_id=sim_under_real_obj.id,
         )
         assert (
             await unauth_client.get(
-                f"/api/v1/queue/services/{sim_under_real['id']}/waiting", headers=mixed_hdrs2
+                f"/api/v1/queue/services/{sim_under_real_obj.id}/waiting", headers=mixed_hdrs2
             )
         ).status_code == 403
 

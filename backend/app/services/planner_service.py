@@ -20,6 +20,7 @@ from app.schemas.planner import (
 )
 from app.services.directory_service import is_publicly_visible_in_restricted_env
 from app.services.estimation_service import EstimationService
+from app.services.provenance import is_fully_simulated_fixture
 
 # Authoritative government verified and statutory document checklists
 _VERIFIED_CHECKLIST_CATALOG: dict[str, dict] = {
@@ -1108,6 +1109,7 @@ class PlannerService:
             is_simulated = queue_status.is_simulated
         except Exception:
             # Telemetry degradation: queue estimation failure must not block document checklist
+            # or silently misclassify real facilities/services as simulated.
             arrival_window = ArrivalWindowRecommendation(
                 is_recommended=False,
                 confidence=None,
@@ -1115,7 +1117,9 @@ class PlannerService:
                 last_updated=now,
                 reason="Live queue telemetry is currently unavailable.",
             )
-            is_simulated = True
+            is_simulated = bool(
+                service.location and is_fully_simulated_fixture(service.location, service)
+            )
 
         location_name = service.location.name if service.location else "Unknown Location"
         city = service.location.city if service.location else "Unknown City"

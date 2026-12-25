@@ -1594,6 +1594,8 @@ async def seed_service_scenario(
         qs = QueueSession(
             service_id=service.id,
             user_id=f"simulated-completed-{idx + 1}@queless.demo",
+            token_code=f"SIM-{idx + 1:03d}",
+            token_is_legacy=False,
             status=QueueSessionStatus.COMPLETED,
             checked_in_at=checkin_time,
             service_started_at=started_time,
@@ -1647,6 +1649,8 @@ async def seed_service_scenario(
         qs_waiting = QueueSession(
             service_id=service.id,
             user_id=f"Simulated Citizen Token #{i + 1}",
+            token_code=f"SIM-W{i + 1:03d}",
+            token_is_legacy=False,
             status=QueueSessionStatus.WAITING,
             checked_in_at=checkin_time,
         )

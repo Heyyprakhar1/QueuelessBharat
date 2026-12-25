@@ -24,8 +24,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
-from app.domain.enums import DataProvenance, FacilityRole, QueueSessionStatus, UserRole
+from app.domain.enums import FacilityRole, QueueSessionStatus, UserRole
 from app.domain.exceptions import OperationNotPermittedError, ResourceNotFoundError
 from app.domain.models import (
     Counter,
@@ -37,9 +36,10 @@ from app.domain.models import (
     ServiceSession,
     User,
 )
-
-# Explicit allowlist — unknown, empty, invalid, staging, or production fail closed.
-_SIMULATED_FALLBACK_ENVIRONMENTS: frozenset[str] = frozenset({"development", "test"})
+from app.services.provenance import (
+    is_fully_simulated_fixture,
+    is_simulated_environment,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +62,7 @@ class AccessScopeService:
 
     @staticmethod
     def _is_simulated_fallback_env() -> bool:
-        env = (get_settings().ENVIRONMENT or "").strip().lower()
-        return env in _SIMULATED_FALLBACK_ENVIRONMENTS
+        return is_simulated_environment()
 
     @classmethod
     def _is_legacy_simulated_fallback_allowed(cls, location: Location, service: Service) -> bool:
@@ -72,12 +71,7 @@ class AccessScopeService:
         Mixed-provenance records (e.g., simulated facility with unverified/real service,
         or real facility with simulated service) ALWAYS require an explicit active membership.
         """
-        if not cls._is_simulated_fallback_env():
-            return False
-        return (
-            location.data_provenance == DataProvenance.SIMULATED
-            and service.data_provenance == DataProvenance.SIMULATED
-        )
+        return cls._is_simulated_fallback_env() and is_fully_simulated_fixture(location, service)
 
     @staticmethod
     def _assert_active_user(user: User) -> None:
@@ -319,30 +313,46 @@ class AccessScopeService:
                 and not ctx.used_legacy_simulated_fallback
                 and ctx.membership is not None
                 and ctx.membership.facility_role == FacilityRole.OPERATOR
-                and queue_session.status == QueueSessionStatus.IN_SERVICE
+                and queue_session.status
+                in (QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE)
             ):
-                active_ss = (
-                    await self.session.execute(
-                        select(ServiceSession)
-                        .where(
-                            ServiceSession.queue_session_id == queue_session.id,
-                            ServiceSession.completed_at.is_(None),
+                if queue_session.active_counter_id is not None:
+                    if (
+                        ctx.active_counter_assignment is None
+                        or queue_session.active_counter_id
+                        != ctx.active_counter_assignment.counter_id
+                    ):
+                        raise OperationNotPermittedError(
+                            "Forbidden: Active session is assigned to a different counter."
                         )
-                        .order_by(ServiceSession.started_at.desc())
-                        .limit(1)
-                    )
-                ).scalar_one_or_none()
-                if active_ss is None or active_ss.counter_id is None:
+                elif queue_session.status == QueueSessionStatus.IN_SERVICE:
+                    active_ss = (
+                        await self.session.execute(
+                            select(ServiceSession)
+                            .where(
+                                ServiceSession.queue_session_id == queue_session.id,
+                                ServiceSession.completed_at.is_(None),
+                            )
+                            .order_by(ServiceSession.started_at.desc())
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    if active_ss is None or active_ss.counter_id is None:
+                        raise OperationNotPermittedError(
+                            "Forbidden: Active session has no persisted counter association; "
+                            "facility manager or administrator action is required."
+                        )
+                    if (
+                        ctx.active_counter_assignment is None
+                        or active_ss.counter_id != ctx.active_counter_assignment.counter_id
+                    ):
+                        raise OperationNotPermittedError(
+                            "Forbidden: Active session is assigned to a different counter."
+                        )
+                else:
                     raise OperationNotPermittedError(
-                        "Forbidden: Active session has no persisted counter association; "
+                        "Forbidden: Called session has no counter reservation; "
                         "facility manager or administrator action is required."
-                    )
-                if (
-                    ctx.active_counter_assignment is None
-                    or active_ss.counter_id != ctx.active_counter_assignment.counter_id
-                ):
-                    raise OperationNotPermittedError(
-                        "Forbidden: Active session is assigned to a different counter."
                     )
             return ctx
 

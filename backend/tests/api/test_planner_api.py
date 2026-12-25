@@ -219,6 +219,7 @@ class TestPlannerAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Past Citizen {i}",
+                token_code=f"PLN-C{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=1),
                 service_started_at=started_time,
@@ -286,6 +287,7 @@ class TestPlannerAPIIntegration:
             qs = QueueSession(
                 service_id=svc_uuid,
                 user_id=f"Past {i}",
+                token_code=f"PLN-P{i:03d}",
                 status=QueueSessionStatus.COMPLETED.value,
                 checked_in_at=started_time - timedelta(minutes=1),
                 service_started_at=started_time,
@@ -345,6 +347,7 @@ class TestPlannerAPIIntegration:
         over_qs = QueueSession(
             service_id=svc_uuid,
             user_id="Seated 2",
+            token_code="PLN-OVR1",
             status=QueueSessionStatus.IN_SERVICE.value,
             checked_in_at=now - timedelta(minutes=2),
             service_started_at=now - timedelta(minutes=1),

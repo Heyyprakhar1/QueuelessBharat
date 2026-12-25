@@ -1,12 +1,13 @@
 """SQLAlchemy relational domain models for QueuelessBharat."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -240,6 +241,7 @@ class Service(Base):
     availability_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default=ServiceAvailabilityStatus.UNKNOWN
     )
+    token_prefix: Mapped[str | None] = mapped_column(String(16), nullable=True)
     source_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     last_verified_at: Mapped[datetime | None] = mapped_column(
@@ -454,17 +456,64 @@ class AuthRefreshToken(Base):
     session: Mapped["AuthSession"] = relationship("AuthSession", back_populates="refresh_tokens")
 
 
+class DailyTokenSequence(Base):
+    """Atomic per-service, facility-local-date token counter."""
+
+    __tablename__ = "daily_token_sequences"
+    __table_args__ = (CheckConstraint("last_sequence >= 0", name="chk_daily_token_seq_nonneg"),)
+
+    service_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("services.id", ondelete="CASCADE"), primary_key=True
+    )
+    service_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    last_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
 class QueueSession(Base):
     """Represents one participant's individual queue lifecycle."""
 
     __tablename__ = "queue_sessions"
     __table_args__ = (
         CheckConstraint(
-            f"status IN ('{QueueSessionStatus.WAITING}', '{QueueSessionStatus.IN_SERVICE}', "
-            f"'{QueueSessionStatus.COMPLETED}', '{QueueSessionStatus.CANCELLED}')",
+            f"status IN ('{QueueSessionStatus.WAITING}', '{QueueSessionStatus.CALLED}', "
+            f"'{QueueSessionStatus.IN_SERVICE}', '{QueueSessionStatus.COMPLETED}', "
+            f"'{QueueSessionStatus.CANCELLED}', '{QueueSessionStatus.NO_SHOW}')",
             name="chk_queue_sessions_status",
         ),
+        CheckConstraint(
+            "token_sequence IS NULL OR token_sequence >= 1",
+            name="chk_queue_sessions_token_seq_positive",
+        ),
         Index("ix_queue_sessions_service_status", "service_id", "status"),
+        Index(
+            "uq_queue_sessions_service_date_token",
+            "service_id",
+            "issued_date",
+            "token_code",
+            unique=True,
+            postgresql_where=text("issued_date IS NOT NULL"),
+        ),
+        Index(
+            "uq_queue_sessions_legacy_token",
+            "service_id",
+            "token_code",
+            unique=True,
+            postgresql_where=text("issued_date IS NULL"),
+        ),
+        Index(
+            "uq_queue_sessions_active_counter",
+            "active_counter_id",
+            unique=True,
+            postgresql_where=text(
+                "active_counter_id IS NOT NULL AND status IN ('CALLED', 'IN_SERVICE')"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -475,15 +524,24 @@ class QueueSession(Base):
     user_uuid: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    token_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    token_sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    issued_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    token_is_legacy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    active_counter_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("counters.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default=QueueSessionStatus.WAITING
     )
     checked_in_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     service_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    no_show_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -496,6 +554,9 @@ class QueueSession(Base):
 
     service: Mapped["Service"] = relationship("Service", back_populates="queue_sessions")
     user: Mapped["User | None"] = relationship("User", back_populates="queue_sessions")
+    active_counter: Mapped["Counter | None"] = relationship(
+        "Counter", foreign_keys=[active_counter_id]
+    )
     events: Mapped[list["QueueEvent"]] = relationship(
         "QueueEvent", back_populates="queue_session", cascade="all, delete-orphan"
     )
@@ -510,30 +571,73 @@ class QueueEvent(Base):
     __tablename__ = "queue_events"
     __table_args__ = (
         CheckConstraint(
-            f"event_type IN ('{QueueEventType.CHECKED_IN}', '{QueueEventType.SERVICE_STARTED}', "
-            f"'{QueueEventType.SERVICE_COMPLETED}', '{QueueEventType.CANCELLED}')",
+            f"event_type IN ('{QueueEventType.CHECKED_IN}', '{QueueEventType.CALLED}', "
+            f"'{QueueEventType.RECALLED_TO_WAITING}', '{QueueEventType.SERVICE_STARTED}', "
+            f"'{QueueEventType.SERVICE_COMPLETED}', '{QueueEventType.CANCELLED}', "
+            f"'{QueueEventType.NO_SHOW}')",
             name="chk_queue_events_type",
         ),
         Index("ix_queue_events_session_time", "queue_session_id", "event_time"),
+        Index("ix_queue_events_service_time", "service_id", "event_time"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     queue_session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("queue_sessions.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    facility_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="SET NULL"), nullable=True
+    )
+    service_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("services.id", ondelete="SET NULL"), nullable=True
+    )
+    counter_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("counters.id", ondelete="SET NULL"), nullable=True
+    )
+    previous_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    new_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     event_metadata: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JsonType, nullable=False, default=dict
     )
-    idempotency_key: Mapped[str | None] = mapped_column(
-        String(128), nullable=True, unique=True, index=True
-    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     queue_session: Mapped["QueueSession"] = relationship("QueueSession", back_populates="events")
+
+
+class QueueIdempotencyKey(Base):
+    """Scoped, payload-fingerprinted idempotency ledger committed atomically with mutations."""
+
+    __tablename__ = "queue_idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint("scope_key", name="uq_queue_idempotency_scope_key"),
+        Index("ix_queue_idempotency_actor_op", "actor_user_id", "operation"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    scope_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operation: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    queue_session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("queue_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    response_snapshot: Mapped[dict[str, Any]] = mapped_column(JsonType, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class ServiceSession(Base):

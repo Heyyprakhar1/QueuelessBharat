@@ -143,14 +143,31 @@ class CatalogService:
             raise OperationNotPermittedError(
                 "Simulated services cannot be created in staging or production environments."
             )
+        resolved_provenance = (
+            data.data_provenance
+            if data.data_provenance is not None
+            else (
+                DataProvenance.SIMULATED
+                if location.data_provenance == DataProvenance.SIMULATED
+                else DataProvenance.UNVERIFIED
+            )
+        )
+        if (
+            location.data_provenance != DataProvenance.SIMULATED
+            and resolved_provenance == DataProvenance.SIMULATED
+        ):
+            raise OperationNotPermittedError(
+                "Simulated services cannot be attached to non-simulated facilities."
+            )
 
         service = Service(
             location_id=data.location_id,
             name=data.name,
             description=data.description,
             status=data.status.value,
+            token_prefix=data.token_prefix.upper().strip() if data.token_prefix else None,
             publication_status=PublicationStatus.DRAFT,
-            data_provenance=data.data_provenance.value,
+            data_provenance=resolved_provenance.value,
             verification_status=VerificationStatus.UNVERIFIED,
             is_archived=False,
         )

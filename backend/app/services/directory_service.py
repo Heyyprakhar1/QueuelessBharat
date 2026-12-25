@@ -1376,9 +1376,7 @@ class DirectoryService:
             prov_source: str = "unknown"
 
             # Prefer immutable event-level provenance when recorded at mutation time.
-            chg_prov = (
-                row.changes.get("data_provenance") if isinstance(row.changes, dict) else None
-            )
+            chg_prov = row.changes.get("data_provenance") if isinstance(row.changes, dict) else None
             if isinstance(chg_prov, str):
                 provenance = chg_prov
                 is_sim = chg_prov == DataProvenance.SIMULATED
@@ -1395,9 +1393,7 @@ class DirectoryService:
             elif row.entity_type == "service" and row.entity_id in svc_prov:
                 s_prov, p_prov = svc_prov[row.entity_id]
                 provenance = s_prov
-                is_sim = (
-                    s_prov == DataProvenance.SIMULATED or p_prov == DataProvenance.SIMULATED
-                )
+                is_sim = s_prov == DataProvenance.SIMULATED or p_prov == DataProvenance.SIMULATED
                 prov_source = "current_record"
 
             enriched.append(

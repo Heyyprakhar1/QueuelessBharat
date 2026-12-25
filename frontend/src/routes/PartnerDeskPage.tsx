@@ -14,6 +14,9 @@ export const PartnerDeskPage: React.FC = () => {
     citizenLoading,
     operatorMessage,
     operatorIsError,
+    handleOperatorCallNext,
+    handleOperatorRecall,
+    handleOperatorNoShow,
     handleOperatorStart,
     handleOperatorComplete,
     loadOperatorDesk,
@@ -45,6 +48,9 @@ export const PartnerDeskPage: React.FC = () => {
       citizenLoading={citizenLoading}
       operatorMessage={operatorMessage}
       operatorIsError={operatorIsError}
+      onCallNext={() => void handleOperatorCallNext()}
+      onRecall={(sid) => void handleOperatorRecall(sid)}
+      onNoShow={(sid) => void handleOperatorNoShow(sid)}
       onStartService={(sid) => void handleOperatorStart(sid)}
       onCompleteService={(sid) => void handleOperatorComplete(sid)}
       onRefreshStatus={() => void loadOperatorDesk()}

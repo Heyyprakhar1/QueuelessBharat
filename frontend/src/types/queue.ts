@@ -46,18 +46,33 @@ export interface Counter {
   updated_at: string
 }
 
-export type QueueSessionStatus = 'WAITING' | 'IN_SERVICE' | 'COMPLETED' | 'CANCELLED'
+export type QueueSessionStatus =
+  | 'WAITING'
+  | 'CALLED'
+  | 'IN_SERVICE'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
 
 export interface QueueSession {
   id: string
   service_id: string
   user_id?: string | null
+  user_uuid?: string | null
+  token_code?: string
+  token_sequence?: number | null
+  issued_date?: string | null
+  token_is_legacy?: boolean
+  active_counter_id?: string | null
+  counter_name?: string | null
   status: QueueSessionStatus
   position?: number | null
   checked_in_at: string
+  called_at?: string | null
   service_started_at?: string | null
   completed_at?: string | null
   cancelled_at?: string | null
+  no_show_at?: string | null
   created_at: string
   updated_at: string
 }
@@ -89,9 +104,11 @@ export type QueueOperationalStatus =
   | 'COUNTER_AVAILABILITY_UNVERIFIED'
   | 'QUEUE_ACTIVE'
   | 'COUNTERS_HALTED'
+  | 'CALLED'
   | 'IN_SERVICE'
   | 'COMPLETED'
   | 'CANCELLED'
+  | 'NO_SHOW'
 
 export interface OperationalStatus {
   status: QueueOperationalStatus
@@ -128,6 +145,11 @@ export interface UserQueueStatusResponse {
 export interface OperatorDeskResponse {
   service: Service
   active_session: QueueSession | null
+  my_active_session?: QueueSession | null
+  active_sessions?: QueueSession[]
   waiting_sessions: QueueSession[]
   waiting_count: number
+  called_count?: number
+  in_service_count?: number
+  data_fetched_at?: string | null
 }

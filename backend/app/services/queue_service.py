@@ -1,16 +1,19 @@
-"""Queue lifecycle service managing atomic state transitions and immutable audit events."""
+"""Queue lifecycle service: stable tokens, state machine, reservations, locks & idempotency."""
 
+import hashlib
+import json
+import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.domain.enums import (
     CounterStatus,
-    DataProvenance,
     LocationStatus,
     PartnershipStatus,
     QueueEventType,
@@ -19,132 +22,349 @@ from app.domain.enums import (
     ServiceStatus,
 )
 from app.domain.exceptions import (
+    ConflictError,
     DomainError,
     DuplicateIdempotencyKeyError,
     InvalidStateTransitionError,
     OperationNotPermittedError,
     ResourceNotFoundError,
 )
-from app.domain.models import Counter, Location, QueueEvent, QueueSession, Service, ServiceSession
+from app.domain.models import (
+    Counter,
+    Location,
+    QueueEvent,
+    QueueIdempotencyKey,
+    QueueSession,
+    Service,
+    ServiceSession,
+)
+from app.schemas.queue import QueueSessionResponse
 from app.services.directory_service import (
     is_live_queue_eligible,
     is_publicly_visible_in_restricted_env,
 )
+from app.services.provenance import (
+    is_fully_simulated_fixture,
+    is_simulated_environment,
+    is_simulation_bypass_allowed,
+)
+
+# Canonical lifecycle transition table (terminal states COMPLETED, CANCELLED, NO_SHOW immutable).
+ALLOWED_TRANSITIONS: dict[QueueSessionStatus, frozenset[QueueSessionStatus]] = {
+    QueueSessionStatus.WAITING: frozenset(
+        {QueueSessionStatus.CALLED, QueueSessionStatus.CANCELLED}
+    ),
+    QueueSessionStatus.CALLED: frozenset(
+        {
+            QueueSessionStatus.IN_SERVICE,
+            QueueSessionStatus.WAITING,
+            QueueSessionStatus.CANCELLED,
+            QueueSessionStatus.NO_SHOW,
+        }
+    ),
+    QueueSessionStatus.IN_SERVICE: frozenset({QueueSessionStatus.COMPLETED}),
+    QueueSessionStatus.COMPLETED: frozenset(),
+    QueueSessionStatus.CANCELLED: frozenset(),
+    QueueSessionStatus.NO_SHOW: frozenset(),
+}
+
+_STOP_WORDS = frozenset({"and", "of", "the", "for", "to", "in", "at", "by", "on", "&", "-"})
+
+
+def _derive_token_prefix(service: Service) -> str:
+    """Derives a non-PII uppercase alphanumeric token prefix for newly issued tokens."""
+    if service.token_prefix:
+        cleaned = re.sub(r"[^A-Za-z0-9]", "", service.token_prefix).upper()[:8]
+        if cleaned:
+            return cleaned
+    words = [
+        re.sub(r"[^A-Za-z0-9]", "", w).upper()
+        for w in (service.name or "").split()
+        if w.lower() not in _STOP_WORDS
+    ]
+    words = [w for w in words if w]
+    if not words:
+        return "TKN"
+    if len(words) == 1:
+        return words[0][:3] if len(words[0]) >= 3 else words[0]
+    initials = "".join(w[0] for w in words[:4])
+    return initials if len(initials) >= 2 else words[0][:3]
+
+
+def _resolve_facility_local_date(location: Location, now: datetime) -> date:
+    """Computes facility-local calendar date using `location.timezone`."""
+    tz_name = (location.timezone or "Asia/Kolkata").strip() or "Asia/Kolkata"
+    try:
+        tz = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo("UTC")
+    return now.astimezone(tz).date()
+
+
+def _compute_scope_key(
+    actor_user_id: uuid.UUID,
+    operation: str,
+    resource_id: uuid.UUID,
+    idempotency_key: str,
+) -> str:
+    raw = f"{actor_user_id}|{operation}|{resource_id}|{idempotency_key}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _compute_request_fingerprint(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _session_snapshot(session_obj: QueueSession) -> dict[str, Any]:
+    """Serializes authoritative QueueSessionResponse snapshot for atomic idempotent replay."""
+    return QueueSessionResponse.model_validate(session_obj).model_dump(mode="json")
 
 
 class QueueService:
-    """Orchestrates transactional queue operations and state machine enforcement."""
+    """Orchestrates transactional queue operations, stable tokens, locks, and audit events."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def check_in(
-        self,
-        service_id: uuid.UUID,
-        user_id: str | None = None,
-        user_uuid: uuid.UUID | None = None,
-        idempotency_key: str | None = None,
-    ) -> QueueSession:
-        """Atomically checks a participant into a service queue with optional idempotency key.
-
-        Args:
-            service_id: Target service identifier.
-            user_id: Optional client-provided identifier.
-            user_uuid: Optional authenticated user account identifier.
-            idempotency_key: Client deduplication key.
-
-        Returns:
-            QueueSession: Persisted or previously processed queue session.
-        """
-        # 1. Check for existing idempotency key
-        if idempotency_key:
-            stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
-            existing_event = (await self.session.execute(stmt)).scalar_one_or_none()
-            if existing_event:
-                if existing_event.event_type == QueueEventType.CHECKED_IN:
-                    # Return previously created session
-                    return await self.get_queue_session(existing_event.queue_session_id)
-                raise DuplicateIdempotencyKeyError(idempotency_key)
-
-        # 2. Verify service & facility exist, are active, and pass provenance/partnership gate
-        svc_stmt = select(Service).where(Service.id == service_id)
-        service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
-        if not service:
+    # ------------------------------------------------------------------
+    # Internal helpers (provenance, idempotency, token allocation, locks)
+    # ------------------------------------------------------------------
+    async def _load_service_and_location(self, service_id: uuid.UUID) -> tuple[Service, Location]:
+        stmt = (
+            select(Service, Location)
+            .join(Location, Service.location_id == Location.id)
+            .where(Service.id == service_id)
+        )
+        row = (await self.session.execute(stmt)).one_or_none()
+        if not row:
             raise ResourceNotFoundError("Service", str(service_id))
-        if service.status != ServiceStatus.ACTIVE or service.is_archived:
-            raise DomainError(f"Service '{service_id}' is inactive and cannot accept check-ins")
+        return row[0], row[1]
 
-        loc_stmt = select(Location).where(Location.id == service.location_id)
-        location = (await self.session.execute(loc_stmt)).scalar_one_or_none()
-        if not location:
-            raise ResourceNotFoundError("Location", str(service.location_id))
+    def _check_admission_eligibility(self, location: Location, service: Service) -> None:
+        """Strictly enforces real operational eligibility vs allowlisted dual-simulated fixtures.
+
+        Mixed-provenance records (only one of facility/service marked simulated) NEVER bypass
+        operational eligibility checks.
+        """
+        if service.status != ServiceStatus.ACTIVE or service.is_archived:
+            raise DomainError(f"Service '{service.id}' is inactive and cannot accept check-ins")
         if location.status != LocationStatus.ACTIVE or location.is_archived:
             raise DomainError(f"Facility '{location.id}' is inactive and cannot accept check-ins")
 
-        env = get_settings().ENVIRONMENT
-        if env in ("production", "staging"):
+        if not is_simulated_environment():
             if not is_publicly_visible_in_restricted_env(location, service):
-                raise ResourceNotFoundError("Service", str(service_id))
+                raise ResourceNotFoundError("Service", str(service.id))
             if not is_live_queue_eligible(location, service):
                 raise OperationNotPermittedError(
                     "Unpartnered, inactive, or unavailable facilities cannot accept "
                     "live queue check-ins."
                 )
-        else:
-            # In dev/test, unpartnered or unavailable real listings remain strictly blocked.
-            # Simulated fixtures are permitted only in non-production environments.
-            is_simulated_fixture = (
-                location.data_provenance == DataProvenance.SIMULATED
-                or service.data_provenance == DataProvenance.SIMULATED
+            return
+
+        # Allowlisted dev/test: simulation bypass ONLY when BOTH location & service are simulated.
+        if not is_fully_simulated_fixture(location, service):
+            if service.availability_status in (
+                ServiceAvailabilityStatus.DISCONTINUED,
+                ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+            ):
+                raise OperationNotPermittedError(
+                    "Unavailable or discontinued services cannot accept live queue check-ins."
+                )
+            if location.partnership_status != PartnershipStatus.ACTIVE_PARTNER:
+                raise OperationNotPermittedError(
+                    "Unpartnered facilities cannot accept live queue check-ins."
+                )
+
+    def _check_restricted_env_visibility(self, location: Location, service: Service) -> None:
+        """Ensures non-dev/test environments never expose simulated or ineligible transitions."""
+        if not is_simulated_environment():
+            if not is_publicly_visible_in_restricted_env(location, service):
+                raise ResourceNotFoundError("Service", str(service.id))
+            if not is_live_queue_eligible(location, service):
+                raise OperationNotPermittedError(
+                    "Queue transitions are not permitted for ineligible facilities."
+                )
+
+    async def _check_scoped_idempotency(
+        self,
+        *,
+        actor_user_id: uuid.UUID | None,
+        operation: str,
+        resource_id: uuid.UUID,
+        idempotency_key: str | None,
+        fingerprint: str,
+    ) -> dict[str, Any] | None:
+        if not idempotency_key or actor_user_id is None:
+            return None
+        scope_key = _compute_scope_key(actor_user_id, operation, resource_id, idempotency_key)
+        existing = (
+            await self.session.execute(
+                select(QueueIdempotencyKey).where(QueueIdempotencyKey.scope_key == scope_key)
             )
-            if not is_simulated_fixture:
-                if service.availability_status in (
-                    ServiceAvailabilityStatus.DISCONTINUED,
-                    ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
-                ):
-                    raise OperationNotPermittedError(
-                        "Unavailable or discontinued services cannot accept live queue check-ins."
-                    )
-                if location.partnership_status != PartnershipStatus.ACTIVE_PARTNER:
-                    raise OperationNotPermittedError(
-                        "Unpartnered facilities cannot accept live queue check-ins."
-                    )
+        ).scalar_one_or_none()
+        if existing is None:
+            return None
+        if existing.request_fingerprint != fingerprint:
+            raise DuplicateIdempotencyKeyError(idempotency_key)
+        return existing.response_snapshot
 
-        now = datetime.now(UTC)
-        queue_session = QueueSession(
-            service_id=service_id,
-            user_id=user_id,
-            user_uuid=user_uuid,
-            status=QueueSessionStatus.WAITING,
-            checked_in_at=now,
+    async def _store_scoped_idempotency(
+        self,
+        *,
+        actor_user_id: uuid.UUID | None,
+        operation: str,
+        resource_id: uuid.UUID,
+        idempotency_key: str | None,
+        fingerprint: str,
+        queue_session: QueueSession,
+    ) -> None:
+        if not idempotency_key or actor_user_id is None:
+            return
+        scope_key = _compute_scope_key(actor_user_id, operation, resource_id, idempotency_key)
+        self.session.add(
+            QueueIdempotencyKey(
+                scope_key=scope_key,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=resource_id,
+                idempotency_key=idempotency_key,
+                request_fingerprint=fingerprint,
+                queue_session_id=queue_session.id,
+                response_snapshot=_session_snapshot(queue_session),
+            )
         )
-        self.session.add(queue_session)
-        await self.session.flush()
 
-        queue_event = QueueEvent(
+    async def _allocate_daily_token(
+        self, service: Service, location: Location, now: datetime
+    ) -> tuple[str, int, date]:
+        """Atomically allocates the next immutable per-service, facility-local-date token."""
+        service_date = _resolve_facility_local_date(location, now)
+        res = await self.session.execute(
+            text(
+                """
+                INSERT INTO daily_token_sequences (service_id, service_date, last_sequence,
+                    updated_at)
+                VALUES (:service_id, :service_date, 1, now())
+                ON CONFLICT (service_id, service_date)
+                DO UPDATE SET last_sequence = daily_token_sequences.last_sequence + 1,
+                    updated_at = now()
+                RETURNING last_sequence
+                """
+            ),
+            {"service_id": service.id, "service_date": service_date},
+        )
+        seq = int(res.scalar_one())
+        prefix = _derive_token_prefix(service)
+        token_code = f"{prefix}-{seq:03d}"
+        return token_code, seq, service_date
+
+    async def _lock_and_validate_counter(
+        self,
+        counter_id: uuid.UUID,
+        service_id: uuid.UUID,
+        *,
+        exclude_session_id: uuid.UUID | None = None,
+    ) -> Counter:
+        """Locks counter row (canonical lock order: before QueueSession) and checks occupancy."""
+        counter = (
+            await self.session.execute(
+                select(Counter)
+                .where(Counter.id == counter_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if not counter:
+            raise ResourceNotFoundError("Counter", str(counter_id))
+        if counter.service_id != service_id:
+            raise DomainError(f"Counter {counter_id} does not belong to service {service_id}")
+        if counter.status != CounterStatus.ACTIVE:
+            raise DomainError(
+                f"Counter {counter_id} is not active (current status: {counter.status})"
+            )
+
+        occ_stmt = select(QueueSession.id).where(
+            QueueSession.active_counter_id == counter_id,
+            QueueSession.status.in_((QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE)),
+        )
+        if exclude_session_id is not None:
+            occ_stmt = occ_stmt.where(QueueSession.id != exclude_session_id)
+        occupant_id = (await self.session.execute(occ_stmt.limit(1))).scalar_one_or_none()
+        if occupant_id is not None:
+            raise ConflictError(
+                f"Counter '{counter.name}' is currently occupied by another active or called "
+                "session."
+            )
+        return counter
+
+    def _record_event(
+        self,
+        *,
+        queue_session: QueueSession,
+        location_id: uuid.UUID,
+        event_type: QueueEventType,
+        event_time: datetime,
+        previous_status: str | None,
+        new_status: str,
+        actor_user_id: uuid.UUID | None = None,
+        counter_id: uuid.UUID | None = None,
+        reason_code: str | None = None,
+        idempotency_key: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> QueueEvent:
+        event = QueueEvent(
             queue_session_id=queue_session.id,
-            event_type=QueueEventType.CHECKED_IN,
-            event_time=now,
+            actor_user_id=actor_user_id,
+            facility_id=location_id,
+            service_id=queue_session.service_id,
+            counter_id=counter_id,
+            previous_status=previous_status,
+            new_status=new_status,
+            reason_code=reason_code,
+            event_type=event_type.value,
+            event_time=event_time,
             idempotency_key=idempotency_key,
-            event_metadata={"service_id": str(service_id), "user_id": user_id},
+            event_metadata=metadata or {},
         )
-        self.session.add(queue_event)
+        self.session.add(event)
+        return event
 
-        try:
-            await self.session.commit()
-            await self.session.refresh(queue_session)
-            return queue_session
-        except IntegrityError as exc:
-            await self.session.rollback()
-            if idempotency_key and "idempotency_key" in str(exc):
-                # Race condition duplicate check-in with same key: fetch existing
-                stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
-                existing = (await self.session.execute(stmt)).scalar_one_or_none()
-                if existing and existing.event_type == QueueEventType.CHECKED_IN:
-                    return await self.get_queue_session(existing.queue_session_id)
+    async def _handle_commit_integrity_error(
+        self,
+        exc: IntegrityError,
+        *,
+        actor_user_id: uuid.UUID | None,
+        operation: str,
+        resource_id: uuid.UUID,
+        idempotency_key: str | None,
+        fingerprint: str,
+    ) -> dict[str, Any] | None:
+        await self.session.rollback()
+        err_text = str(exc)
+        if "uq_queue_idempotency_scope_key" in err_text or "scope_key" in err_text:
+            replay = await self._check_scoped_idempotency(
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=resource_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                return replay
+            if idempotency_key:
                 raise DuplicateIdempotencyKeyError(idempotency_key) from exc
-            raise
+        if "uq_queue_sessions_active_counter" in err_text:
+            raise ConflictError(
+                "Counter is currently occupied by another active or called session."
+            ) from exc
+        if "idempotency_key" in err_text and idempotency_key:
+            raise DuplicateIdempotencyKeyError(idempotency_key) from exc
+        raise exc
 
+    # ------------------------------------------------------------------
+    # Reads
+    # ------------------------------------------------------------------
     async def get_queue_session(
         self, session_id: uuid.UUID, for_update: bool = False
     ) -> QueueSession:
@@ -158,7 +378,7 @@ class QueueService:
         return session_obj
 
     async def get_waiting_sessions(self, service_id: uuid.UUID) -> list[QueueSession]:
-        """Retrieves all WAITING sessions for a service in arrival order."""
+        """Retrieves all WAITING sessions for a service in deterministic FIFO arrival order."""
         stmt = (
             select(QueueSession)
             .where(
@@ -167,11 +387,30 @@ class QueueService:
             )
             .order_by(QueueSession.checked_in_at.asc(), QueueSession.id.asc())
         )
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def get_active_sessions(
+        self, service_id: uuid.UUID
+    ) -> list[tuple[QueueSession, str | None]]:
+        """Retrieves all CALLED and IN_SERVICE sessions for a service with counter names."""
+        stmt = (
+            select(QueueSession, Counter.name)
+            .outerjoin(Counter, QueueSession.active_counter_id == Counter.id)
+            .where(
+                QueueSession.service_id == service_id,
+                QueueSession.status.in_((QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE)),
+            )
+            .order_by(
+                QueueSession.status.desc(),  # IN_SERVICE before CALLED
+                QueueSession.service_started_at.desc().nullslast(),
+                QueueSession.called_at.desc().nullslast(),
+                QueueSession.id.asc(),
+            )
+        )
+        return [(row[0], row[1]) for row in (await self.session.execute(stmt)).all()]
 
     async def get_active_session(self, service_id: uuid.UUID) -> QueueSession | None:
-        """Retrieves the currently IN_SERVICE session for a service (if any)."""
+        """Legacy helper returning the most recent IN_SERVICE session (if any)."""
         stmt = (
             select(QueueSession)
             .where(
@@ -183,43 +422,492 @@ class QueueService:
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    # ------------------------------------------------------------------
+    # Mutations (canonical lock order: Counter -> QueueSession -> ServiceSession)
+    # ------------------------------------------------------------------
+    async def check_in(
+        self,
+        service_id: uuid.UUID,
+        user_id: str | None = None,
+        user_uuid: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession:
+        """Atomically checks in a participant with an immutable facility-local daily token."""
+        operation = "check_in"
+        fingerprint = _compute_request_fingerprint(
+            {"service_id": str(service_id), "user_id": user_id, "user_uuid": str(user_uuid)}
+        )
+
+        # 1. Scoped idempotency replay (only when actor_user_id known)
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=service_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        # Legacy unattributed unit-test path (direct service call without actor_user_id)
+        if idempotency_key and actor_user_id is None:
+            existing_event = (
+                await self.session.execute(
+                    select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
+                )
+            ).scalar_one_or_none()
+            if existing_event:
+                if existing_event.event_type == QueueEventType.CHECKED_IN:
+                    return await self.get_queue_session(existing_event.queue_session_id)
+                raise DuplicateIdempotencyKeyError(idempotency_key)
+
+        # 2. Verify eligibility (strict dual-provenance simulation rule)
+        service, location = await self._load_service_and_location(service_id)
+        self._check_admission_eligibility(location, service)
+
+        now = datetime.now(UTC)
+        token_code, token_seq, issued_date = await self._allocate_daily_token(
+            service, location, now
+        )
+
+        queue_session = QueueSession(
+            service_id=service_id,
+            user_id=user_id,
+            user_uuid=user_uuid,
+            token_code=token_code,
+            token_sequence=token_seq,
+            issued_date=issued_date,
+            token_is_legacy=False,
+            status=QueueSessionStatus.WAITING,
+            checked_in_at=now,
+        )
+        self.session.add(queue_session)
+        await self.session.flush()
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.CHECKED_IN,
+            event_time=now,
+            previous_status=None,
+            new_status=QueueSessionStatus.WAITING.value,
+            actor_user_id=actor_user_id,
+            idempotency_key=idempotency_key,
+            metadata={
+                "service_id": str(service_id),
+                "token_code": token_code,
+                "issued_date": issued_date.isoformat(),
+            },
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=service_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=service_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
+    async def call_next(
+        self,
+        service_id: uuid.UUID,
+        *,
+        counter_id: uuid.UUID | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession | None:
+        """Atomically claims the next FIFO WAITING participant (FOR UPDATE SKIP LOCKED)."""
+        operation = "call_next"
+        fingerprint = _compute_request_fingerprint(
+            {"service_id": str(service_id), "counter_id": str(counter_id)}
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=service_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        service, location = await self._load_service_and_location(service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        if counter_id is None:
+            if not is_simulation_bypass_allowed(location, service):
+                raise OperationNotPermittedError(
+                    "Active counter assignment is required to call the next participant."
+                )
+        else:
+            await self._lock_and_validate_counter(counter_id, service_id)
+
+        # Deterministic FIFO order; SKIP LOCKED lets distinct counters claim #1 and #2 safely.
+        candidate_stmt = (
+            select(QueueSession)
+            .where(
+                QueueSession.service_id == service_id,
+                QueueSession.status == QueueSessionStatus.WAITING,
+            )
+            .order_by(QueueSession.checked_in_at.asc(), QueueSession.id.asc())
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        queue_session = (await self.session.execute(candidate_stmt)).scalar_one_or_none()
+        if queue_session is None:
+            return None
+
+        now = datetime.now(UTC)
+        queue_session.status = QueueSessionStatus.CALLED
+        queue_session.called_at = now
+        queue_session.active_counter_id = counter_id
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.CALLED,
+            event_time=now,
+            previous_status=QueueSessionStatus.WAITING.value,
+            new_status=QueueSessionStatus.CALLED.value,
+            actor_user_id=actor_user_id,
+            counter_id=counter_id,
+            idempotency_key=idempotency_key,
+            metadata={"token_code": queue_session.token_code, "via": "call_next"},
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=service_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=service_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
+    async def call_session(
+        self,
+        session_id: uuid.UUID,
+        *,
+        counter_id: uuid.UUID | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        allow_out_of_order: bool = False,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession:
+        """Calls a specific WAITING participant to a counter, reserving the counter atomically."""
+        operation = "call_session"
+        fingerprint = _compute_request_fingerprint(
+            {"session_id": str(session_id), "counter_id": str(counter_id)}
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        # Non-locking peek for service_id so Counter lock precedes QueueSession lock.
+        peek = (
+            await self.session.execute(
+                select(QueueSession.service_id).where(QueueSession.id == session_id)
+            )
+        ).scalar_one_or_none()
+        if peek is None:
+            raise ResourceNotFoundError("QueueSession", str(session_id))
+
+        service, location = await self._load_service_and_location(peek)
+        self._check_restricted_env_visibility(location, service)
+
+        if counter_id is None:
+            if not is_simulation_bypass_allowed(location, service):
+                raise OperationNotPermittedError(
+                    "Active counter assignment is required to call a participant."
+                )
+        else:
+            await self._lock_and_validate_counter(
+                counter_id, service.id, exclude_session_id=session_id
+            )
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        if queue_session.status != QueueSessionStatus.WAITING:
+            raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.CALLED)
+
+        # Enforce FIFO ordering for explicit call: scoped operators cannot jump the queue.
+        earlier_waiting_id = (
+            await self.session.execute(
+                select(QueueSession.id)
+                .where(
+                    QueueSession.service_id == service.id,
+                    QueueSession.status == QueueSessionStatus.WAITING,
+                    (QueueSession.checked_in_at < queue_session.checked_in_at)
+                    | (
+                        (QueueSession.checked_in_at == queue_session.checked_in_at)
+                        & (QueueSession.id < queue_session.id)
+                    ),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        is_out_of_order = earlier_waiting_id is not None
+        if (
+            is_out_of_order
+            and not allow_out_of_order
+            and not is_simulation_bypass_allowed(location, service)
+        ):
+            raise OperationNotPermittedError(
+                "Forbidden: Only facility managers or administrators may call participants "
+                "out of FIFO order."
+            )
+
+        now = datetime.now(UTC)
+        queue_session.status = QueueSessionStatus.CALLED
+        queue_session.called_at = now
+        queue_session.active_counter_id = counter_id
+
+        event_meta: dict[str, Any] = {
+            "token_code": queue_session.token_code,
+            "via": "call_session",
+        }
+        reason_code: str | None = None
+        if is_out_of_order:
+            event_meta["out_of_order_override"] = True
+            reason_code = "manager_out_of_order_call"
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.CALLED,
+            event_time=now,
+            previous_status=QueueSessionStatus.WAITING.value,
+            new_status=QueueSessionStatus.CALLED.value,
+            actor_user_id=actor_user_id,
+            counter_id=counter_id,
+            reason_code=reason_code,
+            idempotency_key=idempotency_key,
+            metadata=event_meta,
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
+    async def recall_to_waiting(
+        self,
+        session_id: uuid.UUID,
+        *,
+        reason: str | None = None,
+        reason_code: str | None = "operator_recall",
+        actor_user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession:
+        """Returns a CALLED participant to WAITING under audited recall policy."""
+        operation = "recall_to_waiting"
+        fingerprint = _compute_request_fingerprint(
+            {"session_id": str(session_id), "reason_code": reason_code, "reason": reason}
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        service, location = await self._load_service_and_location(queue_session.service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        if queue_session.status != QueueSessionStatus.CALLED:
+            raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.WAITING)
+
+        prev_counter_id = queue_session.active_counter_id
+        now = datetime.now(UTC)
+        queue_session.status = QueueSessionStatus.WAITING
+        queue_session.active_counter_id = None
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.RECALLED_TO_WAITING,
+            event_time=now,
+            previous_status=QueueSessionStatus.CALLED.value,
+            new_status=QueueSessionStatus.WAITING.value,
+            actor_user_id=actor_user_id,
+            counter_id=prev_counter_id,
+            reason_code=reason_code,
+            idempotency_key=idempotency_key,
+            metadata={"reason": reason} if reason else {},
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
     async def start_service(
         self,
         session_id: uuid.UUID,
         counter_id: uuid.UUID | None = None,
         idempotency_key: str | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        allow_legacy_waiting_start: bool = False,
+        replay_holder: dict[str, Any] | None = None,
     ) -> QueueSession:
-        """Transitions a WAITING participant to IN_SERVICE and opens a ServiceSession
-        (concurrency safe).
-        """
+        """Transitions CALLED -> IN_SERVICE (or WAITING -> IN_SERVICE strictly in dev/test sim)."""
+        operation = "start_service"
+        fingerprint = _compute_request_fingerprint(
+            {"session_id": str(session_id), "counter_id": str(counter_id)}
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        # Non-locking peek so Counter lock precedes QueueSession lock (deadlock-free DAG).
+        peek_row = (
+            await self.session.execute(
+                select(QueueSession.service_id, QueueSession.active_counter_id).where(
+                    QueueSession.id == session_id
+                )
+            )
+        ).one_or_none()
+        if peek_row is None:
+            raise ResourceNotFoundError("QueueSession", str(session_id))
+        peek_service_id, peek_reserved_counter = peek_row
+
+        service, location = await self._load_service_and_location(peek_service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        effective_counter_id = counter_id if counter_id is not None else peek_reserved_counter
+        is_sim_fixture = is_simulation_bypass_allowed(location, service)
+        if effective_counter_id is not None:
+            await self._lock_and_validate_counter(
+                effective_counter_id, peek_service_id, exclude_session_id=session_id
+            )
+        elif not is_sim_fixture:
+            raise OperationNotPermittedError(
+                "A valid counter assignment is required to start live service."
+            )
+
         queue_session = await self.get_queue_session(session_id, for_update=True)
 
-        if get_settings().ENVIRONMENT in ("production", "staging"):
-            svc = (
+        # Legacy unattributed unit-test idempotency fallback
+        if idempotency_key and actor_user_id is None:
+            existing_event = (
                 await self.session.execute(
-                    select(Service).where(Service.id == queue_session.service_id)
+                    select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
                 )
             ).scalar_one_or_none()
-            loc = (
-                (
-                    await self.session.execute(
-                        select(Location).where(Location.id == svc.location_id)
-                    )
-                ).scalar_one_or_none()
-                if svc
-                else None
-            )
-            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
-                raise ResourceNotFoundError("QueueSession", str(session_id))
-            if not is_live_queue_eligible(loc, svc):
-                raise OperationNotPermittedError(
-                    "Queue transitions are not permitted for ineligible facilities."
-                )
-
-        # 1. Check idempotency key
-        if idempotency_key:
-            stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
-            existing_event = (await self.session.execute(stmt)).scalar_one_or_none()
             if existing_event:
                 if (
                     existing_event.event_type == QueueEventType.SERVICE_STARTED
@@ -228,105 +916,127 @@ class QueueService:
                     return queue_session
                 raise DuplicateIdempotencyKeyError(idempotency_key)
 
-        # 2. State invariant verification
-        if queue_session.status != QueueSessionStatus.WAITING:
-            raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.IN_SERVICE)
+        prev_status = queue_session.status
+        if prev_status == QueueSessionStatus.CALLED:
+            # Must honor reserved counter when present
+            if (
+                queue_session.active_counter_id is not None
+                and effective_counter_id is not None
+                and queue_session.active_counter_id != effective_counter_id
+            ):
+                raise OperationNotPermittedError(
+                    "Forbidden: Session is reserved at a different counter."
+                )
+            effective_counter_id = queue_session.active_counter_id or effective_counter_id
+        elif prev_status == QueueSessionStatus.WAITING:
+            # Strict rule: direct WAITING -> IN_SERVICE allowed ONLY for dev/test simulated compat
+            if not (allow_legacy_waiting_start and is_sim_fixture):
+                raise InvalidStateTransitionError(prev_status, QueueSessionStatus.IN_SERVICE)
+        else:
+            raise InvalidStateTransitionError(prev_status, QueueSessionStatus.IN_SERVICE)
 
-        # 3. Ensure no concurrent/duplicate active ServiceSession exists
-        existing_ss_stmt = (
-            select(ServiceSession)
-            .where(
-                ServiceSession.queue_session_id == session_id,
-                ServiceSession.completed_at.is_(None),
+        existing_ss = (
+            await self.session.execute(
+                select(ServiceSession)
+                .where(
+                    ServiceSession.queue_session_id == session_id,
+                    ServiceSession.completed_at.is_(None),
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
-        existing_ss = (await self.session.execute(existing_ss_stmt)).scalar_one_or_none()
+        ).scalar_one_or_none()
         if existing_ss:
             raise DomainError(f"Queue session {session_id} already has an active service session")
-
-        # 4. Validate counter if specified
-        if counter_id:
-            c_stmt = select(Counter).where(Counter.id == counter_id)
-            counter = (await self.session.execute(c_stmt)).scalar_one_or_none()
-            if not counter:
-                raise ResourceNotFoundError("Counter", str(counter_id))
-            if counter.service_id != queue_session.service_id:
-                raise DomainError(
-                    f"Counter {counter_id} does not belong to service {queue_session.service_id}"
-                )
-            if counter.status != CounterStatus.ACTIVE:
-                raise DomainError(
-                    f"Counter {counter_id} is not active (current status: {counter.status})"
-                )
 
         now = datetime.now(UTC)
         queue_session.status = QueueSessionStatus.IN_SERVICE
         queue_session.service_started_at = now
+        queue_session.active_counter_id = effective_counter_id
 
-        service_session = ServiceSession(
-            queue_session_id=queue_session.id,
-            service_id=queue_session.service_id,
-            counter_id=counter_id,
-            started_at=now,
+        self.session.add(
+            ServiceSession(
+                queue_session_id=queue_session.id,
+                service_id=queue_session.service_id,
+                counter_id=effective_counter_id,
+                started_at=now,
+            )
         )
-        self.session.add(service_session)
-
-        queue_event = QueueEvent(
-            queue_session_id=queue_session.id,
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
             event_type=QueueEventType.SERVICE_STARTED,
             event_time=now,
+            previous_status=prev_status,
+            new_status=QueueSessionStatus.IN_SERVICE.value,
+            actor_user_id=actor_user_id,
+            counter_id=effective_counter_id,
             idempotency_key=idempotency_key,
-            event_metadata={"counter_id": str(counter_id) if counter_id else None},
+            metadata={
+                "counter_id": str(effective_counter_id) if effective_counter_id else None,
+                "legacy_direct_start": prev_status == QueueSessionStatus.WAITING,
+            },
         )
-        self.session.add(queue_event)
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
 
         try:
             await self.session.commit()
             await self.session.refresh(queue_session)
             return queue_session
         except IntegrityError as exc:
-            await self.session.rollback()
-            if idempotency_key and "idempotency_key" in str(exc):
-                raise DuplicateIdempotencyKeyError(idempotency_key) from exc
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
             raise
 
     async def complete_service(
         self,
         session_id: uuid.UUID,
         idempotency_key: str | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        replay_holder: dict[str, Any] | None = None,
     ) -> QueueSession:
-        """Transitions an IN_SERVICE participant to COMPLETED and closes the ServiceSession
-        (concurrency safe).
-        """
-        queue_session = await self.get_queue_session(session_id, for_update=True)
+        """Transitions IN_SERVICE -> COMPLETED using actual IN_SERVICE start time for duration."""
+        operation = "complete_service"
+        fingerprint = _compute_request_fingerprint({"session_id": str(session_id)})
 
-        if get_settings().ENVIRONMENT in ("production", "staging"):
-            svc = (
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        service, location = await self._load_service_and_location(queue_session.service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        if idempotency_key and actor_user_id is None:
+            existing_event = (
                 await self.session.execute(
-                    select(Service).where(Service.id == queue_session.service_id)
+                    select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
                 )
             ).scalar_one_or_none()
-            loc = (
-                (
-                    await self.session.execute(
-                        select(Location).where(Location.id == svc.location_id)
-                    )
-                ).scalar_one_or_none()
-                if svc
-                else None
-            )
-            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
-                raise ResourceNotFoundError("QueueSession", str(session_id))
-            if not is_live_queue_eligible(loc, svc):
-                raise OperationNotPermittedError(
-                    "Queue transitions are not permitted for ineligible facilities."
-                )
-
-        # 1. Check idempotency key
-        if idempotency_key:
-            stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
-            existing_event = (await self.session.execute(stmt)).scalar_one_or_none()
             if existing_event:
                 if (
                     existing_event.event_type == QueueEventType.SERVICE_COMPLETED
@@ -335,90 +1045,115 @@ class QueueService:
                     return queue_session
                 raise DuplicateIdempotencyKeyError(idempotency_key)
 
-        # 2. State invariant verification
         if queue_session.status != QueueSessionStatus.IN_SERVICE:
             raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.COMPLETED)
 
         now = datetime.now(UTC)
+        prev_counter_id = queue_session.active_counter_id
         queue_session.status = QueueSessionStatus.COMPLETED
         queue_session.completed_at = now
+        queue_session.active_counter_id = None
 
-        # 3. Find and close open ServiceSession with row lock
-        ss_stmt = (
-            select(ServiceSession)
-            .where(
-                ServiceSession.queue_session_id == session_id,
-                ServiceSession.completed_at.is_(None),
+        active_service_session = (
+            await self.session.execute(
+                select(ServiceSession)
+                .where(
+                    ServiceSession.queue_session_id == session_id,
+                    ServiceSession.completed_at.is_(None),
+                )
+                .order_by(ServiceSession.started_at.desc())
+                .with_for_update()
+                .limit(1)
             )
-            .order_by(ServiceSession.started_at.desc())
-            .with_for_update()
-            .limit(1)
-        )
-        active_service_session = (await self.session.execute(ss_stmt)).scalar_one_or_none()
+        ).scalar_one_or_none()
         if active_service_session:
             active_service_session.completed_at = now
             duration = int((now - active_service_session.started_at).total_seconds())
             active_service_session.duration_seconds = max(0, duration)
+            prev_counter_id = prev_counter_id or active_service_session.counter_id
 
-        queue_event = QueueEvent(
-            queue_session_id=queue_session.id,
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
             event_type=QueueEventType.SERVICE_COMPLETED,
             event_time=now,
+            previous_status=QueueSessionStatus.IN_SERVICE.value,
+            new_status=QueueSessionStatus.COMPLETED.value,
+            actor_user_id=actor_user_id,
+            counter_id=prev_counter_id,
             idempotency_key=idempotency_key,
-            event_metadata={
+            metadata={
                 "completed_at": now.isoformat(),
                 "duration_seconds": active_service_session.duration_seconds
                 if active_service_session
                 else None,
             },
         )
-        self.session.add(queue_event)
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
 
         try:
             await self.session.commit()
             await self.session.refresh(queue_session)
             return queue_session
         except IntegrityError as exc:
-            await self.session.rollback()
-            if idempotency_key and "idempotency_key" in str(exc):
-                raise DuplicateIdempotencyKeyError(idempotency_key) from exc
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
             raise
 
     async def cancel_queue_session(
         self,
         session_id: uuid.UUID,
         reason: str | None = None,
+        reason_code: str | None = None,
         idempotency_key: str | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        replay_holder: dict[str, Any] | None = None,
     ) -> QueueSession:
-        """Transitions a WAITING participant to CANCELLED (concurrency safe)."""
-        queue_session = await self.get_queue_session(session_id, for_update=True)
+        """Transitions WAITING or CALLED -> CANCELLED atomically, freeing any counter hold."""
+        operation = "cancel_queue_session"
+        fingerprint = _compute_request_fingerprint(
+            {"session_id": str(session_id), "reason": reason, "reason_code": reason_code}
+        )
 
-        if get_settings().ENVIRONMENT in ("production", "staging"):
-            svc = (
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        service, location = await self._load_service_and_location(queue_session.service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        if idempotency_key and actor_user_id is None:
+            existing_event = (
                 await self.session.execute(
-                    select(Service).where(Service.id == queue_session.service_id)
+                    select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
                 )
             ).scalar_one_or_none()
-            loc = (
-                (
-                    await self.session.execute(
-                        select(Location).where(Location.id == svc.location_id)
-                    )
-                ).scalar_one_or_none()
-                if svc
-                else None
-            )
-            if not svc or not loc or not is_publicly_visible_in_restricted_env(loc, svc):
-                raise ResourceNotFoundError("QueueSession", str(session_id))
-            if not is_live_queue_eligible(loc, svc):
-                raise OperationNotPermittedError(
-                    "Queue transitions are not permitted for ineligible facilities."
-                )
-
-        # 1. Check idempotency key
-        if idempotency_key:
-            stmt = select(QueueEvent).where(QueueEvent.idempotency_key == idempotency_key)
-            existing_event = (await self.session.execute(stmt)).scalar_one_or_none()
             if existing_event:
                 if (
                     existing_event.event_type == QueueEventType.CANCELLED
@@ -427,29 +1162,135 @@ class QueueService:
                     return queue_session
                 raise DuplicateIdempotencyKeyError(idempotency_key)
 
-        # 2. State invariant: only WAITING can be cancelled
-        if queue_session.status != QueueSessionStatus.WAITING:
-            raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.CANCELLED)
+        prev_status = queue_session.status
+        if prev_status not in (QueueSessionStatus.WAITING, QueueSessionStatus.CALLED):
+            raise InvalidStateTransitionError(prev_status, QueueSessionStatus.CANCELLED)
 
+        prev_counter_id = queue_session.active_counter_id
         now = datetime.now(UTC)
         queue_session.status = QueueSessionStatus.CANCELLED
         queue_session.cancelled_at = now
+        queue_session.active_counter_id = None
 
-        queue_event = QueueEvent(
-            queue_session_id=queue_session.id,
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
             event_type=QueueEventType.CANCELLED,
             event_time=now,
+            previous_status=prev_status,
+            new_status=QueueSessionStatus.CANCELLED.value,
+            actor_user_id=actor_user_id,
+            counter_id=prev_counter_id,
+            reason_code=reason_code,
             idempotency_key=idempotency_key,
-            event_metadata={"reason": reason} if reason else {},
+            metadata={"reason": reason} if reason else {},
         )
-        self.session.add(queue_event)
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
 
         try:
             await self.session.commit()
             await self.session.refresh(queue_session)
             return queue_session
         except IntegrityError as exc:
-            await self.session.rollback()
-            if idempotency_key and "idempotency_key" in str(exc):
-                raise DuplicateIdempotencyKeyError(idempotency_key) from exc
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
+    async def mark_no_show(
+        self,
+        session_id: uuid.UUID,
+        *,
+        reason: str | None = None,
+        reason_code: str = "participant_absent",
+        actor_user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession:
+        """Explicit operator-confirmed transition CALLED -> NO_SHOW (never auto-timer)."""
+        operation = "mark_no_show"
+        fingerprint = _compute_request_fingerprint(
+            {"session_id": str(session_id), "reason": reason, "reason_code": reason_code}
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        service, location = await self._load_service_and_location(queue_session.service_id)
+        self._check_restricted_env_visibility(location, service)
+
+        if queue_session.status != QueueSessionStatus.CALLED:
+            raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.NO_SHOW)
+
+        prev_counter_id = queue_session.active_counter_id
+        now = datetime.now(UTC)
+        queue_session.status = QueueSessionStatus.NO_SHOW
+        queue_session.no_show_at = now
+        queue_session.active_counter_id = None
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.NO_SHOW,
+            event_time=now,
+            previous_status=QueueSessionStatus.CALLED.value,
+            new_status=QueueSessionStatus.NO_SHOW.value,
+            actor_user_id=actor_user_id,
+            counter_id=prev_counter_id,
+            reason_code=reason_code,
+            idempotency_key=idempotency_key,
+            metadata={"reason": reason} if reason else {},
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
             raise

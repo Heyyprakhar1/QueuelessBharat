@@ -1,7 +1,7 @@
 """Queue lifecycle, observation, and status estimation schemas."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,6 +30,66 @@ class CheckInRequest(BaseModel):
         default=None,
         max_length=128,
         description="Client-generated key to prevent duplicate check-ins",
+    )
+
+
+class CallNextRequest(BaseModel):
+    """Payload to call the next eligible waiting participant to a counter."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    counter_id: uuid.UUID | None = Field(
+        default=None,
+        description="Optional counter ID (resolved server-side from operator assignment)",
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Client-generated key to prevent duplicate call-next commands",
+    )
+
+
+class CallSessionRequest(BaseModel):
+    """Payload to call a specific waiting participant to a counter."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    counter_id: uuid.UUID | None = Field(
+        default=None,
+        description="Optional counter ID (resolved server-side from operator assignment)",
+    )
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Client-generated key to prevent duplicate call commands",
+    )
+
+
+class RecallSessionRequest(BaseModel):
+    """Payload to return a CALLED participant to WAITING under audited recall policy."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=255)
+    reason_code: str | None = Field(default="operator_recall", max_length=64)
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Client-generated key to prevent duplicate recall commands",
+    )
+
+
+class NoShowRequest(BaseModel):
+    """Payload for explicit operator-confirmed NO_SHOW marking (never auto-timer)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: str | None = Field(default=None, max_length=255)
+    reason_code: str = Field(default="participant_absent", min_length=1, max_length=64)
+    idempotency_key: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Client-generated key to prevent duplicate no-show commands",
     )
 
 
@@ -62,11 +122,12 @@ class CompleteServiceRequest(BaseModel):
 
 
 class CancelQueueRequest(BaseModel):
-    """Payload to cancel a waiting queue session."""
+    """Payload to cancel a waiting or called queue session."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
     reason: str | None = Field(default=None, max_length=255)
+    reason_code: str | None = Field(default=None, max_length=64)
     idempotency_key: str | None = Field(
         default=None,
         max_length=128,
@@ -83,15 +144,23 @@ class QueueSessionResponse(BaseModel):
     service_id: uuid.UUID
     user_id: str | None
     user_uuid: uuid.UUID | None = None
+    token_code: str = ""
+    token_sequence: int | None = None
+    issued_date: date | None = None
+    token_is_legacy: bool = False
+    active_counter_id: uuid.UUID | None = None
+    counter_name: str | None = None
     status: QueueSessionStatus
     position: int | None = Field(
         default=None,
         description="1-based position in waiting line if waiting",
     )
     checked_in_at: datetime
+    called_at: datetime | None = None
     service_started_at: datetime | None
     completed_at: datetime | None
     cancelled_at: datetime | None
+    no_show_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -222,9 +291,14 @@ class UserQueueStatusResponse(BaseModel):
 
 
 class OperatorDeskResponse(BaseModel):
-    """Operational desk status including waiting queue and seated participant."""
+    """Multi-counter operational desk status with backward-compatible fields."""
 
     service: ServiceResponse
     active_session: QueueSessionResponse | None = None
+    my_active_session: QueueSessionResponse | None = None
+    active_sessions: list[QueueSessionResponse] = Field(default_factory=list)
     waiting_sessions: list[QueueSessionResponse] = Field(default_factory=list)
     waiting_count: int = 0
+    called_count: int = 0
+    in_service_count: int = 0
+    data_fetched_at: datetime | None = None

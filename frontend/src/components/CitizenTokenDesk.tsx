@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useLanguage } from '../i18n'
+import { CITIZEN_COPY, useLanguage } from '../i18n'
 import type { User } from '../types/auth'
 import type { Service, UserQueueStatusResponse } from '../types/queue'
 import { Alert, Badge, Button, Card, EmptyState, FieldLabel, Input, Select } from './ui'
@@ -55,15 +55,16 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
   onViewFullDesk,
   children,
 }) => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const passCopy = CITIZEN_COPY[language].pass
   const isTerminalTicket =
-    userStatus?.session.status === 'COMPLETED' || userStatus?.session.status === 'CANCELLED'
+    userStatus?.session.status === 'COMPLETED' ||
+    userStatus?.session.status === 'CANCELLED' ||
+    userStatus?.session.status === 'NO_SHOW'
 
-  const tokenDisplay = userStatus?.position
-    ? `#Q-${String(userStatus.position).padStart(3, '0')}`
-    : activeSessionId
-      ? `TK-${activeSessionId.slice(0, 6).toUpperCase()}`
-      : ''
+  const tokenDisplay =
+    userStatus?.session.token_code ||
+    (activeSessionId ? `TK-${activeSessionId.slice(0, 6).toUpperCase()}` : '')
 
   const status = userStatus?.session.status
   const operationalStatus = userStatus?.operational_status
@@ -248,6 +249,11 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                       {t('tokenDesk.statusWaiting')}
                     </Badge>
                   )}
+                  {status === 'CALLED' && (
+                    <Badge variant="warning" size="sm" dot>
+                      {passCopy.called}
+                    </Badge>
+                  )}
                   {status === 'IN_SERVICE' && (
                     <Badge variant="success" size="sm" dot>
                       {t('tokenDesk.statusInService')}
@@ -261,6 +267,11 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                   {status === 'CANCELLED' && (
                     <Badge variant="danger" size="sm">
                       {t('tokenDesk.statusCancelled')}
+                    </Badge>
+                  )}
+                  {status === 'NO_SHOW' && (
+                    <Badge variant="danger" size="sm">
+                      {passCopy.noShow}
                     </Badge>
                   )}
                 </div>

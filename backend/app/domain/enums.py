@@ -61,18 +61,23 @@ class QueueSessionStatus(StrEnum):
     """Lifecycle states of a queue session."""
 
     WAITING = "WAITING"
+    CALLED = "CALLED"
     IN_SERVICE = "IN_SERVICE"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+    NO_SHOW = "NO_SHOW"
 
 
 class QueueEventType(StrEnum):
     """Immutable event types emitted during queue lifecycle transitions."""
 
     CHECKED_IN = "CHECKED_IN"
+    CALLED = "CALLED"
+    RECALLED_TO_WAITING = "RECALLED_TO_WAITING"
     SERVICE_STARTED = "SERVICE_STARTED"
     SERVICE_COMPLETED = "SERVICE_COMPLETED"
     CANCELLED = "CANCELLED"
+    NO_SHOW = "NO_SHOW"
 
 
 class ObservationSource(StrEnum):
@@ -98,9 +103,11 @@ class QueueOperationalStatus(StrEnum):
     COUNTER_AVAILABILITY_UNVERIFIED = "COUNTER_AVAILABILITY_UNVERIFIED"
     QUEUE_ACTIVE = "QUEUE_ACTIVE"
     COUNTERS_HALTED = "COUNTERS_HALTED"
+    CALLED = "CALLED"
     IN_SERVICE = "IN_SERVICE"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+    NO_SHOW = "NO_SHOW"
 
 
 class FacilityOwnership(StrEnum):

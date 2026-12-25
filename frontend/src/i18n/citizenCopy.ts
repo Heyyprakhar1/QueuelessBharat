@@ -178,9 +178,11 @@ export interface CitizenCopy {
     lastUpdated: string
     sampleOnly: string
     waiting: string
+    called: string
     inService: string
     completed: string
     cancelled: string
+    noShow: string
     steps: [string, string, string, string]
     approxNote: string
   }
@@ -464,9 +466,11 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       lastUpdated: 'Last updated',
       sampleOnly: 'Sample only',
       waiting: 'Waiting',
+      called: 'Called · Go to counter',
       inService: 'At counter · In service',
       completed: 'Completed',
       cancelled: 'Cancelled',
+      noShow: 'No-show',
       steps: ['Issued', 'Waiting', 'Counter', 'Done'],
       approxNote:
         'Estimated waiting times are approximate ranges based on recent counter pace — not guaranteed times.',
@@ -804,9 +808,11 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       lastUpdated: 'अंतिम अपडेट',
       sampleOnly: 'केवल नमूना',
       waiting: 'प्रतीक्षा में',
+      called: 'बुलाया गया · काउंटर पर जाएँ',
       inService: 'काउंटर पर · सेवा जारी',
       completed: 'पूर्ण',
       cancelled: 'रद्द',
+      noShow: 'अनुपस्थित',
       steps: ['जारी', 'प्रतीक्षा', 'काउंटर', 'पूर्ण'],
       approxNote:
         'अनुमानित प्रतीक्षा समय हाल की काउंटर गति पर आधारित है — यह निश्चित समय की गारंटी नहीं है।',
@@ -1144,9 +1150,11 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       lastUpdated: 'शेवटचे अपडेट',
       sampleOnly: 'फक्त नमुना',
       waiting: 'प्रतीक्षेत',
+      called: 'बोलावले · काउंटरवर या',
       inService: 'काउंटरवर · सेवा सुरू',
       completed: 'पूर्ण',
       cancelled: 'रद्द',
+      noShow: 'अनुपस्थित',
       steps: ['जारी', 'प्रतीक्षा', 'काउंटर', 'पूर्ण'],
       approxNote:
         'अंदाजित प्रतीक्षा वेळ अलीकडच्या काउंटर गतीवर आधारित आहे — ती निश्चित वेळ नाही.',

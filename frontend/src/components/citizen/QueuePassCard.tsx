@@ -1,7 +1,14 @@
 import type React from 'react'
 import { CITIZEN_COPY, useLanguage } from '../../i18n'
 
-export type QueuePassStatus = 'WAITING' | 'IN_SERVICE' | 'COMPLETED' | 'CANCELLED' | 'SAMPLE'
+export type QueuePassStatus =
+  | 'WAITING'
+  | 'CALLED'
+  | 'IN_SERVICE'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'SAMPLE'
 
 interface QueuePassCardProps {
   tokenNumber: string
@@ -30,7 +37,7 @@ export const QueuePassCard: React.FC<QueuePassCardProps> = ({
   countersOpen,
   estimatedWaitText,
   lastUpdatedText,
-  isSample = false,
+  isSample: _isSample = false,
 }) => {
   const { language } = useLanguage()
   const copy = CITIZEN_COPY[language].pass
@@ -49,6 +56,13 @@ export const QueuePassCard: React.FC<QueuePassCardProps> = ({
       ring: 'rgba(229, 186, 103, 0.22)',
       fill: '36%',
       activeIdx: 1,
+    },
+    CALLED: {
+      label: copy.called,
+      color: 'var(--qb-pass-amber)',
+      ring: 'rgba(229, 186, 103, 0.35)',
+      fill: '56%',
+      activeIdx: 2,
     },
     IN_SERVICE: {
       label: copy.inService,
@@ -70,6 +84,13 @@ export const QueuePassCard: React.FC<QueuePassCardProps> = ({
       ring: 'rgba(247, 168, 160, 0.22)',
       fill: '10%',
       activeIdx: 0,
+    },
+    NO_SHOW: {
+      label: copy.noShow,
+      color: '#F7A8A0',
+      ring: 'rgba(247, 168, 160, 0.22)',
+      fill: '56%',
+      activeIdx: 2,
     },
   }[status]
 
@@ -173,11 +194,9 @@ export const QueuePassCard: React.FC<QueuePassCardProps> = ({
             className="font-mono-num text-sm sm:text-base font-medium mt-1 leading-tight"
             style={{
               color:
-                status === 'CANCELLED'
+                status === 'CANCELLED' || status === 'NO_SHOW'
                   ? '#F7A8A0'
-                  : isSample
-                    ? 'var(--qb-pass-accent)'
-                    : 'var(--qb-pass-accent)',
+                  : 'var(--qb-pass-accent)',
             }}
           >
             {estimatedWaitText || '—'}

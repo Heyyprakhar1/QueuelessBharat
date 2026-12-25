@@ -52,9 +52,13 @@ export const CitizenTokensPage: React.FC = () => {
   }
 
   const isActive =
-    userStatus?.session.status === 'WAITING' || userStatus?.session.status === 'IN_SERVICE'
+    userStatus?.session.status === 'WAITING' ||
+    userStatus?.session.status === 'CALLED' ||
+    userStatus?.session.status === 'IN_SERVICE'
   const isFinished =
-    userStatus?.session.status === 'COMPLETED' || userStatus?.session.status === 'CANCELLED'
+    userStatus?.session.status === 'COMPLETED' ||
+    userStatus?.session.status === 'CANCELLED' ||
+    userStatus?.session.status === 'NO_SHOW'
 
   const devSimAllowed = isDevSimulationAllowed()
 
@@ -173,12 +177,13 @@ export const CitizenTokensPage: React.FC = () => {
 
           <QueuePassCard
             tokenNumber={
-              userStatus.position
-                ? `Q-${userStatus.position}`
-                : `#${userStatus.session.id.slice(0, 6).toUpperCase()}`
+              userStatus.session.token_code ||
+              `#${userStatus.session.id.slice(0, 6).toUpperCase()}`
             }
             facilityName={userStatus.service.name}
-            serviceName={`Ref ${userStatus.session.id.slice(0, 8).toUpperCase()}`}
+            serviceName={`Ref ${userStatus.session.id.slice(0, 8).toUpperCase()}${
+              userStatus.position ? ` · Pos #${userStatus.position}` : ''
+            }`}
             status={userStatus.session.status}
             peopleAhead={isActive ? userStatus.people_ahead : null}
             countersOpen={userStatus.queue_state.active_counters}

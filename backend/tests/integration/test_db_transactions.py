@@ -89,7 +89,10 @@ class TestDatabaseTransactions:
         assert len(events) == 1
         assert events[0].event_type == QueueEventType.CHECKED_IN
         assert events[0].idempotency_key == "key-checkin-1"
-        assert events[0].event_metadata["user_id"] == "user-123"
+        assert events[0].event_metadata["token_code"] == session.token_code
+        assert events[0].event_metadata["service_id"] == str(sample_service.id)
+        assert events[0].event_metadata["issued_date"] == session.issued_date.isoformat()
+        assert "user_id" not in events[0].event_metadata
 
     async def test_start_service_transaction(
         self, db_session: AsyncSession, sample_service: Service
@@ -112,6 +115,7 @@ class TestDatabaseTransactions:
             session_id=session.id,
             counter_id=counter.id,
             idempotency_key="key-start-1",
+            allow_legacy_waiting_start=True,
         )
         assert started.status == QueueSessionStatus.IN_SERVICE
         assert started.service_started_at is not None
@@ -140,7 +144,7 @@ class TestDatabaseTransactions:
         """Verifies service completion computes duration and closes ServiceSession."""
         queue_svc = QueueService(db_session)
         session = await queue_svc.check_in(service_id=sample_service.id)
-        await queue_svc.start_service(session_id=session.id)
+        await queue_svc.start_service(session_id=session.id, allow_legacy_waiting_start=True)
 
         completed = await queue_svc.complete_service(
             session_id=session.id,
@@ -205,7 +209,7 @@ class TestDatabaseTransactions:
         assert fresh_session.status == QueueSessionStatus.WAITING
 
         # Complete properly, then verify terminal state cannot transition
-        await queue_svc.start_service(session_id=session.id)
+        await queue_svc.start_service(session_id=session.id, allow_legacy_waiting_start=True)
         await queue_svc.complete_service(session_id=session.id)
 
         # COMPLETED cannot be cancelled
@@ -255,6 +259,7 @@ class TestDatabaseTransactions:
         # Non-existent service foreign key on queue session
         bad_session = QueueSession(
             service_id=uuid.uuid4(),  # non-existent
+            token_code="BAD-001",
             status=QueueSessionStatus.WAITING.value,
             checked_in_at=datetime.now(UTC),
         )

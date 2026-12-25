@@ -105,7 +105,11 @@ export async function checkInQueue(
   })
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to check in: HTTP ${response.status}`)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to check in: HTTP ${response.status}`,
+      errorBody?.detail
+    )
   }
   return response.json()
 }
@@ -134,7 +138,149 @@ export async function fetchUserQueueStatus(sessionId: string): Promise<UserQueue
 }
 
 /**
- * Starts service for a waiting participant (operator desk action).
+ * Calls the next FIFO waiting participant to the operator's counter (CALLED).
+ */
+export async function callNextParticipant(
+  serviceId: string,
+  counterId?: string,
+  idempotencyKey?: string
+): Promise<QueueSession | null> {
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/api/v1/queue/services/${encodeURIComponent(serviceId)}/call-next`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
+      body: JSON.stringify({
+        counter_id: counterId || null,
+        idempotency_key: idempotencyKey || null,
+      }),
+    }
+  )
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to call next participant: HTTP ${response.status}`,
+      errorBody?.detail
+    )
+  }
+  return response.json()
+}
+
+/**
+ * Reserves a specific waiting participant at the operator's counter (CALLED).
+ */
+export async function callQueueSession(
+  sessionId: string,
+  counterId?: string,
+  idempotencyKey?: string
+): Promise<QueueSession> {
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/call`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
+      body: JSON.stringify({
+        counter_id: counterId || null,
+        idempotency_key: idempotencyKey || null,
+      }),
+    }
+  )
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to call participant: HTTP ${response.status}`,
+      errorBody?.detail
+    )
+  }
+  return response.json()
+}
+
+/**
+ * Returns a CALLED participant back to WAITING under audited recall policy.
+ */
+export async function recallQueueSession(
+  sessionId: string,
+  reason?: string,
+  idempotencyKey?: string
+): Promise<QueueSession> {
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/recall`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
+      body: JSON.stringify({
+        reason: reason || 'Returned to waiting queue by operator',
+        reason_code: 'operator_recall',
+        idempotency_key: idempotencyKey || null,
+      }),
+    }
+  )
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to recall participant: HTTP ${response.status}`,
+      errorBody?.detail
+    )
+  }
+  return response.json()
+}
+
+/**
+ * Marks a CALLED participant as NO_SHOW (explicit operator confirmation only).
+ */
+export async function markNoShow(
+  sessionId: string,
+  reason?: string,
+  idempotencyKey?: string
+): Promise<QueueSession> {
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/api/v1/queue/${encodeURIComponent(sessionId)}/no-show`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      retryOn401: idempotencyKey ? 'idempotent' : 'none',
+      idempotencyKey,
+      body: JSON.stringify({
+        reason: reason || 'Participant absent after call',
+        reason_code: 'participant_absent',
+        idempotency_key: idempotencyKey || null,
+      }),
+    }
+  )
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => null)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to mark no-show: HTTP ${response.status}`,
+      errorBody?.detail
+    )
+  }
+  return response.json()
+}
+
+/**
+ * Starts service for a waiting or called participant (operator desk action).
  */
 export async function startService(
   sessionId: string,
@@ -159,7 +305,11 @@ export async function startService(
   )
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to start service: HTTP ${response.status}`)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to start service: HTTP ${response.status}`,
+      errorBody?.detail
+    )
   }
   return response.json()
 }
@@ -188,7 +338,11 @@ export async function completeService(
   )
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to complete service: HTTP ${response.status}`)
+    throw new ApiError(
+      response.status,
+      errorBody?.detail || `Failed to complete service: HTTP ${response.status}`,
+      errorBody?.detail
+    )
   }
   return response.json()
 }

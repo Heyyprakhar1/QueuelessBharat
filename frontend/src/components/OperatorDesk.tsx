@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type React from 'react'
 import { useLanguage } from '../i18n'
 import type { User } from '../types/auth'
@@ -7,7 +8,7 @@ import type {
   Service,
   UserQueueStatusResponse,
 } from '../types/queue'
-import { Alert, Badge, Button, Card, EmptyState, Select } from './ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Select } from './ui'
 
 interface OperatorDeskProps {
   currentUser: User | null
@@ -19,6 +20,9 @@ interface OperatorDeskProps {
   citizenLoading?: boolean
   operatorMessage: string | null
   operatorIsError: boolean
+  onCallNext?: () => void
+  onRecall?: (sessionId?: string) => void
+  onNoShow?: (sessionId?: string) => void
   onStartService: (sessionId?: string) => void
   onCompleteService: (sessionId?: string) => void
   onRefreshStatus: () => void
@@ -34,17 +38,26 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
   citizenLoading = false,
   operatorMessage,
   operatorIsError,
+  onCallNext,
+  onRecall,
+  onNoShow,
   onStartService,
   onCompleteService,
   onRefreshStatus,
 }) => {
   const { t } = useLanguage()
+  const [confirmNoShowOpen, setConfirmNoShowOpen] = useState(false)
   const isOperatorOrAdmin =
     currentUser?.role === 'OPERATOR' || currentUser?.role === 'ADMIN'
 
   const activeSession: QueueSession | null =
+    deskData?.my_active_session ||
     deskData?.active_session ||
-    (userStatus?.session.status === 'IN_SERVICE' ? userStatus.session : null)
+    (userStatus?.session.status === 'IN_SERVICE' || userStatus?.session.status === 'CALLED'
+      ? userStatus.session
+      : null)
+
+  const activeSessionsList: QueueSession[] = deskData?.active_sessions || (activeSession ? [activeSession] : [])
 
   const waitingSessions: QueueSession[] =
     deskData?.waiting_sessions ||
@@ -56,13 +69,13 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
   const canStartService =
     isOperatorOrAdmin &&
     !citizenLoading &&
-    !activeSession &&
-    Boolean(nextWaitingSession || userStatus?.session.status === 'WAITING')
+    (activeSession?.status === 'CALLED' ||
+      (!activeSession && Boolean(nextWaitingSession || userStatus?.session.status === 'WAITING')))
 
   const canCompleteService =
     isOperatorOrAdmin &&
     !citizenLoading &&
-    Boolean(activeSession || userStatus?.session.status === 'IN_SERVICE')
+    Boolean(activeSession?.status === 'IN_SERVICE' || userStatus?.session.status === 'IN_SERVICE')
 
   const activeServiceTitle =
     deskData?.service?.name ||
@@ -135,19 +148,26 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
         {activeSession ? (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge variant="success" size="sm" dot>
-                COUNTER ACTIVE: IN SERVICE
+              <Badge
+                variant={activeSession.status === 'CALLED' ? 'warning' : 'success'}
+                size="sm"
+                dot
+              >
+                {activeSession.status === 'CALLED'
+                  ? 'COUNTER RESERVED: CALLED'
+                  : 'COUNTER ACTIVE: IN SERVICE'}
               </Badge>
-              <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">Serving now</span>
+              <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+                {activeSession.counter_name ||
+                  (activeSession.status === 'CALLED' ? 'Awaiting arrival' : 'Serving now')}
+              </span>
             </div>
             <div className="flex items-baseline justify-between gap-2">
               <div className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6] truncate">
                 {activeSession.user_id || 'Citizen Participant'}
               </div>
-              <div className="font-mono text-xs font-semibold text-[#087F78] dark:text-[#2BB5AC] tabular-nums shrink-0">
-                {activeSession.position
-                  ? `#Q-${String(activeSession.position).padStart(3, '0')}`
-                  : `TK-${activeSession.id.slice(0, 6).toUpperCase()}`}
+              <div className="font-mono text-sm font-semibold text-[#087F78] dark:text-[#2BB5AC] tabular-nums shrink-0">
+                {activeSession.token_code || `TK-${activeSession.id.slice(0, 6).toUpperCase()}`}
               </div>
             </div>
             <div className="text-[11px] font-mono text-[#5A6778] dark:text-[#8EA3B8] tabular-nums">
@@ -162,6 +182,24 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
             <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
               {t('operator.noParticipantDesc')}
             </p>
+          </div>
+        )}
+        {activeSessionsList.length > 1 && (
+          <div className="pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] space-y-1.5">
+            <div className="text-[11px] font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+              Other active counters ({activeSessionsList.length})
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeSessionsList.map((s) => (
+                <span
+                  key={s.id}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] tabular-nums"
+                >
+                  {s.token_code || s.id.slice(0, 6).toUpperCase()} · {s.counter_name || 'Counter'} ·{' '}
+                  {s.status}
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -191,7 +229,8 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
             >
               {waitingSessions.map((session, idx) => {
                 const position = session.position ?? idx + 1
-                const tokenDisplay = `#Q-${String(position).padStart(3, '0')}`
+                const tokenDisplay =
+                  session.token_code || `TK-${session.id.slice(0, 6).toUpperCase()}`
                 return (
                   <div
                     key={session.id}
@@ -200,6 +239,9 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="font-mono font-semibold text-xs text-[#087F78] dark:text-[#2BB5AC] bg-[#E6F4F2] dark:bg-[#0D3333] px-1.5 py-0.5 rounded border border-[#B7DFDB] dark:border-[#1C5552] shrink-0 tabular-nums">
                         {tokenDisplay}
+                      </span>
+                      <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] shrink-0 tabular-nums">
+                        Pos #{position}
                       </span>
                       <span className="font-medium text-[#0B2035] dark:text-[#EDF2F6] truncate">
                         {session.user_id || 'Citizen Participant'}
@@ -236,12 +278,33 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
 
       {/* Action Controls */}
       <div className="flex flex-wrap items-center gap-2.5 pt-1">
+        {onCallNext && (
+          <Button
+            id="btn-operator-call-next"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onCallNext}
+            disabled={
+              !isOperatorOrAdmin ||
+              citizenLoading ||
+              Boolean(activeSession) ||
+              waitingSessions.length === 0
+            }
+          >
+            Call next
+          </Button>
+        )}
         <Button
           id="btn-operator-start"
           type="button"
           variant="success"
           size="sm"
-          onClick={() => onStartService(nextWaitingSession?.id)}
+          onClick={() =>
+            onStartService(
+              activeSession?.status === 'CALLED' ? activeSession.id : nextWaitingSession?.id
+            )
+          }
           disabled={!canStartService}
           title={
             !isOperatorOrAdmin
@@ -249,8 +312,32 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
               : undefined
           }
         >
-          {t('operator.callIntoService')}
+          {activeSession?.status === 'CALLED' ? 'Start service' : t('operator.callIntoService')}
         </Button>
+        {onRecall && activeSession?.status === 'CALLED' && (
+          <Button
+            id="btn-operator-recall"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onRecall(activeSession.id)}
+            disabled={!isOperatorOrAdmin || citizenLoading}
+          >
+            Return to queue
+          </Button>
+        )}
+        {onNoShow && activeSession?.status === 'CALLED' && (
+          <Button
+            id="btn-operator-no-show"
+            type="button"
+            variant="danger"
+            size="sm"
+            onClick={() => setConfirmNoShowOpen(true)}
+            disabled={!isOperatorOrAdmin || citizenLoading}
+          >
+            Mark no-show
+          </Button>
+        )}
         <Button
           id="btn-operator-complete"
           type="button"
@@ -282,6 +369,56 @@ export const OperatorDesk: React.FC<OperatorDeskProps> = ({
         <Alert id="operator-message" variant={operatorIsError ? 'error' : 'success'}>
           {operatorMessage}
         </Alert>
+      )}
+
+      {/* Explicit operator confirmation before marking terminal NO_SHOW */}
+      {onNoShow && activeSession?.status === 'CALLED' && (
+        <Dialog
+          isOpen={confirmNoShowOpen}
+          onClose={() => setConfirmNoShowOpen(false)}
+          titleId="operator-no-show-dialog-title"
+          maxWidthClass="max-w-sm"
+        >
+          <div className="p-6 space-y-4">
+            <h3
+              id="operator-no-show-dialog-title"
+              className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]"
+            >
+              Confirm no-show for{' '}
+              <span className="font-mono text-[#087F78] dark:text-[#2BB5AC]">
+                {activeSession.token_code || activeSession.id.slice(0, 6).toUpperCase()}
+              </span>
+              ?
+            </h3>
+            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] leading-relaxed">
+              This is a terminal action and releases the counter immediately. Confirm only after
+              verifying the participant did not arrive at the counter.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmNoShowOpen(false)}
+              >
+                Keep called
+              </Button>
+              <Button
+                id="btn-confirm-operator-no-show"
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={citizenLoading}
+                onClick={() => {
+                  setConfirmNoShowOpen(false)
+                  onNoShow(activeSession.id)
+                }}
+              >
+                Confirm no-show
+              </Button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </Card>
   )

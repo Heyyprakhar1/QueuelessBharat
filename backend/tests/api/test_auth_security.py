@@ -829,6 +829,7 @@ class TestResourceLevelAuthorizationBOLA:
             service_id=uuid.UUID(svc["id"]),
             user_id=user_b.email,
             user_uuid=user_a.id,
+            token_code="FRG-001",
             status=QueueSessionStatus.WAITING,
             checked_in_at=datetime.now(UTC),
         )
@@ -1418,6 +1419,7 @@ class TestResourceLevelAuthorizationBOLA:
             service_id=uuid.UUID(svc_a["id"]),
             user_id=user_b.email,
             user_uuid=user_a.id,
+            token_code="FRG-002",
             status=QueueSessionStatus.WAITING,
             checked_in_at=datetime.now(UTC),
         )

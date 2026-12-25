@@ -23,7 +23,8 @@ class ServiceCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: str | None = None
     status: ServiceStatus = ServiceStatus.ACTIVE
-    data_provenance: DataProvenance = DataProvenance.UNVERIFIED
+    token_prefix: str | None = Field(default=None, min_length=1, max_length=16)
+    data_provenance: DataProvenance | None = None
 
 
 class ServiceResponse(BaseModel):
@@ -36,6 +37,7 @@ class ServiceResponse(BaseModel):
     name: str
     description: str | None
     status: str
+    token_prefix: str | None = None
     publication_status: str = PublicationStatus.DRAFT
     data_provenance: str = DataProvenance.UNVERIFIED
     verification_status: str = VerificationStatus.UNVERIFIED

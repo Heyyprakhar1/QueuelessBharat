@@ -33,6 +33,7 @@ async def setup_test_service(db_session, admin_auth):
         location_id=location.id,
         name="Concurrency OPD",
         status="active",
+        data_provenance="simulated",
     )
     db_session.add(service)
     await db_session.commit()
