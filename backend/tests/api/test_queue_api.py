@@ -423,6 +423,7 @@ class TestQueueAPIIntegration:
                 json={
                     "location_id": loc["id"],
                     "name": "Admissions & Merit List Verification",
+                    "data_provenance": "simulated",
                 },
             )
         ).json()
@@ -550,7 +551,7 @@ class TestQueueAPIIntegration:
             headers=op_headers,
         )
         assert resp_b_wait.status_code == 403
-        assert "not assigned to this service" in resp_b_wait.json()["detail"]
+        assert "active facility membership is required" in resp_b_wait.json()["detail"].lower()
 
         # Operator svcA attempts to view desk for svcB -> 403 Forbidden
         resp_b_desk = await unauth_client.get(
@@ -565,7 +566,7 @@ class TestQueueAPIIntegration:
             headers=op_headers,
         )
         assert resp_b_start.status_code == 403
-        assert "not assigned to this service" in resp_b_start.json()["detail"]
+        assert "active facility membership is required" in resp_b_start.json()["detail"].lower()
 
     async def test_citizen_role_forbidden_on_operator_desk_endpoints(
         self,

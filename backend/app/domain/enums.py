@@ -11,6 +11,13 @@ class UserRole(StrEnum):
     ADMIN = "ADMIN"
 
 
+class FacilityRole(StrEnum):
+    """Facility-scoped operational membership roles (distinct from platform roles)."""
+
+    FACILITY_MANAGER = "FACILITY_MANAGER"
+    OPERATOR = "OPERATOR"
+
+
 class LocationCategory(StrEnum):
     """Representative civic, public service, and institutional domains."""
 

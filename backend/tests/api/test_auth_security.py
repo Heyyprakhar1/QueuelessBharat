@@ -496,7 +496,11 @@ class TestRoleBasedAuthorization:
         svc = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Cardiology"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Cardiology",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
@@ -622,14 +626,22 @@ class TestResourceLevelAuthorizationBOLA:
         svc1 = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "General OPD"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "General OPD",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
         svc2 = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Dental Clinic"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Dental Clinic",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
@@ -656,7 +668,7 @@ class TestResourceLevelAuthorizationBOLA:
             f"/api/v1/queue/{ticket_svc2['id']}/start", headers=op1_hdrs
         )
         assert unauth_start.status_code == 403
-        assert "not assigned to this service" in unauth_start.json()["detail"].lower()
+        assert "active facility membership is required" in unauth_start.json()["detail"].lower()
 
         # 5. Citizen joins Service 1 (General OPD)
         ticket_svc1 = (
@@ -879,7 +891,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_wait.status_code == 403
-        assert "no assigned service" in resp_wait.json()["detail"].lower()
+        assert "active facility membership is required" in resp_wait.json()["detail"].lower()
 
         # 2. Service desk endpoint -> 403
         resp_desk = await client.get(
@@ -887,7 +899,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_desk.status_code == 403
-        assert "no assigned service" in resp_desk.json()["detail"].lower()
+        assert "active facility membership is required" in resp_desk.json()["detail"].lower()
 
         # 3. /operator/desk endpoint without query param -> 403
         resp_my_desk = await client.get(
@@ -895,7 +907,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_my_desk.status_code == 403
-        assert "no assigned service" in resp_my_desk.json()["detail"].lower()
+        assert "no active facility service membership" in resp_my_desk.json()["detail"].lower()
 
         # 4. /operator/desk endpoint with query param -> 403
         resp_my_desk_query = await client.get(
@@ -903,7 +915,9 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_my_desk_query.status_code == 403
-        assert "no assigned service" in resp_my_desk_query.json()["detail"].lower()
+        assert (
+            "active facility membership is required" in resp_my_desk_query.json()["detail"].lower()
+        )
 
         # 5. Get session details -> 403
         resp_get_sess = await client.get(
@@ -911,7 +925,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_get_sess.status_code == 403
-        assert "no assigned service" in resp_get_sess.json()["detail"].lower()
+        assert "active facility membership is required" in resp_get_sess.json()["detail"].lower()
 
         # 6. Start service -> 403
         resp_start = await client.post(
@@ -919,7 +933,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_start.status_code == 403
-        assert "no assigned service" in resp_start.json()["detail"].lower()
+        assert "active facility membership is required" in resp_start.json()["detail"].lower()
 
         # 7. Complete service -> 403
         resp_complete = await client.post(
@@ -927,7 +941,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_complete.status_code == 403
-        assert "no assigned service" in resp_complete.json()["detail"].lower()
+        assert "active facility membership is required" in resp_complete.json()["detail"].lower()
 
         # 8. Cancel session -> 403
         resp_cancel = await client.post(
@@ -935,7 +949,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_cancel.status_code == 403
-        assert "no assigned service" in resp_cancel.json()["detail"].lower()
+        assert "active facility membership is required" in resp_cancel.json()["detail"].lower()
 
         # 9. Create counter -> 403
         resp_cnt = await client.post(
@@ -944,7 +958,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_cnt.status_code == 403
-        assert "no assigned service" in resp_cnt.json()["detail"].lower()
+        assert "facility manager membership is required" in resp_cnt.json()["detail"].lower()
 
         # 10. Check in queue -> 403
         resp_checkin = await client.post(
@@ -953,7 +967,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=unassigned_op_hdrs,
         )
         assert resp_checkin.status_code == 403
-        assert "no assigned service" in resp_checkin.json()["detail"].lower()
+        assert "active facility membership is required" in resp_checkin.json()["detail"].lower()
 
     async def test_operator_wrong_service_access_denied(
         self, client: httpx.AsyncClient, admin_auth, make_user
@@ -1015,7 +1029,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_wait.status_code == 403
-        assert "not assigned to this service" in resp_b_wait.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_wait.json()["detail"].lower()
 
         # Operator A attempts to view desk for svcB -> 403
         resp_b_desk = await client.get(
@@ -1023,7 +1037,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_desk.status_code == 403
-        assert "not assigned to this service" in resp_b_desk.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_desk.json()["detail"].lower()
 
         # Operator A attempts to query operator desk for svcB -> 403
         resp_b_my_desk = await client.get(
@@ -1031,7 +1045,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_my_desk.status_code == 403
-        assert "not assigned to this service" in resp_b_my_desk.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_my_desk.json()["detail"].lower()
 
         # Operator A attempts to view ticket in svcB -> 403
         resp_b_view = await client.get(
@@ -1039,7 +1053,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_view.status_code == 403
-        assert "not assigned to this service" in resp_b_view.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_view.json()["detail"].lower()
 
         # Operator A attempts to view status of ticket in svcB -> 403
         resp_b_stat = await client.get(
@@ -1047,7 +1061,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_stat.status_code == 403
-        assert "not assigned to this service" in resp_b_stat.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_stat.json()["detail"].lower()
 
         # Operator A attempts to start ticket in svcB -> 403
         resp_b_start = await client.post(
@@ -1055,7 +1069,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_start.status_code == 403
-        assert "not assigned to this service" in resp_b_start.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_start.json()["detail"].lower()
 
         # Operator A attempts to cancel ticket in svcB -> 403
         resp_b_cancel = await client.post(
@@ -1063,7 +1077,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_cancel.status_code == 403
-        assert "not assigned to this service" in resp_b_cancel.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_cancel.json()["detail"].lower()
 
         # Operator A attempts to create counter for svcB -> 403
         resp_b_cnt = await client.post(
@@ -1072,7 +1086,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_cnt.status_code == 403
-        assert "not assigned to this service" in resp_b_cnt.json()["detail"].lower()
+        assert "facility manager membership is required" in resp_b_cnt.json()["detail"].lower()
 
         # Operator A attempts to check in participant to svcB -> 403
         resp_b_checkin = await client.post(
@@ -1081,7 +1095,7 @@ class TestResourceLevelAuthorizationBOLA:
             headers=op_a_hdrs,
         )
         assert resp_b_checkin.status_code == 403
-        assert "not assigned to this service" in resp_b_checkin.json()["detail"].lower()
+        assert "active facility membership is required" in resp_b_checkin.json()["detail"].lower()
 
     async def test_authorized_operator_and_admin_behavior(
         self, client: httpx.AsyncClient, admin_auth, make_user
@@ -1106,14 +1120,22 @@ class TestResourceLevelAuthorizationBOLA:
         svcA = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Commercial License"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Commercial License",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
         svcB = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Private License"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Private License",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
@@ -1125,12 +1147,20 @@ class TestResourceLevelAuthorizationBOLA:
             assigned_service_id=uuid.UUID(svcA["id"]),
         )
 
-        # 1. Operator A creates a counter for svcA -> 201 Created
+        # 1. Plain operator can NO LONGER create counters (Phase 2B: manager/ADMIN only)
+        unauth_cnt = await client.post(
+            "/api/v1/counters",
+            json={"service_id": svcA["id"], "name": "Counter 1"},
+            headers=op_a_hdrs,
+        )
+        assert unauth_cnt.status_code == 403
+
+        # Admin creates counter for svcA -> 201 Created
         cnt_a = (
             await client.post(
                 "/api/v1/counters",
                 json={"service_id": svcA["id"], "name": "Counter 1"},
-                headers=op_a_hdrs,
+                headers=admin_hdrs,
             )
         ).json()
         assert cnt_a["name"] == "Counter 1"
@@ -1284,14 +1314,22 @@ class TestResourceLevelAuthorizationBOLA:
         svc_a = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Aadhaar Seva"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Aadhaar Seva",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
         svc_b = (
             await client.post(
                 "/api/v1/services",
-                json={"location_id": loc["id"], "name": "Voter ID Seva"},
+                json={
+                    "location_id": loc["id"],
+                    "name": "Voter ID Seva",
+                    "data_provenance": "simulated",
+                },
                 headers=admin_hdrs,
             )
         ).json()
@@ -1316,12 +1354,18 @@ class TestResourceLevelAuthorizationBOLA:
             full_name="Voter Desk Operator",
         )
 
-        # Counter for Service A
+        # Counter for Service A (Phase 2B: counter creation requires ADMIN or FACILITY_MANAGER)
+        cnt_a_unauth = await client.post(
+            "/api/v1/counters",
+            json={"service_id": svc_a["id"], "name": "Aadhaar Counter 1"},
+            headers=op_a_hdrs,
+        )
+        assert cnt_a_unauth.status_code == 403
         cnt_a = (
             await client.post(
                 "/api/v1/counters",
                 json={"service_id": svc_a["id"], "name": "Aadhaar Counter 1"},
-                headers=op_a_hdrs,
+                headers=admin_hdrs,
             )
         ).json()
 
@@ -1487,35 +1531,35 @@ class TestResourceLevelAuthorizationBOLA:
         # Operator B (assigned to Service B) attempts to view session in Service A -> 403 Forbidden
         op_b_get = await client.get(f"/api/v1/queue/{walkin_a_fresh['id']}", headers=op_b_hdrs)
         assert op_b_get.status_code == 403
-        assert "not assigned to this service" in op_b_get.json()["detail"].lower()
+        assert "active facility membership is required" in op_b_get.json()["detail"].lower()
 
         # Operator B attempts to view status -> 403 Forbidden
         op_b_stat = await client.get(
             f"/api/v1/queue/{walkin_a_fresh['id']}/status", headers=op_b_hdrs
         )
         assert op_b_stat.status_code == 403
-        assert "not assigned to this service" in op_b_stat.json()["detail"].lower()
+        assert "active facility membership is required" in op_b_stat.json()["detail"].lower()
 
         # Operator B attempts to start service -> 403 Forbidden
         op_b_start = await client.post(
             f"/api/v1/queue/{walkin_a_fresh['id']}/start", headers=op_b_hdrs
         )
         assert op_b_start.status_code == 403
-        assert "not assigned to this service" in op_b_start.json()["detail"].lower()
+        assert "active facility membership is required" in op_b_start.json()["detail"].lower()
 
         # Operator B attempts to complete service -> 403 Forbidden
         op_b_comp = await client.post(
             f"/api/v1/queue/{walkin_a_fresh['id']}/complete", headers=op_b_hdrs
         )
         assert op_b_comp.status_code == 403
-        assert "not assigned to this service" in op_b_comp.json()["detail"].lower()
+        assert "active facility membership is required" in op_b_comp.json()["detail"].lower()
 
         # Operator B attempts to cancel session -> 403 Forbidden
         op_b_cancel = await client.post(
             f"/api/v1/queue/{walkin_a_fresh['id']}/cancel", headers=op_b_hdrs
         )
         assert op_b_cancel.status_code == 403
-        assert "not assigned to this service" in op_b_cancel.json()["detail"].lower()
+        assert "active facility membership is required" in op_b_cancel.json()["detail"].lower()
 
 
 class TestOperatorApprovalAndServiceAssignment:

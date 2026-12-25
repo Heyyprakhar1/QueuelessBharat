@@ -3,15 +3,16 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_operator
 from app.db.session import get_db
-from app.domain.enums import UserRole
 from app.domain.models import User
 from app.schemas.counter import CounterCreate, CounterResponse
+from app.services.access_scope_service import AccessScopeService
 from app.services.catalog_service import CatalogService
+from app.services.tenancy_service import TenancyService
 
 router = APIRouter(prefix="/counters", tags=["Counters"])
 
@@ -22,21 +23,17 @@ async def create_counter(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> CounterResponse:
-    """Register a physical or logical counter window (Operator / Admin only)."""
-    if current_user.role == UserRole.OPERATOR:
-        if not current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if data.service_id != current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
+    """Register a counter window (platform ADMIN or active FACILITY_MANAGER only)."""
+    access = AccessScopeService(db)
+    await access.require_service_access(current_user, data.service_id, require_manager=True)
 
     catalog = CatalogService(db)
     counter = await catalog.create_counter(data)
+    tenancy = TenancyService(db)
+    location = await tenancy.resolve_location_for_service(counter.service_id)
+    await tenancy.audit_counter_created(
+        actor_user_id=current_user.id, counter=counter, location_id=location.id
+    )
     return CounterResponse.model_validate(counter)
 
 

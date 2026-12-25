@@ -43,6 +43,7 @@ async function setupIsolatedService(request: any, name: string) {
       location_id: locationId,
       name: `000-${name} ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       description: 'M4 Auth & RBAC service track',
+      data_provenance: 'simulated',
     },
   })
   const svc = await svcResp.json()

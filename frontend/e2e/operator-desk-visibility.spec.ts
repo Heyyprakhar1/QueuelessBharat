@@ -58,6 +58,7 @@ async function setupIsolatedServiceWithOperator(request: any, name: string) {
       location_id: locationId,
       name: `000-${name} ${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       description: 'Operator desk visibility isolated test track',
+      data_provenance: 'simulated',
     },
   })
   const svc = await svcResp.json()

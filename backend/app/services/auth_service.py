@@ -17,9 +17,17 @@ from app.core.security import (
     hash_refresh_token,
     verify_password,
 )
-from app.domain.enums import UserRole
+from app.domain.enums import FacilityRole, UserRole
 from app.domain.exceptions import DomainError, ResourceNotFoundError
-from app.domain.models import AuthRefreshToken, AuthSession, Service, User, UserIdentity
+from app.domain.models import (
+    AuthRefreshToken,
+    AuthSession,
+    DirectoryAuditLog,
+    FacilityMembership,
+    Service,
+    User,
+    UserIdentity,
+)
 from app.schemas.auth import (
     AdminCreateUserRequest,
     CitizenRegisterRequest,
@@ -665,6 +673,7 @@ class AuthService:
             if not assigned_service_id:
                 raise DomainError("Service assignment is required to activate an operator account")
 
+        service: Service | None = None
         if assigned_service_id:
             svc_stmt = select(Service).where(Service.id == assigned_service_id)
             service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
@@ -673,6 +682,45 @@ class AuthService:
             user.assigned_service_id = assigned_service_id
 
         user.is_active = True
+
+        # Atomically provision an explicit facility membership when activating an OPERATOR
+        # if no membership row already exists (never auto-reactivates revoked memberships).
+        if user.role == UserRole.OPERATOR and service is not None:
+            existing_fm = (
+                await self.session.execute(
+                    select(FacilityMembership).where(
+                        FacilityMembership.location_id == service.location_id,
+                        FacilityMembership.user_id == user.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_fm is None:
+                membership = FacilityMembership(
+                    location_id=service.location_id,
+                    user_id=user.id,
+                    facility_role=FacilityRole.OPERATOR,
+                    assigned_service_id=service.id,
+                    is_active=True,
+                    revoked_at=None,
+                    granted_by_user_id=approver.id if approver else None,
+                )
+                self.session.add(membership)
+                await self.session.flush()
+                self.session.add(
+                    DirectoryAuditLog(
+                        actor_user_id=approver.id if approver else None,
+                        entity_type="facility_membership",
+                        entity_id=membership.id,
+                        action="facility_membership.created",
+                        changes={
+                            "location_id": str(service.location_id),
+                            "user_id": str(user.id),
+                            "facility_role": str(FacilityRole.OPERATOR),
+                            "assigned_service_id": str(service.id),
+                            "source": "staff_approval",
+                        },
+                    )
+                )
 
         try:
             await self.session.commit()

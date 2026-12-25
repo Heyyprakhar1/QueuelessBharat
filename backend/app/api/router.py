@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     planner,
     queue,
     services,
+    tenancy,
 )
 
 api_router = APIRouter()
@@ -24,6 +25,7 @@ api_router.include_router(locations.router, tags=["Locations"])
 api_router.include_router(services.router, tags=["Services"])
 api_router.include_router(planner.router, tags=["Visit Planner"])
 api_router.include_router(counters.router, tags=["Counters"])
+api_router.include_router(tenancy.router, tags=["Facility Tenancy"])
 api_router.include_router(queue.router, tags=["Queue"])
 
 # Admin router alias for /admin/users

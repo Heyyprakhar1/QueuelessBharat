@@ -1,4 +1,4 @@
-"""Queue session lifecycle endpoints with RBAC and resource-level authorization."""
+"""Queue session lifecycle endpoints with RBAC and centralized facility authorization."""
 
 import uuid
 from typing import Annotated
@@ -16,7 +16,7 @@ from app.core.rate_limit import (
 )
 from app.db.session import get_db
 from app.domain.enums import UserRole
-from app.domain.models import QueueSession, User
+from app.domain.models import User
 from app.schemas.queue import (
     CancelQueueRequest,
     CheckInRequest,
@@ -27,47 +27,12 @@ from app.schemas.queue import (
     UserQueueStatusResponse,
 )
 from app.schemas.service import ServiceResponse
+from app.services.access_scope_service import AccessScopeService
 from app.services.catalog_service import CatalogService
 from app.services.estimation_service import EstimationService
 from app.services.queue_service import QueueService
 
 router = APIRouter(prefix="/queue", tags=["Queue"])
-
-
-def _verify_session_access(session: QueueSession, user: User, action: str = "view") -> None:
-    """Enforces resource-level ownership and role boundaries (IDOR/BOLA protection)."""
-    if user.role == UserRole.ADMIN:
-        return
-
-    if user.role == UserRole.CITIZEN:
-        # Authenticated citizens must only access sessions explicitly bound to their
-        # trusted user_uuid. A session with user_uuid=None (such as walk-ins) must never
-        # become citizen-accessible solely because its user_id matches a citizen's email.
-        is_owner = session.user_uuid is not None and session.user_uuid == user.id
-        if not is_owner:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Forbidden: You are not authorized to {action} this queue session",
-            )
-        return
-
-    if user.role == UserRole.OPERATOR:
-        if not user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if session.service_id != user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
-        return
-
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Forbidden: Unauthorized access",
-    )
 
 
 @router.post(
@@ -103,16 +68,8 @@ async def check_in(
         else:
             bound_user_id = current_user.full_name or "Citizen Participant"
     elif current_user.role == UserRole.OPERATOR:
-        if not current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if data.service_id != current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
+        access = AccessScopeService(db)
+        await access.require_service_access(current_user, data.service_id)
         bound_user_id = data.user_id or "Walk-in Participant"
         bound_user_uuid = None
     else:  # Admin
@@ -135,21 +92,12 @@ async def list_waiting_sessions(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> list[QueueSessionResponse]:
-    """List all waiting queue sessions for a service in arrival order (Operator / Admin only)."""
-    if current_user.role == UserRole.OPERATOR:
-        if not current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if service_id != current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
-
+    """List all waiting queue sessions for a service in arrival order (Authorized staff/Admin)."""
     catalog = CatalogService(db)
     await catalog.get_service(service_id)
+
+    access = AccessScopeService(db)
+    await access.require_service_access(current_user, service_id)
 
     service = QueueService(db)
     waiting = await service.get_waiting_sessions(service_id)
@@ -167,23 +115,12 @@ async def get_operator_desk(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> OperatorDeskResponse:
-    """Retrieve operational desk status including waiting queue and seated participant
-    (Operator / Admin only).
-    """
-    if current_user.role == UserRole.OPERATOR:
-        if not current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if service_id != current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
-
+    """Retrieve operational desk status including waiting queue and seated participant."""
     catalog = CatalogService(db)
     svc = await catalog.get_service(service_id)
+
+    access = AccessScopeService(db)
+    await access.require_service_access(current_user, service_id)
 
     queue_svc = QueueService(db)
     waiting = await queue_svc.get_waiting_sessions(service_id)
@@ -209,21 +146,15 @@ async def get_my_operator_desk(
     current_user: Annotated[User, Depends(get_current_operator)],
     service_id: Annotated[uuid.UUID | None, Query(description="Service identifier")] = None,
 ) -> OperatorDeskResponse:
-    """Retrieve operator desk state for current operator's assigned service
-    (or query service_id).
-    """
+    """Retrieve operator desk state for current operator's authorized service."""
+    access = AccessScopeService(db)
     if current_user.role == UserRole.OPERATOR:
-        if not current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator has no assigned service",
-            )
-        if service_id and service_id != current_user.assigned_service_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: Operator is not assigned to this service",
-            )
-        target_service_id = current_user.assigned_service_id
+        if service_id is not None:
+            await access.require_service_access(current_user, service_id)
+            target_service_id = service_id
+        else:
+            target_service_id = await access.resolve_operator_default_service_id(current_user)
+            await access.require_service_access(current_user, target_service_id)
     else:  # Admin
         target_service_id = service_id or current_user.assigned_service_id
         if not target_service_id:
@@ -262,7 +193,8 @@ async def get_queue_session(
     """Retrieve details of an individual queue session with resource ownership check."""
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
-    _verify_session_access(queue_session, current_user, action="view")
+    access = AccessScopeService(db)
+    await access.require_queue_session_access(current_user, queue_session, action="view")
     return QueueSessionResponse.model_validate(queue_session)
 
 
@@ -280,7 +212,8 @@ async def get_user_queue_status(
     await enforce_authenticated_rate_limit(current_user.id, rate_limit_poll_session)
     queue_svc = QueueService(db)
     queue_session = await queue_svc.get_queue_session(session_id)
-    _verify_session_access(queue_session, current_user, action="view")
+    access = AccessScopeService(db)
+    await access.require_queue_session_access(current_user, queue_session, action="view")
 
     estimation_svc = EstimationService(db)
     return await estimation_svc.get_user_queue_status(session_id)
@@ -293,16 +226,25 @@ async def start_service(
     current_user: Annotated[User, Depends(get_current_operator)],
     data: StartServiceRequest | None = None,
 ) -> QueueSessionResponse:
-    """Advance a waiting participant to IN_SERVICE (Operator / Admin only)."""
+    """Advance a waiting participant to IN_SERVICE (Authorized staff / Admin only)."""
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
-    _verify_session_access(queue_session, current_user, action="operate")
-
     counter_id = data.counter_id if data else None
     idempotency_key = data.idempotency_key if data else None
+
+    access = AccessScopeService(db)
+    ctx = await access.require_queue_session_access(
+        current_user,
+        queue_session,
+        action="operate",
+        counter_id=counter_id,
+        require_counter=True,
+        lock_for_mutation=True,
+    )
+
     updated_session = await service.start_service(
         session_id=session_id,
-        counter_id=counter_id,
+        counter_id=ctx.resolved_counter_id,
         idempotency_key=idempotency_key,
     )
     return QueueSessionResponse.model_validate(updated_session)
@@ -315,10 +257,18 @@ async def complete_service(
     current_user: Annotated[User, Depends(get_current_operator)],
     data: CompleteServiceRequest | None = None,
 ) -> QueueSessionResponse:
-    """Advance an active participant to COMPLETED (Operator / Admin only)."""
+    """Advance an active participant to COMPLETED (Authorized staff / Admin only)."""
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
-    _verify_session_access(queue_session, current_user, action="operate")
+    access = AccessScopeService(db)
+    await access.require_queue_session_access(
+        current_user,
+        queue_session,
+        action="operate",
+        require_counter=True,
+        verify_active_service_session_counter=True,
+        lock_for_mutation=True,
+    )
 
     idempotency_key = data.idempotency_key if data else None
     updated_session = await service.complete_service(
@@ -335,10 +285,11 @@ async def cancel_queue_session(
     current_user: Annotated[User, Depends(get_current_user)],
     data: CancelQueueRequest | None = None,
 ) -> QueueSessionResponse:
-    """Cancel a waiting participant's queue session (Owner Citizen / Operator / Admin)."""
+    """Cancel a waiting participant's queue session (Owner Citizen / Authorized staff / Admin)."""
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
-    _verify_session_access(queue_session, current_user, action="cancel")
+    access = AccessScopeService(db)
+    await access.require_queue_session_access(current_user, queue_session, action="cancel")
 
     reason = data.reason if data else None
     idempotency_key = data.idempotency_key if data else None

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -28,6 +29,7 @@ from app.domain.enums import (
     DataProvenance,
     EstimateConfidence,
     FacilityOwnership,
+    FacilityRole,
     LocationCategory,
     LocationStatus,
     ObservationSource,
@@ -642,12 +644,13 @@ class Estimate(Base):
 
 
 class DirectoryAuditLog(Base):
-    """Immutable audit record for privileged administrative directory mutations."""
+    """Immutable audit record for privileged administrative and tenancy mutations."""
 
     __tablename__ = "directory_audit_logs"
     __table_args__ = (
         CheckConstraint(
-            "entity_type IN ('facility', 'service')",
+            "entity_type IN ('facility', 'service', 'facility_membership', "
+            "'counter_assignment', 'counter')",
             name="chk_directory_audit_entity_type",
         ),
         Index("ix_directory_audit_entity_time", "entity_type", "entity_id", "created_at"),
@@ -664,4 +667,120 @@ class DirectoryAuditLog(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class FacilityMembership(Base):
+    """Explicit facility-scoped staff membership separating tenancy from platform ADMIN."""
+
+    __tablename__ = "facility_memberships"
+    __table_args__ = (
+        CheckConstraint(
+            f"facility_role IN ('{FacilityRole.FACILITY_MANAGER}', '{FacilityRole.OPERATOR}')",
+            name="chk_fm_facility_role",
+        ),
+        CheckConstraint(
+            f"facility_role != '{FacilityRole.OPERATOR}' OR assigned_service_id IS NOT NULL",
+            name="chk_fm_operator_has_service",
+        ),
+        CheckConstraint(
+            "is_active OR revoked_at IS NOT NULL",
+            name="chk_fm_inactive_has_revoked_at",
+        ),
+        UniqueConstraint("location_id", "user_id", name="uq_facility_memberships_location_user"),
+        UniqueConstraint("id", "user_id", name="uq_facility_memberships_id_user"),
+        Index("ix_facility_memberships_user_active", "user_id", "is_active"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facility_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    assigned_service_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("services.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    granted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    location: Mapped["Location"] = relationship("Location", foreign_keys=[location_id])
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
+    assigned_service: Mapped["Service | None"] = relationship(
+        "Service", foreign_keys=[assigned_service_id]
+    )
+
+
+class CounterAssignment(Base):
+    """Associates an active facility membership with a single active counter window."""
+
+    __tablename__ = "counter_assignments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["facility_membership_id", "user_id"],
+            ["facility_memberships.id", "facility_memberships.user_id"],
+            ondelete="CASCADE",
+            name="fk_counter_assignments_membership_user",
+        ),
+        Index(
+            "uq_counter_assignments_active_counter",
+            "counter_id",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
+        Index(
+            "uq_counter_assignments_active_membership",
+            "facility_membership_id",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
+        Index(
+            "uq_counter_assignments_active_user",
+            "user_id",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    counter_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("counters.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    facility_membership_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("facility_memberships.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    assigned_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    released_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    counter: Mapped["Counter"] = relationship("Counter", foreign_keys=[counter_id])
+    facility_membership: Mapped["FacilityMembership"] = relationship(
+        "FacilityMembership", foreign_keys=[facility_membership_id]
     )
