@@ -31,6 +31,7 @@ from app.domain.exceptions import (
 )
 from app.domain.models import (
     Counter,
+    CounterAssignment,
     Location,
     QueueEvent,
     QueueIdempotencyKey,
@@ -130,7 +131,9 @@ class QueueService:
     # ------------------------------------------------------------------
     # Internal helpers (provenance, idempotency, token allocation, locks)
     # ------------------------------------------------------------------
-    async def _load_service_and_location(self, service_id: uuid.UUID) -> tuple[Service, Location]:
+    async def _load_service_and_location(
+        self, service_id: uuid.UUID, *, lock_location_for_share: bool = False
+    ) -> tuple[Service, Location]:
         stmt = (
             select(Service, Location)
             .join(Location, Service.location_id == Location.id)
@@ -139,7 +142,28 @@ class QueueService:
         row = (await self.session.execute(stmt)).one_or_none()
         if not row:
             raise ResourceNotFoundError("Service", str(service_id))
-        return row[0], row[1]
+        service, location = row[0], row[1]
+        if lock_location_for_share:
+            locked_loc = (
+                await self.session.execute(
+                    select(Location)
+                    .where(Location.id == location.id)
+                    .with_for_update(read=True)
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one_or_none()
+            if not locked_loc:
+                raise ResourceNotFoundError("Location", str(location.id))
+            location = locked_loc
+            # Re-read service state cleanly after acquiring Location FOR SHARE lock.
+            service = (
+                await self.session.execute(
+                    select(Service)
+                    .where(Service.id == service_id)
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one()
+        return service, location
 
     def _check_admission_eligibility(self, location: Location, service: Service) -> None:
         """Strictly enforces real operational eligibility vs allowlisted dual-simulated fixtures.
@@ -157,8 +181,8 @@ class QueueService:
                 raise ResourceNotFoundError("Service", str(service.id))
             if not is_live_queue_eligible(location, service):
                 raise OperationNotPermittedError(
-                    "Unpartnered, inactive, or unavailable facilities cannot accept "
-                    "live queue check-ins."
+                    "Unpartnered, suspended, inactive, or paused/unavailable facilities cannot "
+                    "accept live queue check-ins."
                 )
             return
 
@@ -167,21 +191,58 @@ class QueueService:
             if service.availability_status in (
                 ServiceAvailabilityStatus.DISCONTINUED,
                 ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+                ServiceAvailabilityStatus.PAUSED,
             ):
                 raise OperationNotPermittedError(
-                    "Unavailable or discontinued services cannot accept live queue check-ins."
+                    "Paused, unavailable, or discontinued services cannot accept live queue "
+                    "check-ins."
                 )
             if location.partnership_status != PartnershipStatus.ACTIVE_PARTNER:
                 raise OperationNotPermittedError(
-                    "Unpartnered facilities cannot accept live queue check-ins."
+                    "Unpartnered or suspended facilities cannot accept live queue check-ins."
                 )
 
-    def _check_restricted_env_visibility(self, location: Location, service: Service) -> None:
-        """Ensures non-dev/test environments never expose simulated or ineligible transitions."""
+    def _check_call_eligibility(self, location: Location, service: Service) -> None:
+        """Blocks new call reservations on suspended/unpartnered real facilities.
+
+        Existing WAITING sessions on a PAUSED or TEMPORARILY_UNAVAILABLE service may still
+        be safely drained while the facility partnership remains ACTIVE_PARTNER.
+        """
         if not is_simulated_environment():
             if not is_publicly_visible_in_restricted_env(location, service):
                 raise ResourceNotFoundError("Service", str(service.id))
-            if not is_live_queue_eligible(location, service):
+            if location.partnership_status != PartnershipStatus.ACTIVE_PARTNER:
+                raise OperationNotPermittedError(
+                    "New calls are not permitted while the facility partnership is suspended or "
+                    "inactive."
+                )
+            if location.status != LocationStatus.ACTIVE or service.status != ServiceStatus.ACTIVE:
+                raise OperationNotPermittedError(
+                    "New calls are not permitted for inactive facilities or services."
+                )
+            return
+
+        if (
+            not is_fully_simulated_fixture(location, service)
+            and location.partnership_status == PartnershipStatus.SUSPENDED
+        ):
+            raise OperationNotPermittedError(
+                "New calls are not permitted while the facility partnership is suspended."
+            )
+
+    def _check_restricted_env_visibility(
+        self, location: Location, service: Service, *, allow_drain: bool = False
+    ) -> None:
+        """Ensures non-dev/test environments never expose simulated or ineligible transitions.
+
+        When `allow_drain=True`, already-issued sessions on a SUSPENDED facility or
+        PAUSED/TEMPORARILY_UNAVAILABLE service may still be resolved safely (cancel, recall,
+        start from CALLED, complete from IN_SERVICE, no-show, handoff).
+        """
+        if not is_simulated_environment():
+            if not is_publicly_visible_in_restricted_env(location, service):
+                raise ResourceNotFoundError("Service", str(service.id))
+            if not allow_drain and not is_live_queue_eligible(location, service):
                 raise OperationNotPermittedError(
                     "Queue transitions are not permitted for ineligible facilities."
                 )
@@ -271,7 +332,7 @@ class QueueService:
             await self.session.execute(
                 select(Counter)
                 .where(Counter.id == counter_id)
-                .with_for_update()
+                .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
@@ -465,8 +526,10 @@ class QueueService:
                     return await self.get_queue_session(existing_event.queue_session_id)
                 raise DuplicateIdempotencyKeyError(idempotency_key)
 
-        # 2. Verify eligibility (strict dual-provenance simulation rule)
-        service, location = await self._load_service_and_location(service_id)
+        # 2. Acquire Location FOR SHARE (serializes against partnership suspension) & check rules
+        service, location = await self._load_service_and_location(
+            service_id, lock_location_for_share=True
+        )
         self._check_admission_eligibility(location, service)
 
         now = datetime.now(UTC)
@@ -558,8 +621,10 @@ class QueueService:
                 replay_holder["snapshot"] = replay
             return await self.get_queue_session(uuid.UUID(replay["id"]))
 
-        service, location = await self._load_service_and_location(service_id)
-        self._check_restricted_env_visibility(location, service)
+        service, location = await self._load_service_and_location(
+            service_id, lock_location_for_share=True
+        )
+        self._check_call_eligibility(location, service)
 
         if counter_id is None:
             if not is_simulation_bypass_allowed(location, service):
@@ -666,8 +731,10 @@ class QueueService:
         if peek is None:
             raise ResourceNotFoundError("QueueSession", str(session_id))
 
-        service, location = await self._load_service_and_location(peek)
-        self._check_restricted_env_visibility(location, service)
+        service, location = await self._load_service_and_location(
+            peek, lock_location_for_share=True
+        )
+        self._check_call_eligibility(location, service)
 
         if counter_id is None:
             if not is_simulation_bypass_allowed(location, service):
@@ -795,7 +862,7 @@ class QueueService:
 
         queue_session = await self.get_queue_session(session_id, for_update=True)
         service, location = await self._load_service_and_location(queue_session.service_id)
-        self._check_restricted_env_visibility(location, service)
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
 
         if queue_session.status != QueueSessionStatus.CALLED:
             raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.WAITING)
@@ -886,7 +953,7 @@ class QueueService:
         peek_service_id, peek_reserved_counter = peek_row
 
         service, location = await self._load_service_and_location(peek_service_id)
-        self._check_restricted_env_visibility(location, service)
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
 
         effective_counter_id = counter_id if counter_id is not None else peek_reserved_counter
         is_sim_fixture = is_simulation_bypass_allowed(location, service)
@@ -1029,7 +1096,7 @@ class QueueService:
 
         queue_session = await self.get_queue_session(session_id, for_update=True)
         service, location = await self._load_service_and_location(queue_session.service_id)
-        self._check_restricted_env_visibility(location, service)
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
 
         if idempotency_key and actor_user_id is None:
             existing_event = (
@@ -1146,7 +1213,7 @@ class QueueService:
 
         queue_session = await self.get_queue_session(session_id, for_update=True)
         service, location = await self._load_service_and_location(queue_session.service_id)
-        self._check_restricted_env_visibility(location, service)
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
 
         if idempotency_key and actor_user_id is None:
             existing_event = (
@@ -1243,7 +1310,7 @@ class QueueService:
 
         queue_session = await self.get_queue_session(session_id, for_update=True)
         service, location = await self._load_service_and_location(queue_session.service_id)
-        self._check_restricted_env_visibility(location, service)
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
 
         if queue_session.status != QueueSessionStatus.CALLED:
             raise InvalidStateTransitionError(queue_session.status, QueueSessionStatus.NO_SHOW)
@@ -1266,6 +1333,198 @@ class QueueService:
             reason_code=reason_code,
             idempotency_key=idempotency_key,
             metadata={"reason": reason} if reason else {},
+        )
+        await self._store_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+            queue_session=queue_session,
+        )
+
+        try:
+            await self.session.commit()
+            await self.session.refresh(queue_session)
+            return queue_session
+        except IntegrityError as exc:
+            replay = await self._handle_commit_integrity_error(
+                exc,
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=session_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+            )
+            if replay is not None:
+                if replay_holder is not None:
+                    replay_holder["snapshot"] = replay
+                return await self.get_queue_session(uuid.UUID(replay["id"]))
+            raise
+
+    async def handoff_session(
+        self,
+        session_id: uuid.UUID,
+        *,
+        destination_counter_id: uuid.UUID,
+        reason: str | None = None,
+        reason_code: str = "operational_handoff",
+        actor_user_id: uuid.UUID | None = None,
+        idempotency_key: str | None = None,
+        replay_holder: dict[str, Any] | None = None,
+    ) -> QueueSession:
+        """Atomically hands off an interrupted CALLED/IN_SERVICE session to another counter.
+
+        Invariants preserved:
+        - Locks all involved counters in deterministic ascending UUID order (deadlock-free).
+        - Leaves token_code, issued_date, checked_in_at, user_uuid, status, service_started_at,
+          and the existing ServiceSession row untouched (no duplicate completed count).
+        - Emits immutable QueueEvent(SESSION_HANDED_OFF) with full counter and actor metadata.
+        """
+        operation = "handoff_session"
+        fingerprint = _compute_request_fingerprint(
+            {
+                "session_id": str(session_id),
+                "destination_counter_id": str(destination_counter_id),
+                "reason_code": reason_code,
+                "reason": reason,
+            }
+        )
+
+        replay = await self._check_scoped_idempotency(
+            actor_user_id=actor_user_id,
+            operation=operation,
+            resource_id=session_id,
+            idempotency_key=idempotency_key,
+            fingerprint=fingerprint,
+        )
+        if replay is not None:
+            if replay_holder is not None:
+                replay_holder["snapshot"] = replay
+            return await self.get_queue_session(uuid.UUID(replay["id"]))
+
+        # Non-locking peek for service_id and source counter so canonical lock order holds:
+        # Location(FOR SHARE) -> Counter(ORDER BY id ASC FOR UPDATE) -> QueueSession(FOR UPDATE)
+        peek_row = (
+            await self.session.execute(
+                select(QueueSession.service_id, QueueSession.active_counter_id).where(
+                    QueueSession.id == session_id
+                )
+            )
+        ).one_or_none()
+        if peek_row is None:
+            raise ResourceNotFoundError("QueueSession", str(session_id))
+        peek_service_id, peek_source_counter_id = peek_row
+
+        if peek_source_counter_id == destination_counter_id:
+            raise DomainError("Destination counter must differ from the current active counter.")
+
+        service, location = await self._load_service_and_location(
+            peek_service_id, lock_location_for_share=True
+        )
+        self._check_restricted_env_visibility(location, service, allow_drain=True)
+
+        counter_ids = sorted(
+            {cid for cid in (peek_source_counter_id, destination_counter_id) if cid is not None},
+            key=lambda u: str(u),
+        )
+        locked_rows = list(
+            (
+                await self.session.execute(
+                    select(Counter)
+                    .where(Counter.id.in_(counter_ids))
+                    .order_by(Counter.id.asc())
+                    .with_for_update(key_share=True)
+                    .execution_options(populate_existing=True)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        locked_counters = {c.id: c for c in locked_rows}
+        dest_counter = locked_counters.get(destination_counter_id)
+        if dest_counter is None:
+            raise ResourceNotFoundError("Counter", str(destination_counter_id))
+        if dest_counter.service_id != service.id:
+            raise OperationNotPermittedError(
+                "Destination counter must belong to the same service and facility."
+            )
+        if dest_counter.status != CounterStatus.ACTIVE:
+            raise ConflictError(
+                f"Destination counter '{dest_counter.name}' is not active "
+                f"(current status: {dest_counter.status})."
+            )
+
+        queue_session = await self.get_queue_session(session_id, for_update=True)
+        if queue_session.status not in (QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE):
+            raise ConflictError(
+                f"Only CALLED or IN_SERVICE sessions can be handed off "
+                f"(current status: {queue_session.status})."
+            )
+        if queue_session.active_counter_id != peek_source_counter_id:
+            raise ConflictError(
+                "Session counter assignment changed concurrently; please refresh and retry."
+            )
+
+        dest_occupant_id = (
+            await self.session.execute(
+                select(QueueSession.id)
+                .where(
+                    QueueSession.active_counter_id == destination_counter_id,
+                    QueueSession.status.in_(
+                        (QueueSessionStatus.CALLED, QueueSessionStatus.IN_SERVICE)
+                    ),
+                    QueueSession.id != session_id,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if dest_occupant_id is not None:
+            raise ConflictError(f"Destination counter '{dest_counter.name}' is already occupied.")
+
+        # Read-only operator attribution for audit record (no extra locks required).
+        prev_operator_user_id: uuid.UUID | None = None
+        new_operator_user_id: uuid.UUID | None = None
+        ca_rows = (
+            await self.session.execute(
+                select(CounterAssignment.counter_id, CounterAssignment.user_id).where(
+                    CounterAssignment.counter_id.in_(counter_ids),
+                    CounterAssignment.released_at.is_(None),
+                )
+            )
+        ).all()
+        for cid, uid in ca_rows:
+            if cid == peek_source_counter_id:
+                prev_operator_user_id = uid
+            elif cid == destination_counter_id:
+                new_operator_user_id = uid
+
+        now = datetime.now(UTC)
+        queue_session.active_counter_id = destination_counter_id
+
+        self._record_event(
+            queue_session=queue_session,
+            location_id=location.id,
+            event_type=QueueEventType.SESSION_HANDED_OFF,
+            event_time=now,
+            previous_status=queue_session.status,
+            new_status=queue_session.status,
+            actor_user_id=actor_user_id,
+            counter_id=destination_counter_id,
+            reason_code=reason_code,
+            idempotency_key=idempotency_key,
+            metadata={
+                "source_counter_id": str(peek_source_counter_id)
+                if peek_source_counter_id
+                else None,
+                "destination_counter_id": str(destination_counter_id),
+                "previous_operator_user_id": str(prev_operator_user_id)
+                if prev_operator_user_id
+                else None,
+                "new_operator_user_id": str(new_operator_user_id) if new_operator_user_id else None,
+                "token_code": queue_session.token_code,
+                "reason": reason,
+            },
         )
         await self._store_scoped_idempotency(
             actor_user_id=actor_user_id,

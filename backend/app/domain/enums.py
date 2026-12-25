@@ -53,6 +53,7 @@ class CounterStatus(StrEnum):
     """Operational status of a physical/logical counter window."""
 
     ACTIVE = "active"
+    PAUSED = "paused"
     INACTIVE = "inactive"
     MAINTENANCE = "maintenance"
 
@@ -78,6 +79,7 @@ class QueueEventType(StrEnum):
     SERVICE_COMPLETED = "SERVICE_COMPLETED"
     CANCELLED = "CANCELLED"
     NO_SHOW = "NO_SHOW"
+    SESSION_HANDED_OFF = "SESSION_HANDED_OFF"
 
 
 class ObservationSource(StrEnum):
@@ -160,6 +162,7 @@ class ServiceAvailabilityStatus(StrEnum):
     """Listed availability state of a service inside a directory facility."""
 
     AVAILABLE = "available"
+    PAUSED = "paused"
     TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
     DISCONTINUED = "discontinued"
     UNKNOWN = "unknown"

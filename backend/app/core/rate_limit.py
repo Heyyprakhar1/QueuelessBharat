@@ -1060,6 +1060,13 @@ rate_limit_observation = SlidingWindowRateLimiter(
     fail_closed=True,
     identity_mode="ip",
 )
+rate_limit_operations_mutation = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="operations_mutation",
+    fail_closed=True,
+    identity_mode="ip",
+)
 
 # Public & personalized read-only polling endpoints:
 # use bounded local fallback limiter on transient Valkey outage unless

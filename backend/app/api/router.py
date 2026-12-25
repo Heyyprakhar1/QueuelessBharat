@@ -8,6 +8,8 @@ from app.api.v1.endpoints import (
     directory,
     health,
     locations,
+    operations,
+    partnerships,
     planner,
     queue,
     services,
@@ -26,6 +28,8 @@ api_router.include_router(services.router, tags=["Services"])
 api_router.include_router(planner.router, tags=["Visit Planner"])
 api_router.include_router(counters.router, tags=["Counters"])
 api_router.include_router(tenancy.router, tags=["Facility Tenancy"])
+api_router.include_router(partnerships.router, tags=["Partner Onboarding (Admin)"])
+api_router.include_router(operations.router, tags=["Partner Operations"])
 api_router.include_router(queue.router, tags=["Queue"])
 
 # Admin router alias for /admin/users

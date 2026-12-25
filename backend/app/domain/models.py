@@ -97,6 +97,11 @@ class Location(Base):
             "publication_status != 'published' OR NOT is_archived",
             name="chk_locations_published_not_archived",
         ),
+        CheckConstraint(
+            "advisory_no_show_minutes IS NULL "
+            "OR (advisory_no_show_minutes >= 1 AND advisory_no_show_minutes <= 120)",
+            name="chk_locations_advisory_no_show_minutes",
+        ),
         UniqueConstraint("slug", name="uq_locations_slug"),
         Index("ix_locations_city_code", "city_code"),
         Index("ix_locations_state_code", "state_code"),
@@ -129,6 +134,9 @@ class Location(Base):
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default=LocationStatus.ACTIVE)
+    advisory_no_show_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    operating_hours: Mapped[dict[str, Any] | None] = mapped_column(JsonType, nullable=True)
+    operational_support_contact: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Civic Directory & Provenance fields (Sprint 1A)
     ownership_type: Mapped[str] = mapped_column(
@@ -283,8 +291,8 @@ class Counter(Base):
     __tablename__ = "counters"
     __table_args__ = (
         CheckConstraint(
-            f"status IN ('{CounterStatus.ACTIVE}', '{CounterStatus.INACTIVE}', "
-            f"'{CounterStatus.MAINTENANCE}')",
+            f"status IN ('{CounterStatus.ACTIVE}', '{CounterStatus.PAUSED}', "
+            f"'{CounterStatus.INACTIVE}', '{CounterStatus.MAINTENANCE}')",
             name="chk_counters_status",
         ),
     )
@@ -574,7 +582,7 @@ class QueueEvent(Base):
             f"event_type IN ('{QueueEventType.CHECKED_IN}', '{QueueEventType.CALLED}', "
             f"'{QueueEventType.RECALLED_TO_WAITING}', '{QueueEventType.SERVICE_STARTED}', "
             f"'{QueueEventType.SERVICE_COMPLETED}', '{QueueEventType.CANCELLED}', "
-            f"'{QueueEventType.NO_SHOW}')",
+            f"'{QueueEventType.NO_SHOW}', '{QueueEventType.SESSION_HANDED_OFF}')",
             name="chk_queue_events_type",
         ),
         Index("ix_queue_events_session_time", "queue_session_id", "event_time"),
@@ -620,6 +628,7 @@ class QueueIdempotencyKey(Base):
     __table_args__ = (
         UniqueConstraint("scope_key", name="uq_queue_idempotency_scope_key"),
         Index("ix_queue_idempotency_actor_op", "actor_user_id", "operation"),
+        Index("ix_queue_idempotency_created_at", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -754,7 +763,8 @@ class DirectoryAuditLog(Base):
     __table_args__ = (
         CheckConstraint(
             "entity_type IN ('facility', 'service', 'facility_membership', "
-            "'counter_assignment', 'counter')",
+            "'counter_assignment', 'counter', 'partnership_application', "
+            "'partnership_status', 'operational_settings')",
             name="chk_directory_audit_entity_type",
         ),
         Index("ix_directory_audit_entity_time", "entity_type", "entity_id", "created_at"),
@@ -887,4 +897,52 @@ class CounterAssignment(Base):
     counter: Mapped["Counter"] = relationship("Counter", foreign_keys=[counter_id])
     facility_membership: Mapped["FacilityMembership"] = relationship(
         "FacilityMembership", foreign_keys=[facility_membership_id]
+    )
+
+
+class PartnershipApplication(Base):
+    """Minimal administrator-assisted partner onboarding record (no sensitive identity docs)."""
+
+    __tablename__ = "partnership_applications"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('submitted', 'in_review', 'approved', 'rejected', 'withdrawn')",
+            name="chk_partnership_applications_status",
+        ),
+        CheckConstraint(
+            "NOT representative_verified OR representative_verified_at IS NOT NULL",
+            name="chk_partnership_app_verified_timestamp",
+        ),
+        Index("ix_partnership_applications_location_status", "location_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    official_facility_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    representative_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    work_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    official_contact_phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    representative_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    representative_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    representative_verified_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="submitted")
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )

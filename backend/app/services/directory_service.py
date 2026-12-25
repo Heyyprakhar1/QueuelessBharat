@@ -103,6 +103,7 @@ def is_live_queue_eligible(location: Location, service: Service | None = None) -
         in (
             ServiceAvailabilityStatus.DISCONTINUED,
             ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+            ServiceAvailabilityStatus.PAUSED,
         )
     ):
         return False
@@ -677,7 +678,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminFacilityResponse:
         location = (
-            await self.session.execute(select(Location).where(Location.id == facility_id))
+            await self.session.execute(
+                select(Location)
+                .where(Location.id == facility_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
@@ -755,7 +761,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminFacilityResponse:
         location = (
-            await self.session.execute(select(Location).where(Location.id == facility_id))
+            await self.session.execute(
+                select(Location)
+                .where(Location.id == facility_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
@@ -810,7 +821,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminFacilityResponse:
         location = (
-            await self.session.execute(select(Location).where(Location.id == facility_id))
+            await self.session.execute(
+                select(Location)
+                .where(Location.id == facility_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
@@ -868,7 +884,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminServiceResponse:
         location = (
-            await self.session.execute(select(Location).where(Location.id == facility_id))
+            await self.session.execute(
+                select(Location)
+                .where(Location.id == facility_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
@@ -921,7 +942,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminServiceResponse:
         svc = (
-            await self.session.execute(select(Service).where(Service.id == service_id))
+            await self.session.execute(
+                select(Service)
+                .where(Service.id == service_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not svc:
             raise ResourceNotFoundError("Service", str(service_id))
@@ -975,7 +1001,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminServiceResponse:
         svc = (
-            await self.session.execute(select(Service).where(Service.id == service_id))
+            await self.session.execute(
+                select(Service)
+                .where(Service.id == service_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not svc:
             raise ResourceNotFoundError("Service", str(service_id))
@@ -1026,7 +1057,12 @@ class DirectoryService:
         actor_user_id: uuid.UUID,
     ) -> AdminServiceResponse:
         svc = (
-            await self.session.execute(select(Service).where(Service.id == service_id))
+            await self.session.execute(
+                select(Service)
+                .where(Service.id == service_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
         ).scalar_one_or_none()
         if not svc:
             raise ResourceNotFoundError("Service", str(service_id))
@@ -1104,6 +1140,7 @@ class DirectoryService:
                         (
                             ServiceAvailabilityStatus.DISCONTINUED,
                             ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+                            ServiceAvailabilityStatus.PAUSED,
                         )
                     ),
                 )

@@ -11,6 +11,7 @@ from app.domain.enums import (
     CounterStatus,
     QueueOperationalStatus,
     QueueSessionStatus,
+    ServiceAvailabilityStatus,
 )
 from app.domain.exceptions import ResourceNotFoundError
 from app.domain.models import (
@@ -71,6 +72,19 @@ _NON_WAITING_SESSION_SPECS: dict[
         "no_show",
         "Marked as no-show",
         "Participant did not arrive after being called to the counter.",
+    ),
+}
+
+
+_UNAVAILABLE_SERVICE_REASONS: dict[str, str] = {
+    ServiceAvailabilityStatus.PAUSED.value: (
+        "Service queue is temporarily paused; wait-time estimates are unavailable."
+    ),
+    ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE.value: (
+        "Service is temporarily unavailable; wait-time estimates are unavailable."
+    ),
+    ServiceAvailabilityStatus.DISCONTINUED.value: (
+        "Service has been discontinued; wait-time estimates are unavailable."
     ),
 }
 
@@ -421,20 +435,36 @@ class EstimationService:
             float(s.duration_seconds) for s in completed_sessions if s.duration_seconds is not None
         ]
 
-        # 6. Execute pure deterministic calculation
-        estimator_input = EstimatorInput(
-            people_ahead=waiting_count,
-            active_counters=effective_counters,
-            completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=service_history_freshness,
-            observation_wait_minutes=latest_observation.reported_wait_minutes
-            if latest_observation
-            else None,
-            occupied_counters=occupied_counters,
-            counters_verified=counters_verified,
-        )
-
-        estimate_result: WaitEstimate = self.estimator.estimate(estimator_input)
+        # 6. Do not fabricate wait estimates when service is paused/unavailable/discontinued
+        unavail_reason = _UNAVAILABLE_SERVICE_REASONS.get(service.availability_status)
+        if unavail_reason is not None:
+            estimate_result = WaitEstimate(
+                is_available=False,
+                confidence=None,
+                sample_size=0,
+                data_freshness_seconds=service_history_freshness,
+                model_version=self.estimator.model_version,
+                reason=unavail_reason,
+                supporting_signals={
+                    "availability_status": service.availability_status,
+                    "people_ahead": waiting_count,
+                    "active_counters": effective_counters,
+                },
+            )
+        else:
+            # Execute pure deterministic calculation
+            estimator_input = EstimatorInput(
+                people_ahead=waiting_count,
+                active_counters=effective_counters,
+                completed_service_durations_seconds=durations_sec,
+                data_freshness_seconds=service_history_freshness,
+                observation_wait_minutes=latest_observation.reported_wait_minutes
+                if latest_observation
+                else None,
+                occupied_counters=occupied_counters,
+                counters_verified=counters_verified,
+            )
+            estimate_result = self.estimator.estimate(estimator_input)
 
         queue_state = QueueStateSummary(
             waiting_count=waiting_count,
@@ -595,19 +625,35 @@ class EstimationService:
             float(s.duration_seconds) for s in completed_sessions if s.duration_seconds is not None
         ]
 
-        # Calculate personalized wait estimate using user's people_ahead
-        est_input = EstimatorInput(
-            people_ahead=people_ahead,
-            active_counters=effective_counters,
-            completed_service_durations_seconds=durations_sec,
-            data_freshness_seconds=service_history_freshness,
-            observation_wait_minutes=latest_observation.reported_wait_minutes
-            if latest_observation
-            else None,
-            occupied_counters=occupied_counters,
-            counters_verified=counters_verified,
-        )
-        estimate_result = self.estimator.estimate(est_input)
+        # Calculate personalized wait estimate unless service is paused/unavailable/discontinued
+        unavail_reason = _UNAVAILABLE_SERVICE_REASONS.get(service.availability_status)
+        if unavail_reason is not None:
+            estimate_result = WaitEstimate(
+                is_available=False,
+                confidence=None,
+                sample_size=0,
+                data_freshness_seconds=service_history_freshness,
+                model_version=self.estimator.model_version,
+                reason=unavail_reason,
+                supporting_signals={
+                    "availability_status": service.availability_status,
+                    "people_ahead": people_ahead,
+                    "active_counters": effective_counters,
+                },
+            )
+        else:
+            est_input = EstimatorInput(
+                people_ahead=people_ahead,
+                active_counters=effective_counters,
+                completed_service_durations_seconds=durations_sec,
+                data_freshness_seconds=service_history_freshness,
+                observation_wait_minutes=latest_observation.reported_wait_minutes
+                if latest_observation
+                else None,
+                occupied_counters=occupied_counters,
+                counters_verified=counters_verified,
+            )
+            estimate_result = self.estimator.estimate(est_input)
 
         operational_status = self._build_operational_status(
             people_ahead=people_ahead,

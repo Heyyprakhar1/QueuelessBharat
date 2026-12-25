@@ -562,12 +562,12 @@ class TenancyService:
                 "Forbidden: Cannot assign a counter to an inactive or revoked membership."
             )
 
-        # 3. Lock Counter row.
+        # 3. Lock Counter row (FOR NO KEY UPDATE avoids FK FOR KEY SHARE deadlocks).
         counter = (
             await self.session.execute(
                 select(Counter)
                 .where(Counter.id == data.counter_id)
-                .with_for_update()
+                .with_for_update(key_share=True)
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
