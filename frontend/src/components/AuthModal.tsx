@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { requestStaffAccount } from '../api/auth'
 import { useLanguage } from '../i18n'
 import { GoogleSignInButton } from './GoogleSignInButton'
-import { Alert, Button, Dialog, FieldLabel, Input } from './ui'
+import { Dialog } from './ui'
 
 interface AuthModalProps {
   isOpen: boolean
@@ -23,6 +23,14 @@ interface AuthModalProps {
   authError: string | null
   onClearAuthError?: () => void
 }
+
+const modalInputCls =
+  'w-full h-[40px] px-3 rounded-[7px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] text-[13px] text-[var(--qb-text)] placeholder:text-[var(--qb-text-muted)] transition-colors focus:border-[var(--qb-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--qb-accent-soft)] disabled:opacity-60 disabled:cursor-not-allowed'
+
+const modalLabelCls = 'block text-[12px] font-semibold text-[var(--qb-text-secondary)] mb-1.5'
+
+const modalPrimaryBtnCls =
+  'w-full min-h-[40px] px-4 rounded-[7px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-[13px] font-semibold cursor-pointer transition-colors disabled:opacity-55 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--qb-surface)]'
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
@@ -110,11 +118,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <Dialog isOpen={isOpen} onClose={onClose} titleId="auth-modal-title" maxWidthClass="max-w-md">
-      <div className="p-6 space-y-5">
+      <div className="p-6 space-y-5 bg-[var(--qb-surface)] text-[var(--qb-text)]">
         <div className="flex items-center justify-between gap-3">
           <h2
             id="auth-modal-title"
-            className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]"
+            className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[var(--qb-text)]"
           >
             {activeTab === 'citizen'
               ? t('authModal.citizenAccessTab')
@@ -126,7 +134,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             id="btn-close-modal"
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#5A6778] hover:text-[#0B2035] hover:bg-[#F1F4F0] dark:text-[#8EA3B8] dark:hover:text-[#EDF2F6] dark:hover:bg-[#12273D] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+            className="w-8 h-8 rounded-[7px] border border-[var(--qb-border)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             aria-label={t('common.close')}
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -139,7 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div
           role="tablist"
           aria-label="Authentication methods"
-          className="flex items-center gap-4 border-b border-[#D8E0DC] dark:border-[#1E354D]"
+          className="flex items-center gap-4 border-b border-[var(--qb-border)]"
         >
           <button
             id="tab-citizen"
@@ -150,10 +158,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               clearAllAuthErrors()
               onTabChange('citizen')
             }}
-            className={`text-xs sm:text-sm font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] rounded-t ${
+            className={`text-xs sm:text-[13px] font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] rounded-t ${
               activeTab === 'citizen'
-                ? 'text-[#087F78] dark:text-[#2BB5AC] border-[#087F78] dark:border-[#2BB5AC]'
-                : 'text-[#5A6778] dark:text-[#8EA3B8] border-transparent hover:text-[#0B2035] dark:hover:text-[#EDF2F6]'
+                ? 'text-[var(--qb-accent)] border-[var(--qb-accent)] font-semibold'
+                : 'text-[var(--qb-text-muted)] border-transparent hover:text-[var(--qb-text)]'
             }`}
           >
             {t('authModal.citizenAccessTab')}
@@ -170,10 +178,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setStaffRequestError(null)
               onTabChange('staff')
             }}
-            className={`text-xs sm:text-sm font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] rounded-t ${
+            className={`text-xs sm:text-[13px] font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] rounded-t ${
               activeTab === 'staff'
-                ? 'text-[#087F78] dark:text-[#2BB5AC] border-[#087F78] dark:border-[#2BB5AC]'
-                : 'text-[#5A6778] dark:text-[#8EA3B8] border-transparent hover:text-[#0B2035] dark:hover:text-[#EDF2F6]'
+                ? 'text-[var(--qb-accent)] border-[var(--qb-accent)] font-semibold'
+                : 'text-[var(--qb-text-muted)] border-transparent hover:text-[var(--qb-text)]'
             }`}
           >
             {t('authModal.staffPortalTab')}
@@ -187,10 +195,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               clearAllAuthErrors()
               onTabChange('register')
             }}
-            className={`text-xs sm:text-sm font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] rounded-t ${
+            className={`text-xs sm:text-[13px] font-medium pb-2.5 border-b-2 -mb-px cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] rounded-t ${
               activeTab === 'register'
-                ? 'text-[#087F78] dark:text-[#2BB5AC] border-[#087F78] dark:border-[#2BB5AC]'
-                : 'text-[#5A6778] dark:text-[#8EA3B8] border-transparent hover:text-[#0B2035] dark:hover:text-[#EDF2F6]'
+                ? 'text-[var(--qb-accent)] border-[var(--qb-accent)] font-semibold'
+                : 'text-[var(--qb-text-muted)] border-transparent hover:text-[var(--qb-text)]'
             }`}
           >
             {t('authModal.passwordRegisterTab')}
@@ -199,24 +207,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Error notification */}
         {displayedAuthError && (
-          <Alert
+          <div
             id="auth-error-msg"
-            variant={isPendingError ? 'warning' : 'error'}
-            title={isPendingError ? t('authModal.accountPendingTitle') : t('authModal.authNotice')}
-            onClose={clearAllAuthErrors}
+            role="alert"
+            className={`p-3 rounded-lg border text-xs sm:text-[13px] flex items-start justify-between gap-2 ${
+              isPendingError
+                ? 'bg-[var(--qb-warn-bg)] border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)]'
+                : 'bg-[var(--qb-err-bg)] border-[var(--qb-err-line)] text-[var(--qb-err-ink)]'
+            }`}
           >
-            {isPendingError ? t('authModal.accountPendingDesc') : displayedAuthError}
-          </Alert>
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold">
+                {isPendingError ? t('authModal.accountPendingTitle') : t('authModal.authNotice')}
+              </div>
+              <div className="leading-relaxed">
+                {isPendingError ? t('authModal.accountPendingDesc') : displayedAuthError}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearAllAuthErrors}
+              aria-label="Dismiss alert"
+              className="p-1 rounded opacity-70 hover:opacity-100 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         )}
 
         {/* TAB 1: GOOGLE CITIZEN IDENTITY VERIFICATION */}
         {activeTab === 'citizen' && (
           <div className="space-y-4">
-            <div className="p-3.5 rounded-lg bg-[#E6F4F2]/60 dark:bg-[#0D3333]/50 border border-[#B7DFDB] dark:border-[#1C5552] text-xs space-y-1">
-              <div className="font-semibold text-[#066761] dark:text-[#7CE0D9]">
+            <div className="p-3.5 rounded-lg bg-[var(--qb-accent-soft)] border border-[var(--qb-border)] text-xs space-y-1">
+              <div className="font-semibold text-[var(--qb-accent-soft-ink)]">
                 {t('authModal.verifiedCitizenEntry')}
               </div>
-              <p className="text-[#344054] dark:text-[#C4D1DE] leading-relaxed">
+              <p className="text-[var(--qb-text-secondary)] leading-relaxed">
                 {t('authModal.verifiedCitizenEntryDesc')}
               </p>
             </div>
@@ -231,7 +259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
 
-            <div className="pt-1 text-center text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+            <div className="pt-1 text-center text-[11px] text-[var(--qb-text-muted)]">
               {t('authModal.openIdScopeNote')}
             </div>
           </div>
@@ -242,56 +270,66 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="space-y-4">
             {isStaffRequestMode ? (
               <form onSubmit={handleStaffRequestSubmit} className="space-y-4">
-                <div className="p-3 rounded-lg bg-[#FBF4E6] dark:bg-[#2F230E]/60 border border-[#EAD09B] dark:border-[#5C441A] text-xs text-[#6B4610] dark:text-[#F0C878] space-y-1">
+                <div className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-xs text-[var(--qb-warn-ink)] space-y-1">
                   <div className="font-semibold">{t('authModal.requestStaffHeading')}</div>
                   <p className="leading-relaxed">{t('authModal.requestStaffDesc')}</p>
                 </div>
 
                 {staffRequestSuccess && (
-                  <Alert variant="success" title="Request Submitted">
-                    {staffRequestSuccess}
-                  </Alert>
+                  <div
+                    role="alert"
+                    className="p-3 rounded-lg bg-[var(--qb-ok-bg)] border border-[var(--qb-ok-line)] text-[var(--qb-ok-ink)] text-xs space-y-0.5"
+                  >
+                    <div className="font-semibold">Request Submitted</div>
+                    <div>{staffRequestSuccess}</div>
+                  </div>
                 )}
 
                 {staffRequestError && (
-                  <Alert variant="error" title={t('common.error')}>
-                    {staffRequestError}
-                  </Alert>
+                  <div
+                    role="alert"
+                    className="p-3 rounded-lg bg-[var(--qb-err-bg)] border border-[var(--qb-err-line)] text-[var(--qb-err-ink)] text-xs space-y-0.5"
+                  >
+                    <div className="font-semibold">{t('common.error')}</div>
+                    <div>{staffRequestError}</div>
+                  </div>
                 )}
 
                 <div>
-                  <FieldLabel htmlFor="input-staff-request-name">
+                  <label htmlFor="input-staff-request-name" className={modalLabelCls}>
                     {t('authModal.fullNameLabel')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-staff-request-name"
                     type="text"
                     required
                     value={authFullName}
                     onChange={(e) => setAuthFullName(e.target.value)}
                     placeholder="e.g. Ramesh Kulkarni"
+                    className={modalInputCls}
                   />
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="input-staff-request-email">
+                  <label htmlFor="input-staff-request-email" className={modalLabelCls}>
                     {t('authModal.staffEmailLabel')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-staff-request-email"
                     type="email"
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
                     placeholder="staff@queless.gov.in"
+                    className={modalInputCls}
                   />
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="input-staff-request-password">
+                  <label htmlFor="input-staff-request-password" className={modalLabelCls}>
                     {t('authModal.passwordMinChars')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-staff-request-password"
                     type="password"
                     required
@@ -299,35 +337,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
                     placeholder="••••••••"
+                    className={modalInputCls}
                   />
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="input-staff-request-note">
+                  <label htmlFor="input-staff-request-note" className={modalLabelCls}>
                     {t('authModal.departmentNoteLabel')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-staff-request-note"
                     type="text"
                     value={departmentNote}
                     onChange={(e) => setDepartmentNote(e.target.value)}
                     placeholder={t('authModal.departmentNotePlaceholder')}
+                    className={modalInputCls}
                   />
                 </div>
 
                 <div className="flex flex-col gap-2 pt-1">
-                  <Button
+                  <button
                     id="btn-submit-staff-request"
                     type="submit"
-                    variant="primary"
-                    size="md"
                     disabled={staffRequestLoading}
-                    isLoading={staffRequestLoading}
-                    loadingText={t('authModal.submittingStaffRequest')}
-                    className="w-full"
+                    aria-busy={staffRequestLoading || undefined}
+                    className={modalPrimaryBtnCls}
                   >
-                    {t('authModal.submitStaffRequestBtn')}
-                  </Button>
+                    {staffRequestLoading
+                      ? t('authModal.submittingStaffRequest')
+                      : t('authModal.submitStaffRequestBtn')}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -335,7 +374,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setStaffRequestSuccess(null)
                       setStaffRequestError(null)
                     }}
-                    className="text-xs text-[#5A6778] dark:text-[#8EA3B8] hover:text-[#0B2035] dark:hover:text-[#EDF2F6] cursor-pointer text-center py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+                    className="text-xs text-[var(--qb-text-muted)] hover:text-[var(--qb-text)] cursor-pointer text-center py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                   >
                     &larr; {t('authModal.backToStaffLogin')}
                   </button>
@@ -343,11 +382,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </form>
             ) : (
               <form onSubmit={onSubmitStaffLogin} className="space-y-4">
-                <div className="p-3 rounded-lg bg-[#F1F4F0] dark:bg-[#12273D]/70 border border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#344054] dark:text-[#C4D1DE] space-y-2">
+                <div className="p-3 rounded-lg bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] text-xs text-[var(--qb-text-secondary)] space-y-2">
                   <p>{t('authModal.staffPortalNotice')}</p>
                   {import.meta.env.DEV && (
-                    <div className="pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] space-y-1.5">
-                      <div className="text-[11px] font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+                    <div className="pt-2 border-t border-[var(--qb-border)] space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--qb-text-muted)]">
                         {t('authModal.demoCredentialsNote')}
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -355,7 +394,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           id="btn-fill-operator-demo"
                           type="button"
                           onClick={() => fillDemoCredentials('operator')}
-                          className="px-2.5 py-1 rounded-md bg-white dark:bg-[#0D1E30] text-[#087F78] dark:text-[#2BB5AC] border border-[#B7DFDB] dark:border-[#1C5552] hover:bg-[#E6F4F2] dark:hover:bg-[#0D3333] font-medium text-[11px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+                          className="px-2.5 py-1 rounded-md bg-[var(--qb-surface)] text-[var(--qb-accent)] border border-[var(--qb-border-strong)] hover:bg-[var(--qb-accent-soft)] font-medium text-[11px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                         >
                           {t('authModal.fillOperatorDemo')}
                         </button>
@@ -363,7 +402,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           id="btn-fill-admin-demo"
                           type="button"
                           onClick={() => fillDemoCredentials('admin')}
-                          className="px-2.5 py-1 rounded-md bg-white dark:bg-[#0D1E30] text-[#087F78] dark:text-[#2BB5AC] border border-[#B7DFDB] dark:border-[#1C5552] hover:bg-[#E6F4F2] dark:hover:bg-[#0D3333] font-medium text-[11px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+                          className="px-2.5 py-1 rounded-md bg-[var(--qb-surface)] text-[var(--qb-accent)] border border-[var(--qb-border-strong)] hover:bg-[var(--qb-accent-soft)] font-medium text-[11px] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                         >
                           {t('authModal.fillAdminDemo')}
                         </button>
@@ -373,47 +412,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="input-login-email">
+                  <label htmlFor="input-login-email" className={modalLabelCls}>
                     {t('authModal.staffEmailLabel')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-login-email"
                     type="email"
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
                     placeholder="staff@department.gov.in"
+                    className={modalInputCls}
                   />
                 </div>
 
                 <div>
-                  <FieldLabel htmlFor="input-login-password">
+                  <label htmlFor="input-login-password" className={modalLabelCls}>
                     {t('authModal.passwordLabel')}
-                  </FieldLabel>
-                  <Input
+                  </label>
+                  <input
                     id="input-login-password"
                     type="password"
                     required
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
                     placeholder="••••••••"
+                    className={modalInputCls}
                   />
                 </div>
 
-                <Button
+                <button
                   id="btn-submit-login"
                   type="submit"
-                  variant="primary"
-                  size="md"
                   disabled={authLoading}
-                  isLoading={authLoading}
-                  loadingText={t('authModal.signingIn')}
-                  className="w-full"
+                  aria-busy={authLoading || undefined}
+                  className={modalPrimaryBtnCls}
                 >
-                  {t('authModal.signInStaffBtn')}
-                </Button>
+                  {authLoading ? t('authModal.signingIn') : t('authModal.signInStaffBtn')}
+                </button>
 
-                <div className="text-center pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D]">
+                <div className="text-center pt-2 border-t border-[var(--qb-border)]">
                   <button
                     id="btn-switch-staff-request"
                     type="button"
@@ -421,7 +459,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setIsStaffRequestMode(true)
                       if (onClearAuthError) onClearAuthError()
                     }}
-                    className="text-xs text-[#087F78] dark:text-[#2BB5AC] hover:underline underline-offset-2 cursor-pointer font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] px-1 py-0.5"
+                    className="text-xs text-[var(--qb-accent)] hover:underline underline-offset-2 cursor-pointer font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] px-1 py-0.5"
                   >
                     {t('authModal.dontHaveStaffAccount')} &rarr;
                   </button>
@@ -434,43 +472,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* TAB 3: CITIZEN PASSWORD REGISTRATION */}
         {activeTab === 'register' && (
           <form onSubmit={onSubmitRegister} className="space-y-4">
-            <div className="p-3 rounded-lg bg-[#F1F4F0] dark:bg-[#12273D]/70 border border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#344054] dark:text-[#C4D1DE]">
+            <div className="p-3 rounded-lg bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] text-xs text-[var(--qb-text-secondary)]">
               {t('authModal.passwordRegisterNotice')}
             </div>
 
             <div>
-              <FieldLabel htmlFor="input-register-name">
+              <label htmlFor="input-register-name" className={modalLabelCls}>
                 {t('authModal.fullNameLabel')}
-              </FieldLabel>
-              <Input
+              </label>
+              <input
                 id="input-register-name"
                 type="text"
                 required
                 value={authFullName}
                 onChange={(e) => setAuthFullName(e.target.value)}
                 placeholder="e.g. Priya Patel"
+                className={modalInputCls}
               />
             </div>
 
             <div>
-              <FieldLabel htmlFor="input-register-email">
+              <label htmlFor="input-register-email" className={modalLabelCls}>
                 {t('authModal.emailAddressLabel')}
-              </FieldLabel>
-              <Input
+              </label>
+              <input
                 id="input-register-email"
                 type="email"
                 required
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
                 placeholder="priya@example.com"
+                className={modalInputCls}
               />
             </div>
 
             <div>
-              <FieldLabel htmlFor="input-register-password">
+              <label htmlFor="input-register-password" className={modalLabelCls}>
                 {t('authModal.passwordMinChars')}
-              </FieldLabel>
-              <Input
+              </label>
+              <input
                 id="input-register-password"
                 type="password"
                 required
@@ -478,21 +518,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
                 placeholder="••••••••"
+                className={modalInputCls}
               />
             </div>
 
-            <Button
+            <button
               id="btn-submit-register"
               type="submit"
-              variant="primary"
-              size="md"
               disabled={authLoading}
-              isLoading={authLoading}
-              loadingText={t('authModal.creatingAccount')}
-              className="w-full"
+              aria-busy={authLoading || undefined}
+              className={modalPrimaryBtnCls}
             >
-              {t('authModal.createAccountBtn')}
-            </Button>
+              {authLoading ? t('authModal.creatingAccount') : t('authModal.createAccountBtn')}
+            </button>
           </form>
         )}
       </div>

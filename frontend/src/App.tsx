@@ -21,6 +21,15 @@ import { ServiceDetailPage } from './routes/ServiceDetailPage'
 // Route-level code splitting for privileged portals & dev-only simulation sandbox
 const PartnerDeskPage = lazy(() => import('./routes/PartnerDeskPage'))
 const ControlOverviewPage = lazy(() => import('./routes/ControlOverviewPage'))
+const ControlFacilitiesPage = lazy(() => import('./routes/ControlFacilitiesPage'))
+const ControlFacilityCreatePage = lazy(() => import('./routes/ControlFacilityCreatePage'))
+const ControlFacilityDetailPage = lazy(() => import('./routes/ControlFacilityDetailPage'))
+const ControlReviewsPage = lazy(() => import('./routes/ControlReviewsPage'))
+const ControlPublicationPage = lazy(() => import('./routes/ControlPublicationPage'))
+const ControlServicesPage = lazy(() => import('./routes/ControlServicesPage'))
+const ControlTeamPage = lazy(() => import('./routes/ControlTeamPage'))
+const ControlAuditLogsPage = lazy(() => import('./routes/ControlAuditLogsPage'))
+const ControlHealthPage = lazy(() => import('./routes/ControlHealthPage'))
 const SimulationSandboxPage = lazy(() => import('./routes/SimulationSandboxPage'))
 
 const PortalSuspense: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -105,7 +114,7 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* Startup Control Center (ADMIN only) — preserved */}
+        {/* Startup Control Center (ADMIN only) */}
         <Route path="control" element={<ControlShell />}>
           <Route
             index
@@ -123,6 +132,96 @@ export default function App() {
               <RequireRole allowedRoles={['ADMIN']} scope="admin">
                 <PortalSuspense>
                   <ControlOverviewPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/facilities"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlFacilitiesPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/facilities/new"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlFacilityCreatePage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/facilities/:id"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlFacilityDetailPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/reviews"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlReviewsPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/publication"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlPublicationPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="directory/services"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlServicesPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="team"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlTeamPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="audit-logs"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlAuditLogsPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="system-health"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlHealthPage />
                 </PortalSuspense>
               </RequireRole>
             }

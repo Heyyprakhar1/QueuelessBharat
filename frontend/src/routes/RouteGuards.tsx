@@ -22,6 +22,20 @@ export const RequireRole: React.FC<RequireRoleProps> = ({ allowedRoles, scope, c
   const { t } = useLanguage()
 
   if (authStatus === 'restoring') {
+    if (scope === 'admin') {
+      return (
+        <div
+          role="status"
+          aria-live="polite"
+          className="max-w-lg mx-auto my-8 p-6 rounded-[10px] border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-[0_1px_2px_rgba(16,20,23,0.04)] text-center space-y-2"
+        >
+          <div className="w-5 h-5 mx-auto rounded-full border-2 border-[var(--qb-border-strong)] border-t-[var(--qb-accent)] animate-spin" />
+          <p className="text-[13px] font-medium text-[var(--qb-text)]">
+            {t('routing.restoringSession')}
+          </p>
+        </div>
+      )
+    }
     return (
       <LoadingState
         title={t('routing.restoringSession')}
@@ -40,7 +54,7 @@ export const RequireRole: React.FC<RequireRoleProps> = ({ allowedRoles, scope, c
           ? 'Operator credentials required to access the Operator Desk.'
           : 'Please sign in with an Operator or Administrator account to access the Operator Desk.'
 
-    return <UnauthorizedPage message={message} />
+    return <UnauthorizedPage message={message} scope={scope} />
   }
 
   return <>{children}</>

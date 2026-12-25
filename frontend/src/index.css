@@ -85,6 +85,10 @@
   --qb-err-bg: #fdf0ee;
   --qb-err-line: #e5b4ae;
   --qb-err-ink: #8a241c;
+  --ctrl-sidebar-bg: #f1efe9;
+  --ctrl-info-bg: #edf1f5;
+  --ctrl-info-line: rgba(39, 55, 72, 0.18);
+  --ctrl-info-ink: #273748;
   --qb-btn-dark-bg: #11161b;
   --qb-btn-dark-ink: #f7f6f2;
   --qb-pass-bg: #11161b;
@@ -130,6 +134,10 @@
   --qb-err-bg: rgba(242, 139, 130, 0.12);
   --qb-err-line: rgba(242, 139, 130, 0.34);
   --qb-err-ink: #f7a8a0;
+  --ctrl-sidebar-bg: #0d1216;
+  --ctrl-info-bg: rgba(148, 174, 200, 0.11);
+  --ctrl-info-line: rgba(148, 174, 200, 0.24);
+  --ctrl-info-ink: #c6daee;
   --qb-btn-dark-bg: #f2f1ed;
   --qb-btn-dark-ink: #0a0e11;
   --qb-pass-bg: #13191f;

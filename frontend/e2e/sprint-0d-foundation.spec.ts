@@ -211,14 +211,16 @@ test.describe('Sprint 0D — Brand Identity, Routing, A11y & Responsive Foundati
     await page.locator('#btn-submit-login').click()
 
     await expect(page).toHaveURL(/\/control$/)
-    await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
 
     // Reload preserves /control after auth restoration
     await page.reload()
     await expect(page).toHaveURL(/\/control$/)
-    await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
 
-    // Provision form has no raw broken i18n keys
+    // Provision form on /control/team has no raw broken i18n keys
+    await page.getByRole('navigation', { name: 'Control Center navigation' }).getByRole('link', { name: /Staff/i }).click()
+    await expect(page).toHaveURL(/\/control\/team$/)
     await page.getByRole('button', { name: /Provision Staff/i }).click()
     const bodyText = await page.locator('body').innerText()
     expect(bodyText).not.toContain('auth.fullNameLabel')

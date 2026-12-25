@@ -789,3 +789,462 @@ class TestCivicDirectoryPublicAndAdmin:
                 headers=cit_headers,
             )
         ).status_code == 404
+
+
+class TestAdminDirectorySummaryAndServices:
+    """Tests for Sprint 1C.2 admin summary KPIs and facility service listings."""
+
+    async def test_new_admin_endpoints_enforce_admin_rbac(
+        self, unauth_client: httpx.AsyncClient, citizen_auth, operator_auth, admin_auth
+    ):
+        _, _, cit_headers = citizen_auth
+        _, _, op_headers = operator_auth
+        _, _, adm_headers = admin_auth
+        sample_id = uuid.uuid4()
+
+        for path in (
+            "/api/v1/admin/directory/summary",
+            f"/api/v1/admin/directory/facilities/{sample_id}/services",
+        ):
+            assert (await unauth_client.get(path)).status_code == 401
+            assert (await unauth_client.get(path, headers=cit_headers)).status_code == 403
+            assert (await unauth_client.get(path, headers=op_headers)).status_code == 403
+
+        # Admin gets 200 on summary and 404 on nonexistent facility services
+        sum_resp = await unauth_client.get("/api/v1/admin/directory/summary", headers=adm_headers)
+        assert sum_resp.status_code == 200
+        assert (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{sample_id}/services",
+                headers=adm_headers,
+            )
+        ).status_code == 404
+        assert (
+            await unauth_client.get(
+                "/api/v1/admin/directory/facilities/not-a-uuid/services",
+                headers=adm_headers,
+            )
+        ).status_code == 422
+
+    async def test_summary_exact_counts_empty_and_isolation(
+        self,
+        unauth_client: httpx.AsyncClient,
+        db_session: AsyncSession,
+        admin_auth,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        _, _, adm_headers = admin_auth
+        settings = get_settings()
+        monkeypatch.setattr(settings, "DIRECTORY_PUBLIC_CITIES", ["AllowedCity"])
+
+        # Empty baseline
+        empty = (
+            await unauth_client.get("/api/v1/admin/directory/summary", headers=adm_headers)
+        ).json()
+        assert empty["total_facilities"] == 0
+        assert empty["published_facilities"] == 0
+        assert empty["publicly_visible_facilities"] == 0
+        assert empty["draft_facilities"] == 0
+        assert empty["archived_facilities"] == 0
+        assert empty["unverified_facilities"] == 0
+        assert empty["in_review_facilities"] == 0
+        assert empty["verification_workload"] == 0
+        assert empty["active_partners"] == 0
+        assert empty["live_queue_eligible_facilities"] == 0
+        assert empty["simulated_facilities"] == 0
+        assert empty["public_city_allowlist_active"] is True
+
+        # 1. Published & allowed city, active partner WITH eligible published service
+        f_live = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Live Partner Facility",
+                    "category": "hospital",
+                    "address": "1 Main St",
+                    "city": "AllowedCity",
+                    "state": "StateA",
+                    "ownership_type": "government",
+                    "data_provenance": "verified_source",
+                    "source_title": "Official Dir",
+                    "source_url": "https://example.org/dir",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_live['id']}/review",
+            json={"verification_status": "verified"},
+            headers=adm_headers,
+        )
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_live['id']}/publication",
+            json={"publication_status": "published"},
+            headers=adm_headers,
+        )
+        loc_live = (
+            await db_session.execute(select(Location).where(Location.id == uuid.UUID(f_live["id"])))
+        ).scalar_one()
+        loc_live.partnership_status = PartnershipStatus.ACTIVE_PARTNER
+        await db_session.commit()
+
+        s_live = (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{f_live['id']}/services",
+                json={"name": "Eligible OPD", "data_provenance": "verified_source"},
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/services/{s_live['id']}/publication",
+            json={"publication_status": "published"},
+            headers=adm_headers,
+        )
+
+        # 2. Published in NON-allowed city, active partner WITHOUT eligible service
+        f_other = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Hidden City Partner",
+                    "category": "rto",
+                    "address": "2 Side St",
+                    "city": "OtherCity",
+                    "state": "StateA",
+                    "ownership_type": "government",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_other['id']}/review",
+            json={"verification_status": "in_review"},
+            headers=adm_headers,
+        )
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_other['id']}/publication",
+            json={"publication_status": "published"},
+            headers=adm_headers,
+        )
+        loc_other = (
+            await db_session.execute(
+                select(Location).where(Location.id == uuid.UUID(f_other["id"]))
+            )
+        ).scalar_one()
+        loc_other.partnership_status = PartnershipStatus.ACTIVE_PARTNER
+        await db_session.commit()
+
+        # 3. Draft + needs_reverification
+        f_draft = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Draft Clinic",
+                    "category": "diagnostic_centre",
+                    "address": "3 Lane",
+                    "city": "AllowedCity",
+                    "state": "StateA",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_draft['id']}/review",
+            json={"verification_status": "needs_reverification"},
+            headers=adm_headers,
+        )
+
+        # 4. Archived + unverified
+        f_arch = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Archived Office",
+                    "category": "bank",
+                    "address": "4 Old Rd",
+                    "city": "AllowedCity",
+                    "state": "StateA",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{f_arch['id']}/publication",
+            json={"publication_status": "archived"},
+            headers=adm_headers,
+        )
+
+        # 5. Simulated fixture (must NEVER pollute real KPIs)
+        await unauth_client.post(
+            "/api/v1/admin/directory/facilities",
+            json={
+                "name": "Simulated Fixture",
+                "category": "university",
+                "address": "5 Test Rd",
+                "city": "AllowedCity",
+                "state": "StateA",
+                "data_provenance": "simulated",
+            },
+            headers=adm_headers,
+        )
+
+        summary = (
+            await unauth_client.get("/api/v1/admin/directory/summary", headers=adm_headers)
+        ).json()
+        assert summary["total_facilities"] == 4
+        assert summary["published_facilities"] == 2
+        assert summary["publicly_visible_facilities"] == 1
+        assert summary["draft_facilities"] == 1
+        assert summary["archived_facilities"] == 1
+        assert summary["unverified_facilities"] == 0
+        assert summary["in_review_facilities"] == 1
+        assert summary["needs_reverification_facilities"] == 1
+        assert summary["verification_workload"] == 2
+        assert summary["active_partners"] == 2
+        assert summary["live_queue_eligible_facilities"] == 1
+        assert summary["simulated_facilities"] == 1
+
+    async def test_admin_list_facility_services_states_pagination_and_isolation(
+        self, unauth_client: httpx.AsyncClient, admin_auth
+    ):
+        _, _, adm_headers = admin_auth
+        fac_a = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Facility A",
+                    "category": "hospital",
+                    "address": "10 A Rd",
+                    "city": "CityA",
+                    "state": "StateA",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{fac_a['id']}/publication",
+            json={"publication_status": "published"},
+            headers=adm_headers,
+        )
+        fac_b = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Facility B",
+                    "category": "rto",
+                    "address": "20 B Rd",
+                    "city": "CityA",
+                    "state": "StateA",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+
+        svc_pub = (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services",
+                json={"name": "Published Service"},
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/services/{svc_pub['id']}/publication",
+            json={"publication_status": "published"},
+            headers=adm_headers,
+        )
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{fac_a['id']}/services",
+            json={"name": "Draft Service"},
+            headers=adm_headers,
+        )
+        svc_arch = (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services",
+                json={"name": "Archived Service"},
+                headers=adm_headers,
+            )
+        ).json()
+        await unauth_client.post(
+            f"/api/v1/admin/directory/services/{svc_arch['id']}/publication",
+            json={"publication_status": "archived"},
+            headers=adm_headers,
+        )
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{fac_a['id']}/services",
+            json={"name": "Simulated Service", "data_provenance": "simulated"},
+            headers=adm_headers,
+        )
+        # Child under Facility B must never leak into Facility A
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{fac_b['id']}/services",
+            json={"name": "Facility B Service"},
+            headers=adm_headers,
+        )
+
+        all_a = (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services",
+                headers=adm_headers,
+            )
+        ).json()
+        assert all_a["total"] == 4
+        names = {s["name"] for s in all_a["items"]}
+        assert names == {
+            "Published Service",
+            "Draft Service",
+            "Archived Service",
+            "Simulated Service",
+        }
+        # Archived item sorted last deterministically
+        assert all_a["items"][-1]["is_archived"] is True
+
+        # Filtering archived & simulated
+        no_arch = (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services?include_archived=false",
+                headers=adm_headers,
+            )
+        ).json()
+        assert no_arch["total"] == 3
+        no_sim = (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services?include_simulated=false",
+                headers=adm_headers,
+            )
+        ).json()
+        assert no_sim["total"] == 3
+
+        # Pagination
+        page_1 = (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services?limit=2&offset=0",
+                headers=adm_headers,
+            )
+        ).json()
+        page_2 = (
+            await unauth_client.get(
+                f"/api/v1/admin/directory/facilities/{fac_a['id']}/services?limit=2&offset=2",
+                headers=adm_headers,
+            )
+        ).json()
+        assert len(page_1["items"]) == 2
+        assert len(page_2["items"]) == 2
+        assert {s["id"] for s in page_1["items"]}.isdisjoint({s["id"] for s in page_2["items"]})
+
+        # Public endpoint STILL hides draft, archived, and simulated services
+        pub_a = (
+            await unauth_client.get(f"/api/v1/directory/facilities/{fac_a['slug']}/services")
+        ).json()
+        assert pub_a["total"] == 1
+        assert pub_a["items"][0]["name"] == "Published Service"
+
+    async def test_admin_facilities_include_simulated_filter_and_audit_provenance(
+        self, unauth_client: httpx.AsyncClient, admin_auth
+    ):
+        """Verifies real-vs-simulated filtering and read-only audit provenance enrichment."""
+        _, _, adm_headers = admin_auth
+
+        real_fac = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Real District Center",
+                    "category": "government_office",
+                    "address": "10 Real St",
+                    "city": "CityR",
+                    "state": "StateR",
+                    "data_provenance": "manually_maintained",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+
+        sim_fac = (
+            await unauth_client.post(
+                "/api/v1/admin/directory/facilities",
+                json={
+                    "name": "Sim District Fixture",
+                    "category": "hospital",
+                    "address": "20 Sim Rd",
+                    "city": "CityS",
+                    "state": "StateS",
+                    "data_provenance": "simulated",
+                },
+                headers=adm_headers,
+            )
+        ).json()
+        # Mutate simulated facility with an action whose changes JSON omits data_provenance.
+        await unauth_client.post(
+            f"/api/v1/admin/directory/facilities/{sim_fac['id']}/review",
+            json={"verification_status": "in_review", "note": "Dev inspection"},
+            headers=adm_headers,
+        )
+        # Create a service under simulated facility.
+        sim_svc = (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{sim_fac['id']}/services",
+                json={"name": "Sim OPD Track", "data_provenance": "simulated"},
+                headers=adm_headers,
+            )
+        ).json()
+
+        # Default (include_simulated=true) retains backwards compatibility
+        all_facs = (
+            await unauth_client.get("/api/v1/admin/directory/facilities", headers=adm_headers)
+        ).json()
+        assert {f["id"] for f in all_facs["items"]} == {real_fac["id"], sim_fac["id"]}
+
+        # include_simulated=false strictly excludes simulated records
+        real_only = (
+            await unauth_client.get(
+                "/api/v1/admin/directory/facilities",
+                params={"include_simulated": False},
+                headers=adm_headers,
+            )
+        ).json()
+        assert real_only["total"] == 1
+        assert real_only["items"][0]["id"] == real_fac["id"]
+
+        # Contradictory filter (data_provenance=simulated + include_simulated=false) fails closed
+        contradiction = (
+            await unauth_client.get(
+                "/api/v1/admin/directory/facilities",
+                params={"include_simulated": False, "data_provenance": "simulated"},
+                headers=adm_headers,
+            )
+        ).json()
+        assert contradiction["total"] == 0
+
+        # Audit logs distinguish simulated vs real events without altering stored rows
+        audits = (
+            await unauth_client.get(
+                "/api/v1/admin/directory/audit-logs",
+                params={"limit": 50},
+                headers=adm_headers,
+            )
+        ).json()["items"]
+
+        real_logs = [a for a in audits if a["entity_id"] == real_fac["id"]]
+        sim_fac_logs = [a for a in audits if a["entity_id"] == sim_fac["id"]]
+        sim_svc_logs = [a for a in audits if a["entity_id"] == sim_svc["id"]]
+
+        assert len(real_logs) >= 1
+        assert all(a["is_simulated"] is False for a in real_logs)
+        assert all(a["data_provenance"] == "manually_maintained" for a in real_logs)
+        real_created = next(a for a in real_logs if a["action"] == "facility.created")
+        assert real_created["provenance_source"] == "event"
+
+        sim_created = next(a for a in sim_fac_logs if a["action"] == "facility.created")
+        sim_reviewed = next(a for a in sim_fac_logs if a["action"] == "facility.reviewed")
+        assert sim_created["provenance_source"] == "event"
+        assert sim_reviewed["provenance_source"] == "current_record"
+        assert all(a["is_simulated"] is True for a in sim_fac_logs)
+        assert all(a["data_provenance"] == "simulated" for a in sim_fac_logs)
+
+        assert len(sim_svc_logs) >= 1
+        assert all(a["is_simulated"] is True for a in sim_svc_logs)
+        assert sim_svc_logs[0]["provenance_source"] == "event"
+
+        # Public directory still excludes simulated facility even if queried by default
+        pub_list = (await unauth_client.get("/api/v1/directory/facilities")).json()
+        assert pub_list["total"] == 0

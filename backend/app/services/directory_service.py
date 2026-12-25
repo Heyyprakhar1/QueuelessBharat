@@ -26,8 +26,9 @@ from app.domain.exceptions import (
     OperationNotPermittedError,
     ResourceNotFoundError,
 )
-from app.domain.models import DirectoryAuditLog, Location, Service
+from app.domain.models import DirectoryAuditLog, Location, Service, User
 from app.schemas.directory import (
+    AdminDirectorySummaryResponse,
     AdminFacilityCreate,
     AdminFacilityResponse,
     AdminFacilityUpdate,
@@ -36,6 +37,7 @@ from app.schemas.directory import (
     AdminServiceResponse,
     AdminServiceUpdate,
     AdminVerificationReviewRequest,
+    DirectoryAuditLogResponse,
     DirectoryCitySummary,
     DirectoryFacilityPublic,
     DirectoryServicePublic,
@@ -522,6 +524,7 @@ class DirectoryService:
         publication_status: PublicationStatus | None = None,
         data_provenance: DataProvenance | None = None,
         include_archived: bool = True,
+        include_simulated: bool = True,
         limit: int = 20,
         offset: int = 0,
     ) -> PaginatedResponse[AdminFacilityResponse]:
@@ -530,6 +533,8 @@ class DirectoryService:
         conditions: list[Any] = []
         if not include_archived:
             conditions.append(Location.is_archived.is_(False))
+        if not include_simulated:
+            conditions.append(Location.data_provenance != DataProvenance.SIMULATED)
         if city and city.strip():
             city_norm = slugify_identifier(city, fallback="")
             conditions.append(
@@ -1068,6 +1073,221 @@ class DirectoryService:
         await self.session.refresh(svc)
         return AdminServiceResponse.model_validate(svc)
 
+    async def admin_get_directory_summary(self) -> AdminDirectorySummaryResponse:
+        """Computes exact database-level aggregate directory KPIs without pagination.
+
+        Simulated fixtures (`data_provenance == 'simulated'`) are strictly excluded
+        from real operational counts and reported separately in `simulated_facilities`.
+        """
+        allowed_codes = _allowed_public_city_codes()
+        city_public_cond = (
+            Location.city_code.in_(allowed_codes)
+            if allowed_codes is not None
+            else Location.city_code.isnot(None)
+        )
+
+        is_real = Location.data_provenance != DataProvenance.SIMULATED
+        is_not_archived = Location.is_archived.is_(False)
+        is_archived = or_(
+            Location.is_archived.is_(True),
+            Location.publication_status == PublicationStatus.ARCHIVED,
+        )
+        has_eligible_service = exists(
+            select(1).where(
+                and_(
+                    Service.location_id == Location.id,
+                    Service.is_archived.is_(False),
+                    Service.status == ServiceStatus.ACTIVE,
+                    Service.publication_status == PublicationStatus.PUBLISHED,
+                    Service.data_provenance != DataProvenance.SIMULATED,
+                    Service.availability_status.notin_(
+                        (
+                            ServiceAvailabilityStatus.DISCONTINUED,
+                            ServiceAvailabilityStatus.TEMPORARILY_UNAVAILABLE,
+                        )
+                    ),
+                )
+            )
+        )
+
+        agg_stmt = select(
+            func.count(Location.id).filter(is_real).label("total_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.publication_status == PublicationStatus.PUBLISHED,
+                )
+            )
+            .label("published_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.publication_status == PublicationStatus.PUBLISHED,
+                    city_public_cond,
+                )
+            )
+            .label("publicly_visible_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.publication_status == PublicationStatus.DRAFT,
+                )
+            )
+            .label("draft_facilities"),
+            func.count(Location.id).filter(and_(is_real, is_archived)).label("archived_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.verification_status == VerificationStatus.UNVERIFIED,
+                )
+            )
+            .label("unverified_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.verification_status == VerificationStatus.IN_REVIEW,
+                )
+            )
+            .label("in_review_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.verification_status == VerificationStatus.NEEDS_REVERIFICATION,
+                )
+            )
+            .label("needs_reverification_facilities"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.verification_status.in_(
+                        (
+                            VerificationStatus.UNVERIFIED,
+                            VerificationStatus.IN_REVIEW,
+                            VerificationStatus.NEEDS_REVERIFICATION,
+                        )
+                    ),
+                )
+            )
+            .label("verification_workload"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.partnership_status == PartnershipStatus.ACTIVE_PARTNER,
+                )
+            )
+            .label("active_partners"),
+            func.count(Location.id)
+            .filter(
+                and_(
+                    is_real,
+                    is_not_archived,
+                    Location.status == LocationStatus.ACTIVE,
+                    Location.publication_status == PublicationStatus.PUBLISHED,
+                    Location.partnership_status == PartnershipStatus.ACTIVE_PARTNER,
+                    city_public_cond,
+                    has_eligible_service,
+                )
+            )
+            .label("live_queue_eligible_facilities"),
+            func.count(Location.id)
+            .filter(Location.data_provenance == DataProvenance.SIMULATED)
+            .label("simulated_facilities"),
+        )
+        row = (await self.session.execute(agg_stmt)).one()
+        pending_staff = int(
+            (
+                await self.session.execute(
+                    select(func.count(User.id)).where(User.is_active.is_(False))
+                )
+            ).scalar_one()
+        )
+
+        return AdminDirectorySummaryResponse(
+            total_facilities=int(row.total_facilities or 0),
+            published_facilities=int(row.published_facilities or 0),
+            publicly_visible_facilities=int(row.publicly_visible_facilities or 0),
+            draft_facilities=int(row.draft_facilities or 0),
+            archived_facilities=int(row.archived_facilities or 0),
+            unverified_facilities=int(row.unverified_facilities or 0),
+            in_review_facilities=int(row.in_review_facilities or 0),
+            needs_reverification_facilities=int(row.needs_reverification_facilities or 0),
+            verification_workload=int(row.verification_workload or 0),
+            active_partners=int(row.active_partners or 0),
+            live_queue_eligible_facilities=int(row.live_queue_eligible_facilities or 0),
+            simulated_facilities=int(row.simulated_facilities or 0),
+            pending_staff_approvals=pending_staff,
+            public_city_allowlist_active=allowed_codes is not None,
+        )
+
+    async def admin_list_facility_services(
+        self,
+        facility_id: uuid.UUID,
+        *,
+        include_archived: bool = True,
+        include_simulated: bool = True,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> PaginatedResponse[AdminServiceResponse]:
+        """Lists services under a facility across draft, published, and archived states."""
+        facility_exists = (
+            await self.session.execute(select(Location.id).where(Location.id == facility_id))
+        ).scalar_one_or_none()
+        if not facility_exists:
+            raise ResourceNotFoundError("Location", str(facility_id))
+
+        bounded_limit = min(max(1, limit), 100)
+        bounded_offset = max(0, offset)
+        conditions: list[Any] = [Service.location_id == facility_id]
+        if not include_archived:
+            conditions.append(Service.is_archived.is_(False))
+        if not include_simulated:
+            conditions.append(Service.data_provenance != DataProvenance.SIMULATED)
+
+        total = int(
+            (
+                await self.session.execute(select(func.count(Service.id)).where(*conditions))
+            ).scalar_one()
+        )
+        rows = list(
+            (
+                await self.session.execute(
+                    select(Service)
+                    .where(*conditions)
+                    .order_by(
+                        Service.is_archived.asc(),
+                        Service.created_at.desc(),
+                        Service.id.asc(),
+                    )
+                    .limit(bounded_limit)
+                    .offset(bounded_offset)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return PaginatedResponse(
+            items=[AdminServiceResponse.model_validate(s) for s in rows],
+            total=total,
+            limit=bounded_limit,
+            offset=bounded_offset,
+        )
+
     async def admin_list_audit_logs(
         self,
         *,
@@ -1109,4 +1329,96 @@ class DirectoryService:
             total=total,
             limit=bounded_limit,
             offset=bounded_offset,
+        )
+
+    async def admin_list_audit_logs_with_provenance(
+        self,
+        *,
+        entity_type: str | None = None,
+        entity_id: uuid.UUID | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> PaginatedResponse[DirectoryAuditLogResponse]:
+        """Returns immutable audit rows enriched with read-only entity provenance metadata."""
+        page = await self.admin_list_audit_logs(
+            entity_type=entity_type,
+            entity_id=entity_id,
+            limit=limit,
+            offset=offset,
+        )
+        fac_ids = {r.entity_id for r in page.items if r.entity_type == "facility"}
+        svc_ids = {r.entity_id for r in page.items if r.entity_type == "service"}
+
+        fac_prov: dict[uuid.UUID, str] = {}
+        if fac_ids:
+            fac_rows = (
+                await self.session.execute(
+                    select(Location.id, Location.data_provenance).where(Location.id.in_(fac_ids))
+                )
+            ).all()
+            fac_prov = {row[0]: row[1] for row in fac_rows}
+
+        svc_prov: dict[uuid.UUID, tuple[str, str | None]] = {}
+        if svc_ids:
+            svc_rows = (
+                await self.session.execute(
+                    select(Service.id, Service.data_provenance, Location.data_provenance)
+                    .join(Location, Location.id == Service.location_id)
+                    .where(Service.id.in_(svc_ids))
+                )
+            ).all()
+            svc_prov = {row[0]: (row[1], row[2]) for row in svc_rows}
+
+        enriched: list[DirectoryAuditLogResponse] = []
+        for row in page.items:
+            provenance: str | None = None
+            is_sim: bool | None = None
+            prov_source: str = "unknown"
+
+            # Prefer immutable event-level provenance when recorded at mutation time.
+            chg_prov = (
+                row.changes.get("data_provenance") if isinstance(row.changes, dict) else None
+            )
+            if isinstance(chg_prov, str):
+                provenance = chg_prov
+                is_sim = chg_prov == DataProvenance.SIMULATED
+                prov_source = "event"
+            elif isinstance(chg_prov, dict) and isinstance(chg_prov.get("to"), str):
+                provenance = chg_prov["to"]
+                is_sim = chg_prov["to"] == DataProvenance.SIMULATED
+                prov_source = "event"
+            # Otherwise fall back to the entity's CURRENT record provenance (clearly labeled).
+            elif row.entity_type == "facility" and row.entity_id in fac_prov:
+                provenance = fac_prov[row.entity_id]
+                is_sim = provenance == DataProvenance.SIMULATED
+                prov_source = "current_record"
+            elif row.entity_type == "service" and row.entity_id in svc_prov:
+                s_prov, p_prov = svc_prov[row.entity_id]
+                provenance = s_prov
+                is_sim = (
+                    s_prov == DataProvenance.SIMULATED or p_prov == DataProvenance.SIMULATED
+                )
+                prov_source = "current_record"
+
+            enriched.append(
+                DirectoryAuditLogResponse(
+                    id=row.id,
+                    actor_user_id=row.actor_user_id,
+                    entity_type=row.entity_type,
+                    entity_id=row.entity_id,
+                    action=row.action,
+                    changes=row.changes,
+                    note=row.note,
+                    data_provenance=provenance,
+                    is_simulated=is_sim,
+                    provenance_source=prov_source,
+                    created_at=row.created_at,
+                )
+            )
+
+        return PaginatedResponse(
+            items=enriched,
+            total=page.total,
+            limit=page.limit,
+            offset=page.offset,
         )

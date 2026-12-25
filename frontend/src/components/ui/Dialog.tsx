@@ -94,7 +94,7 @@ export const Dialog: React.FC<DialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 bg-[#0B2035]/60 backdrop-blur-[2px] flex items-center justify-center z-50 p-4 overflow-y-auto"
+      className="fixed inset-0 bg-[#0A0E11]/60 backdrop-blur-[2px] flex items-center justify-center z-50 p-4 overflow-y-auto"
       onMouseDown={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) {
           onClose()
@@ -104,7 +104,7 @@ export const Dialog: React.FC<DialogProps> = ({
       <div
         ref={containerRef}
         tabIndex={-1}
-        className={`bg-white dark:bg-[#0D1E30] rounded-xl shadow-xl border border-[#D8E0DC] dark:border-[#1E354D] ${maxWidthClass} w-full overflow-hidden text-[#0B2035] dark:text-[#EDF2F6] focus:outline-none`}
+        className={`bg-[var(--qb-surface)] rounded-xl shadow-2xl border border-[var(--qb-border-strong)] ${maxWidthClass} w-full overflow-hidden text-[var(--qb-text)] focus:outline-none`}
       >
         <div className="qb-brand-rule" aria-hidden="true" />
         {children}

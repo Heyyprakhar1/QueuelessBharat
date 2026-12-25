@@ -1,7 +1,6 @@
 import type React from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { CitizenHeader, MobileBottomNav } from '../components/citizen'
-import { Alert } from '../components/ui'
 import { useAppState } from '../context/AppStateContext'
 import { CITIZEN_COPY, useLanguage } from '../i18n'
 
@@ -28,23 +27,35 @@ export const CitizenShell: React.FC = () => {
       >
         {routeAccessNotice && (
           <div className={isFullBleedHome ? 'max-w-[1240px] mx-auto px-4 sm:px-6 pt-4' : 'mb-5'}>
-            <Alert
+            <div
               id="route-access-notice"
-              variant="warning"
-              title={t('common.unauthorized')}
-              onClose={() => setRouteAccessNotice(null)}
+              role="alert"
+              className="p-3.5 rounded-[10px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] text-xs sm:text-[13px] flex items-start justify-between gap-3"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span>{routeAccessNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('staff')}
-                  className="text-xs font-semibold text-[var(--qb-text)] underline underline-offset-2 cursor-pointer self-start sm:self-auto"
-                >
-                  {t('routing.unauthorizedSignInBtn')}
-                </button>
+              <div className="space-y-1 min-w-0 flex-1">
+                <div className="font-semibold tracking-tight">{t('common.unauthorized')}</div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 leading-relaxed">
+                  <span>{routeAccessNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('staff')}
+                    className="text-xs font-semibold text-[var(--qb-text)] underline underline-offset-2 cursor-pointer self-start sm:self-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  >
+                    {t('routing.unauthorizedSignInBtn')}
+                  </button>
+                </div>
               </div>
-            </Alert>
+              <button
+                type="button"
+                onClick={() => setRouteAccessNotice(null)}
+                aria-label="Dismiss alert"
+                className="p-1 rounded-md opacity-75 hover:opacity-100 cursor-pointer shrink-0 -mr-1 -mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
           </div>
         )}
 

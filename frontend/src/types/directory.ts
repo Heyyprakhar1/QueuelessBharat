@@ -39,6 +39,8 @@ export type DataProvenance =
   | 'manually_maintained'
   | 'unverified'
 
+export type PublicationStatus = 'draft' | 'published' | 'archived'
+
 export type ServiceAvailabilityStatus =
   | 'available'
   | 'temporarily_unavailable'

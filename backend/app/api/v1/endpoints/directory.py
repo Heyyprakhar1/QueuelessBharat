@@ -18,6 +18,7 @@ from app.domain.enums import (
 )
 from app.domain.models import User
 from app.schemas.directory import (
+    AdminDirectorySummaryResponse,
     AdminFacilityCreate,
     AdminFacilityResponse,
     AdminFacilityUpdate,
@@ -131,6 +132,16 @@ async def list_directory_facility_services(
 # ----------------------------------------------------------------------
 # Administrative Directory Endpoints (ADMIN only)
 # ----------------------------------------------------------------------
+@admin_router.get("/summary", response_model=AdminDirectorySummaryResponse)
+async def admin_get_directory_summary(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminDirectorySummaryResponse:
+    """Database-level aggregate directory KPIs separating real and simulated records."""
+    service = DirectoryService(db)
+    return await service.admin_get_directory_summary()
+
+
 @admin_router.get("/facilities", response_model=PaginatedResponse[AdminFacilityResponse])
 async def admin_list_facilities(
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -144,6 +155,7 @@ async def admin_list_facilities(
     publication_status: PublicationStatus | None = None,
     data_provenance: DataProvenance | None = None,
     include_archived: bool = True,
+    include_simulated: bool = True,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[AdminFacilityResponse]:
@@ -159,6 +171,7 @@ async def admin_list_facilities(
         publication_status=publication_status,
         data_provenance=data_provenance,
         include_archived=include_archived,
+        include_simulated=include_simulated,
         limit=limit,
         offset=offset,
     )
@@ -228,6 +241,30 @@ async def admin_set_facility_publication(
     )
 
 
+@admin_router.get(
+    "/facilities/{facility_id}/services",
+    response_model=PaginatedResponse[AdminServiceResponse],
+)
+async def admin_list_facility_services(
+    facility_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_admin: Annotated[User, Depends(get_current_admin)],
+    include_archived: bool = True,
+    include_simulated: bool = True,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PaginatedResponse[AdminServiceResponse]:
+    """List services associated with a facility across draft, published, and archived states."""
+    service = DirectoryService(db)
+    return await service.admin_list_facility_services(
+        facility_id,
+        include_archived=include_archived,
+        include_simulated=include_simulated,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @admin_router.post(
     "/facilities/{facility_id}/services",
     response_model=AdminServiceResponse,
@@ -293,15 +330,9 @@ async def admin_list_audit_logs(
 ) -> PaginatedResponse[DirectoryAuditLogResponse]:
     """List immutable audit log records for privileged directory mutations."""
     service = DirectoryService(db)
-    page = await service.admin_list_audit_logs(
+    return await service.admin_list_audit_logs_with_provenance(
         entity_type=entity_type,
         entity_id=entity_id,
         limit=limit,
         offset=offset,
-    )
-    return PaginatedResponse(
-        items=[DirectoryAuditLogResponse.model_validate(row) for row in page.items],
-        total=page.total,
-        limit=page.limit,
-        offset=page.offset,
     )

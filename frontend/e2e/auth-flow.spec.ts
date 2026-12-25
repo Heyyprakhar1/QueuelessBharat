@@ -676,7 +676,8 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
 
     await page.goto('/#admin')
-    await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Control Center navigation' })).toBeVisible()
 
     await page.goto('/#operator')
     await expect(page.locator('#operator-role-indicator')).toBeVisible()
@@ -810,10 +811,9 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
 
-    // Switch to Admin Workspace if not already active
-    if (await page.locator('#tab-view-staff').isVisible()) {
-      await page.click('#tab-view-staff')
-    }
+    // Navigate to Team & Staff management inside Startup Control Center
+    await page.getByRole('navigation', { name: 'Control Center navigation' }).getByRole('link', { name: /Staff/i }).click()
+    await expect(page).toHaveURL(/\/control\/team$/)
 
     // Locate the pending operator row
     const opRow = page.locator('tr', { hasText: staffEmail })
@@ -878,10 +878,24 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-submit-login')
     await expect(page.locator('#auth-role-badge')).toHaveText('ADMIN')
 
+    // Navigate to /control/team where users + summary requests fire concurrently on reload
+    await page.getByRole('navigation', { name: 'Control Center navigation' }).getByRole('link', { name: /Staff/i }).click()
+    await expect(page).toHaveURL(/\/control\/team$/)
+    await expect(page.locator('tr', { hasText: 'admin@queless.gov.in' })).toBeVisible()
+
     let bootRefreshSeen = false
     let usersRejectedOnce = false
-    let healthRejectedOnce = false
+    let summaryRejectedOnce = false
     let postBootRefreshCount = 0
+    let releaseBoth!: () => void
+    const bothArrived = new Promise<void>((resolve) => {
+      releaseBoth = resolve
+    })
+    let arrivedCount = 0
+    const markArrived = () => {
+      arrivedCount += 1
+      if (arrivedCount >= 2) releaseBoth()
+    }
 
     await page.route('**/api/v1/auth/refresh', async (route) => {
       if (!bootRefreshSeen) {
@@ -895,6 +909,8 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.route('**/api/v1/auth/admin/users*', async (route) => {
       if (bootRefreshSeen && !usersRejectedOnce) {
         usersRejectedOnce = true
+        markArrived()
+        await Promise.race([bothArrived, new Promise((r) => setTimeout(r, 1500))])
         await route.fulfill({
           status: 401,
           contentType: 'application/json',
@@ -905,9 +921,11 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       await route.continue()
     })
 
-    await page.route('**/api/v1/health', async (route) => {
-      if (bootRefreshSeen && !healthRejectedOnce) {
-        healthRejectedOnce = true
+    await page.route('**/api/v1/admin/directory/summary*', async (route) => {
+      if (bootRefreshSeen && !summaryRejectedOnce) {
+        summaryRejectedOnce = true
+        markArrived()
+        await Promise.race([bothArrived, new Promise((r) => setTimeout(r, 1500))])
         await route.fulfill({
           status: 401,
           contentType: 'application/json',
@@ -918,12 +936,12 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
       await route.continue()
     })
 
-    // Trigger reload so concurrent AdminWorkspace data loads hit 401 and coalesce into 1 refresh
+    // Trigger reload so concurrent Control Center data loads hit 401 and coalesce into 1 refresh
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'System Administrator Workspace' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Team & Staff' })).toBeVisible()
     await expect(page.locator('tr', { hasText: 'admin@queless.gov.in' })).toBeVisible()
     expect(usersRejectedOnce).toBe(true)
-    expect(healthRejectedOnce).toBe(true)
+    expect(summaryRejectedOnce).toBe(true)
     expect(postBootRefreshCount).toBe(1)
   })
 

@@ -324,7 +324,39 @@ class DirectoryAuditLogResponse(BaseModel):
     action: str
     changes: dict[str, Any]
     note: str | None = None
+    data_provenance: str | None = None
+    is_simulated: bool | None = None
+    provenance_source: str | None = Field(
+        default=None,
+        description=(
+            "'event' when read from immutable event changes payload, "
+            "'current_record' when inferred from the entity's current DB state, "
+            "or 'unknown' when unavailable."
+        ),
+    )
     created_at: datetime
+
+
+class AdminDirectorySummaryResponse(BaseModel):
+    """Aggregate ADMIN overview metrics separating real vs simulated records.
+
+    All counts are computed directly in PostgreSQL without paginating subsets.
+    """
+
+    total_facilities: int = Field(..., ge=0)
+    published_facilities: int = Field(..., ge=0)
+    publicly_visible_facilities: int = Field(..., ge=0)
+    draft_facilities: int = Field(..., ge=0)
+    archived_facilities: int = Field(..., ge=0)
+    unverified_facilities: int = Field(..., ge=0)
+    in_review_facilities: int = Field(..., ge=0)
+    needs_reverification_facilities: int = Field(..., ge=0)
+    verification_workload: int = Field(..., ge=0)
+    active_partners: int = Field(..., ge=0)
+    live_queue_eligible_facilities: int = Field(..., ge=0)
+    simulated_facilities: int = Field(..., ge=0)
+    pending_staff_approvals: int = Field(..., ge=0)
+    public_city_allowlist_active: bool = False
 
 
 class DirectoryFacilityFilters(BaseModel):

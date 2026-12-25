@@ -1,0 +1,167 @@
+import type React from 'react'
+import { useEffect, useState } from 'react'
+import { setAdminFacilityPublication } from '../../api/adminDirectory'
+import { useControlToast } from '../../context/ControlToastContext'
+import type { AdminFacility } from '../../types/adminDirectory'
+import type { PublicationStatus } from '../../types/directory'
+import { Dialog } from '../ui'
+import {
+  CtrlIcon,
+  ctrlBtn,
+  ctrlBtnPrimary,
+  ctrlInput,
+  ctrlSelect,
+  formatLabel,
+  PublicationBadge,
+  VerificationBadge,
+} from './ControlPrimitives'
+
+interface PublicationModalProps {
+  facility: AdminFacility | null
+  onClose: () => void
+  onUpdated: (updated: AdminFacility) => void
+}
+
+export const PublicationModal: React.FC<PublicationModalProps> = ({
+  facility,
+  onClose,
+  onUpdated,
+}) => {
+  const { notify } = useControlToast()
+  const [target, setTarget] = useState<PublicationStatus>('draft')
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (facility) {
+      const pub = facility.publication_status
+      setTarget(pub === 'published' || pub === 'archived' ? pub : 'published')
+      setNote('')
+      setError(null)
+    }
+  }, [facility])
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!facility) return
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = await setAdminFacilityPublication(facility.id, {
+        publication_status: target,
+        note: note.trim() || null,
+      })
+      notify(`Updated "${updated.name}" to ${formatLabel(updated.publication_status)}.`)
+      onUpdated(updated)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update publication status')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      isOpen={Boolean(facility)}
+      onClose={onClose}
+      titleId="pub-modal-title"
+      maxWidthClass="max-w-lg"
+    >
+      {facility && (
+        <form onSubmit={(e) => void submit(e)}>
+          <div className="px-5 py-3.5 border-b border-[var(--qb-border)] flex items-center justify-between gap-2 bg-[var(--qb-surface)]">
+            <h2 id="pub-modal-title" className="text-[15px] font-semibold text-[var(--qb-text)] truncate">
+              Publication — {facility.name}
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="w-8 h-8 rounded-md border border-[var(--qb-border)] grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer"
+            >
+              {CtrlIcon.x('w-4 h-4')}
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4 bg-[var(--qb-surface)] text-[13px]">
+            <div className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] flex items-start gap-2.5 text-[12.5px] leading-snug">
+              <span className="mt-0.5 shrink-0">{CtrlIcon.alert('w-4 h-4')}</span>
+              <span>
+                Publishing makes this listing visible to citizens.{' '}
+                <strong>Online queues remain unavailable</strong> while partnership status is{' '}
+                {formatLabel(facility.partnership_status)}.
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-[140px_1fr] gap-y-2 gap-x-3 text-[13px]">
+              <dt className="text-[var(--qb-text-muted)]">Current visibility</dt>
+              <dd>
+                <PublicationBadge status={facility.publication_status} isArchived={facility.is_archived} />
+              </dd>
+              <dt className="text-[var(--qb-text-muted)]">Verification</dt>
+              <dd>
+                <VerificationBadge status={facility.verification_status} />
+              </dd>
+              <dt className="text-[var(--qb-text-muted)]">Source readiness</dt>
+              <dd className="text-[var(--qb-text-secondary)]">
+                {facility.source_title && facility.source_url
+                  ? 'Source title & URL attached'
+                  : 'Source title or URL missing'}
+              </dd>
+            </dl>
+
+            {error && (
+              <div
+                role="alert"
+                className="p-3 rounded-lg bg-[var(--qb-err-bg)] border border-[var(--qb-err-line)] text-[var(--qb-err-ink)] text-xs"
+              >
+                {error}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label htmlFor="pub-target-select" className="block text-[12.5px] font-semibold">
+                New visibility
+              </label>
+              <select
+                id="pub-target-select"
+                value={target}
+                onChange={(e) => setTarget(e.target.value as PublicationStatus)}
+                className={`${ctrlSelect} w-full h-[38px]`}
+              >
+                <option value="draft">Draft — hidden from public directory</option>
+                <option value="published">Published — visible info listing</option>
+                <option value="archived">Archived — non-destructively hidden</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="pub-note-input" className="block text-[12.5px] font-semibold">
+                Note for audit log
+              </label>
+              <input
+                id="pub-note-input"
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Reason for publication state change"
+                className={ctrlInput}
+              />
+            </div>
+          </div>
+
+          <div className="px-5 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/50 flex justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className={ctrlBtn}>
+              Cancel
+            </button>
+            <button type="submit" disabled={saving} className={ctrlBtnPrimary}>
+              {saving ? 'Updating…' : 'Confirm update'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  )
+}

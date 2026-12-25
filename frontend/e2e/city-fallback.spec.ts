@@ -50,10 +50,9 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
     await expect(citySelect.locator('option[value="Lucknow"]')).toBeAttached()
   })
 
-  test('Test 3: Admin Workspace truthfully displays 0 markets covered and disabled selector when backend cities list is []', async ({
+  test('Test 3: Control Center truthfully displays 0 real directory counts when summary and cities are empty', async ({
     page,
   }) => {
-    // Intercept backend city list as empty
     await page.route('**/api/v1/locations/cities', async (route) => {
       await route.fulfill({
         status: 200,
@@ -61,8 +60,43 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         body: JSON.stringify([]),
       })
     })
+    await page.route('**/api/v1/admin/directory/summary*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          total_facilities: 0,
+          published_facilities: 0,
+          publicly_visible_facilities: 0,
+          draft_facilities: 0,
+          archived_facilities: 0,
+          unverified_facilities: 0,
+          in_review_facilities: 0,
+          needs_reverification_facilities: 0,
+          verification_workload: 0,
+          active_partners: 0,
+          live_queue_eligible_facilities: 0,
+          simulated_facilities: 0,
+          pending_staff_approvals: 0,
+          public_city_allowlist_active: false,
+        }),
+      })
+    })
+    await page.route('**/api/v1/admin/directory/facilities*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, limit: 20, offset: 0 }),
+      })
+    })
+    await page.route('**/api/v1/admin/directory/audit-logs*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, limit: 5, offset: 0 }),
+      })
+    })
 
-    // Mock Admin authentication profile
     const mockAdmin = {
       id: '00000000-0000-0000-0000-000000000001',
       email: 'admin@queless.gov.in',
@@ -78,7 +112,6 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         body: JSON.stringify({ csrf_token: 'mock-csrf-token' }),
       })
     })
-
     await page.route('**/api/v1/auth/refresh', async (route) => {
       await route.fulfill({
         status: 200,
@@ -91,7 +124,6 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         }),
       })
     })
-
     await page.route('**/api/v1/auth/me', async (route) => {
       await route.fulfill({
         status: 200,
@@ -101,28 +133,19 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
     })
 
     await page.goto('/')
-
     expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
-    // Verify Admin Workspace is active
-    const adminHeading = page.getByText(/Markets Covered/i)
-    await expect(adminHeading).toBeVisible()
-
-    // Verify Markets Covered KPI reflects 0 (not a fabricated 20)
-    const kpiCard = adminHeading.locator('..')
-    await expect(kpiCard).toContainText('0')
-    await expect(kpiCard).not.toContainText('20')
-
-    // Verify Facilities city selector in AdminWorkspace is disabled and displays placeholder
-    const adminCitySelect = page.locator('select:has(option:text("No registered cities"))')
-    await expect(adminCitySelect).toBeVisible()
-    await expect(adminCitySelect).toBeDisabled()
+    await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
+    const kpiStrip = page.getByRole('region', { name: 'Directory summary metrics' })
+    await expect(kpiStrip).toBeVisible()
+    await expect(kpiStrip).toContainText('0 publicly visible')
+    await expect(kpiStrip).not.toContainText('20')
+    await expect(page.getByText('Review queue is clear')).toBeVisible()
   })
 
-  test('Test 4: Admin Workspace displays exact registered city count and enabled selector when cities exist', async ({
+  test('Test 4: Control Center displays exact aggregate facility metrics from backend summary', async ({
     page,
   }) => {
-    // Intercept backend city list with 2 registered cities
     await page.route('**/api/v1/locations/cities', async (route) => {
       await route.fulfill({
         status: 200,
@@ -130,6 +153,42 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         body: JSON.stringify(['Pune', 'Patna']),
       })
     })
+    await page.route('**/api/v1/admin/directory/summary*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          total_facilities: 2,
+          published_facilities: 2,
+          publicly_visible_facilities: 2,
+          draft_facilities: 0,
+          archived_facilities: 0,
+          unverified_facilities: 0,
+          in_review_facilities: 0,
+          needs_reverification_facilities: 0,
+          verification_workload: 0,
+          active_partners: 0,
+          live_queue_eligible_facilities: 0,
+          simulated_facilities: 0,
+          pending_staff_approvals: 0,
+          public_city_allowlist_active: false,
+        }),
+      })
+    })
+    await page.route('**/api/v1/admin/directory/facilities*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 2, limit: 20, offset: 0 }),
+      })
+    })
+    await page.route('**/api/v1/admin/directory/audit-logs*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [], total: 0, limit: 5, offset: 0 }),
+      })
+    })
 
     const mockAdmin = {
       id: '00000000-0000-0000-0000-000000000001',
@@ -146,7 +205,6 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         body: JSON.stringify({ csrf_token: 'mock-csrf-token' }),
       })
     })
-
     await page.route('**/api/v1/auth/refresh', async (route) => {
       await route.fulfill({
         status: 200,
@@ -159,7 +217,6 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
         }),
       })
     })
-
     await page.route('**/api/v1/auth/me', async (route) => {
       await route.fulfill({
         status: 200,
@@ -169,19 +226,10 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
     })
 
     await page.goto('/')
-
     expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
-    // Verify Markets Covered KPI reflects 2
-    const adminHeading = page.getByText(/Markets Covered/i)
-    await expect(adminHeading).toBeVisible()
-    const kpiCard = adminHeading.locator('..')
-    await expect(kpiCard).toContainText('2')
-
-    // Verify Facilities city selector in AdminWorkspace is enabled and contains Pune and Patna
-    const adminCitySelect = page.locator('select:has(option[value="Pune"])')
-    await expect(adminCitySelect).toBeVisible()
-    await expect(adminCitySelect).toBeEnabled()
-    await expect(adminCitySelect.locator('option[value="Patna"]')).toBeAttached()
+    const kpiStrip = page.getByRole('region', { name: 'Directory summary metrics' })
+    await expect(kpiStrip).toBeVisible()
+    await expect(kpiStrip).toContainText('2 publicly visible')
   })
 })
