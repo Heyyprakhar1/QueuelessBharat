@@ -19,8 +19,16 @@ import { LegacyRedirectHandler, RequireRole } from './routes/RouteGuards'
 import { ServiceDetailPage } from './routes/ServiceDetailPage'
 
 // Route-level code splitting for privileged portals & dev-only simulation sandbox
+const PartnerOverviewPage = lazy(() => import('./routes/PartnerOverviewPage'))
+const PartnerQueuePage = lazy(() => import('./routes/PartnerQueuePage'))
+const PartnerWalkInPage = lazy(() => import('./routes/PartnerWalkInPage'))
+const PartnerCountersPage = lazy(() => import('./routes/PartnerCountersPage'))
+const PartnerServicesPage = lazy(() => import('./routes/PartnerServicesPage'))
+const PartnerStaffPage = lazy(() => import('./routes/PartnerStaffPage'))
+const PartnerSettingsPage = lazy(() => import('./routes/PartnerSettingsPage'))
 const PartnerDeskPage = lazy(() => import('./routes/PartnerDeskPage'))
 const ControlOverviewPage = lazy(() => import('./routes/ControlOverviewPage'))
+const ControlPartnershipsPage = lazy(() => import('./routes/ControlPartnershipsPage'))
 const ControlFacilitiesPage = lazy(() => import('./routes/ControlFacilitiesPage'))
 const ControlFacilityCreatePage = lazy(() => import('./routes/ControlFacilityCreatePage'))
 const ControlFacilityDetailPage = lazy(() => import('./routes/ControlFacilityDetailPage'))
@@ -89,14 +97,24 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
 
-        {/* Facility Portal (OPERATOR / ADMIN) — preserved */}
+        {/* Wayfinder Facility Partner Portal (OPERATOR / FACILITY_MANAGER / ADMIN) */}
         <Route path="partner" element={<PartnerShell />}>
           <Route
             index
             element={
               <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
                 <PortalSuspense>
-                  <PartnerDeskPage />
+                  <PartnerOverviewPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="queue"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerQueuePage />
                 </PortalSuspense>
               </RequireRole>
             }
@@ -107,6 +125,56 @@ export default function App() {
               <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
                 <PortalSuspense>
                   <PartnerDeskPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="walk-in"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerWalkInPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="counters"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerCountersPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="services"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerServicesPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="staff"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerStaffPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="settings"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerSettingsPage />
                 </PortalSuspense>
               </RequireRole>
             }
@@ -132,6 +200,16 @@ export default function App() {
               <RequireRole allowedRoles={['ADMIN']} scope="admin">
                 <PortalSuspense>
                   <ControlOverviewPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="partnerships"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlPartnershipsPage />
                 </PortalSuspense>
               </RequireRole>
             }

@@ -52,6 +52,7 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
 
   test('Test 3: Control Center truthfully displays 0 real directory counts when summary and cities are empty', async ({
     page,
+    baseURL,
   }) => {
     await page.route('**/api/v1/locations/cities', async (route) => {
       await route.fulfill({
@@ -132,6 +133,13 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
+    await page.context().addCookies([
+      {
+        name: 'qb_csrf_token',
+        value: 's.mock-session.mock-token',
+        url: baseURL || 'http://127.0.0.1:5173',
+      },
+    ])
     await page.goto('/')
     expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 
@@ -145,6 +153,7 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
 
   test('Test 4: Control Center displays exact aggregate facility metrics from backend summary', async ({
     page,
+    baseURL,
   }) => {
     await page.route('**/api/v1/locations/cities', async (route) => {
       await route.fulfill({
@@ -225,6 +234,13 @@ test.describe('QueuelessBharat — City Fallback & Empty State Handling', () => 
       })
     })
 
+    await page.context().addCookies([
+      {
+        name: 'qb_csrf_token',
+        value: 's.mock-session.mock-token',
+        url: baseURL || 'http://127.0.0.1:5173',
+      },
+    ])
     await page.goto('/')
     expect(await page.evaluate(() => localStorage.getItem('queless_access_token'))).toBeNull()
 

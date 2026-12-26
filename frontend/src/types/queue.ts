@@ -152,4 +152,7 @@ export interface OperatorDeskResponse {
   called_count?: number
   in_service_count?: number
   data_fetched_at?: string | null
+  location_id?: string | null
+  partnership_status?: string | null
+  is_simulated_fixture?: boolean
 }

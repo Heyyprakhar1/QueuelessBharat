@@ -302,3 +302,6 @@ class OperatorDeskResponse(BaseModel):
     called_count: int = 0
     in_service_count: int = 0
     data_fetched_at: datetime | None = None
+    location_id: uuid.UUID | None = None
+    partnership_status: str | None = None
+    is_simulated_fixture: bool = False

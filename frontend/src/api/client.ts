@@ -62,10 +62,31 @@ export async function fetchWithTimeout(
 export class ApiError extends Error {
   status: number
   detail?: string
-  constructor(status: number, message: string, detail?: string) {
+  retryAfterSeconds?: number
+  constructor(status: number, message: string, detail?: string, retryAfterSeconds?: number) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.retryAfterSeconds = retryAfterSeconds
   }
+}
+
+/**
+ * Parses an HTTP Retry-After header (delta-seconds or HTTP date) into positive seconds.
+ */
+export function parseRetryAfterSeconds(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined
+  const trimmed = headerValue.trim()
+  if (!trimmed) return undefined
+  const asSeconds = Number(trimmed)
+  if (Number.isFinite(asSeconds) && asSeconds > 0) {
+    return Math.ceil(asSeconds)
+  }
+  const asDate = Date.parse(trimmed)
+  if (!Number.isNaN(asDate)) {
+    const diffMs = asDate - Date.now()
+    if (diffMs > 0) return Math.ceil(diffMs / 1000)
+  }
+  return undefined
 }

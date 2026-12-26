@@ -213,7 +213,6 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const pathname = location.pathname
   const isDiscoveryRoute = pathname === '/simulation'
-  const isPartnerRoute = pathname.startsWith('/partner')
 
   // Restore session on boot and react to cross-tab/expiry events
   useEffect(() => {
@@ -570,16 +569,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [currentUser, selectedServiceId]
   )
 
-  useEffect(() => {
-    if (!isPartnerRoute) return
-    if (!currentUser || (currentUser.role !== 'OPERATOR' && currentUser.role !== 'ADMIN')) return
-    if (currentUser.role === 'OPERATOR' && !currentUser.assigned_service_id) return
-    void loadOperatorDesk()
-    const timer = setInterval(() => {
-      void loadOperatorDesk()
-    }, 5000)
-    return () => clearInterval(timer)
-  }, [isPartnerRoute, currentUser, loadOperatorDesk])
+  // Legacy global /partner* 5s polling removed in Phase 2E:
+  // Partner Portal uses adaptive, visibility-aware polling inside LiveQueueWorkspace & PartnerContext.
 
   // Auth modal & handlers
   const openAuthModal = useCallback((tab: AuthTab = 'citizen') => {

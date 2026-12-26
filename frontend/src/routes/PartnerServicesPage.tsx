@@ -1,0 +1,350 @@
+import type React from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  fetchFacilityServices,
+  updateServiceAvailability,
+  updateServiceSettings,
+} from '../api/operations'
+import {
+  AvailabilityStateBadge,
+  PartnerBadge,
+  PartnerIcon,
+  PartnerPanel,
+  partnerBtn,
+  partnerBtnPrimary,
+  partnerBtnSm,
+  partnerInput,
+} from '../components/partner/PartnerPrimitives'
+import { Dialog } from '../components/ui'
+import { ActionMenu } from '../components/ui/ActionMenu'
+import { usePartner } from '../context/PartnerContext'
+import type { FacilityServiceSummaryItem, ServiceAvailabilityStatus } from '../types/operations'
+
+export const PartnerServicesPage: React.FC = () => {
+  const { selectedFacilityId, canManageFacility, refreshSummary } = usePartner()
+
+  const [services, setServices] = useState<FacilityServiceSummaryItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ msg: string; isError: boolean } | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const [prefixTarget, setPrefixTarget] = useState<FacilityServiceSummaryItem | null>(null)
+  const [prefixDraft, setPrefixDraft] = useState('')
+
+  const loadServices = useCallback(async () => {
+    if (!selectedFacilityId || !canManageFacility) {
+      setServices([])
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await fetchFacilityServices(selectedFacilityId)
+      setServices(data)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load facility services')
+    } finally {
+      setLoading(false)
+    }
+  }, [selectedFacilityId, canManageFacility])
+
+  useEffect(() => {
+    document.title = 'Services — Partner Portal — QueuelessBharat'
+    void loadServices()
+  }, [loadServices])
+
+  if (!canManageFacility) {
+    return (
+      <div
+        role="alert"
+        className="p-5 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px]"
+      >
+        Facility manager or platform administrator permissions are required to manage service
+        availability and token prefixes.
+      </div>
+    )
+  }
+
+  const handleAvailability = async (
+    svc: FacilityServiceSummaryItem,
+    next: ServiceAvailabilityStatus
+  ) => {
+    setBusyId(svc.id)
+    setNotice(null)
+    try {
+      await updateServiceAvailability(svc.id, { availability_status: next })
+      setNotice({
+        msg: `"${svc.name}" availability set to ${next.replace(/_/g, ' ')}.`,
+        isError: false,
+      })
+      await Promise.all([loadServices(), refreshSummary()])
+    } catch (err) {
+      setNotice({
+        msg: err instanceof Error ? err.message : 'Unable to update service availability',
+        isError: true,
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleSavePrefix = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!prefixTarget) return
+    setBusyId(prefixTarget.id)
+    setNotice(null)
+    try {
+      const cleaned = prefixDraft.trim().toUpperCase()
+      await updateServiceSettings(prefixTarget.id, {
+        token_prefix: cleaned || null,
+      })
+      setNotice({
+        msg: `Updated future token prefix for "${prefixTarget.name}"${cleaned ? ` to ${cleaned}` : ' (cleared)'}. Existing tokens remain unchanged.`,
+        isError: false,
+      })
+      setPrefixTarget(null)
+      await loadServices()
+    } catch (err) {
+      setNotice({
+        msg: err instanceof Error ? err.message : 'Unable to update token prefix',
+        isError: true,
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const hasUnknownAvailability = services.some((s) => s.availability_status === 'unknown')
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
+            Services &amp; Availability
+          </h1>
+          <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
+            Service intake availability is tracked separately from active and staffed counter
+            capacity. Pausing intake blocks new check-ins while existing queues continue draining.
+          </p>
+        </div>
+        <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
+          {PartnerIcon.refresh('w-3.5 h-3.5')}
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
+        <span className="mt-0.5 shrink-0">{PartnerIcon.shield('w-4 h-4')}</span>
+        <span>
+          <span className="font-semibold">Operational controls only:</span> Directory verification
+          and public listing publication remain exclusively governed by Platform Administrators.
+        </span>
+      </div>
+
+      {hasUnknownAvailability && (
+        <div
+          role="status"
+          className="px-3.5 py-2.5 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px]"
+        >
+          <span className="font-semibold">Unknown availability:</span> Services marked Unknown
+          (common on legacy simulated fixtures or newly added services) have not had an explicit
+          operational availability state configured yet.
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role={notice.isError ? 'alert' : 'status'}
+          className={`px-3.5 py-2.5 rounded-lg border text-[13px] ${
+            notice.isError
+              ? 'bg-[var(--qb-err-bg)] border-[var(--qb-err-line)] text-[var(--qb-err-ink)]'
+              : 'bg-[var(--qb-ok-bg)] border-[var(--qb-ok-line)] text-[var(--qb-ok-ink)]'
+          }`}
+        >
+          {notice.msg}
+        </div>
+      )}
+
+      <PartnerPanel>
+        {loading ? (
+          <div className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
+            Loading services…
+          </div>
+        ) : error ? (
+          <div className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
+            <span>{error}</span>
+            <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
+              Retry
+            </button>
+          </div>
+        ) : services.length === 0 ? (
+          <div className="p-10 text-center text-[13px] text-[var(--qb-text-muted)]">
+            No services are registered under this facility yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px] border-collapse">
+              <thead>
+                <tr className="bg-[var(--qb-surface-subtle)]/55 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
+                  <th className="px-4 py-2.5">Service</th>
+                  <th className="px-4 py-2.5">Intake availability</th>
+                  <th className="px-4 py-2.5">Token prefix</th>
+                  <th className="px-4 py-2.5">Counter capacity</th>
+                  <th className="px-4 py-2.5">Queue</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--qb-border)]">
+                {services.map((s) => {
+                  const isBusy = busyId === s.id
+                  const staffed = s.counters_staffed ?? 0
+                  const isAvailable = s.availability_status === 'available'
+                  const capacityWarning =
+                    isAvailable && (s.counters_active === 0 || staffed === 0)
+                  return (
+                    <tr key={s.id} className="hover:bg-[var(--qb-surface-subtle)]/30">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[var(--qb-text)]">{s.name}</div>
+                        {s.description && (
+                          <div className="text-[11.5px] text-[var(--qb-text-muted)] line-clamp-1 max-w-sm">
+                            {s.description}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <AvailabilityStateBadge status={s.availability_status} />
+                          {capacityWarning && (
+                            <PartnerBadge tone="warn">
+                              {s.counters_active === 0 ? 'No active counters' : 'Unstaffed'}
+                            </PartnerBadge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono-num text-[12.5px] font-semibold text-[var(--qb-text)]">
+                        {s.token_prefix || (
+                          <span className="text-[var(--qb-text-muted)] font-normal">Default</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono-num text-[12px] text-[var(--qb-text-secondary)] whitespace-nowrap">
+                        <div>
+                          {s.counters_active} / {s.counters_total} active
+                        </div>
+                        <div className="text-[11px] text-[var(--qb-text-muted)]">
+                          {staffed} staffed
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono-num text-[12px] text-[var(--qb-text-secondary)] whitespace-nowrap">
+                        {s.waiting_count} waiting · {s.called_count + s.in_service_count} active
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {isAvailable ? (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAvailability(s, 'paused')}
+                              className={partnerBtnSm}
+                            >
+                              Pause intake
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAvailability(s, 'available')}
+                              className={partnerBtnSm}
+                            >
+                              Resume intake
+                            </button>
+                          )}
+                          <ActionMenu
+                            ariaLabel={`More actions for ${s.name}`}
+                            disabled={isBusy}
+                            items={[
+                              {
+                                id: 'prefix',
+                                label: 'Configure token prefix',
+                                description: 'Applies strictly to future issued tokens.',
+                                onSelect: () => {
+                                  setPrefixTarget(s)
+                                  setPrefixDraft(s.token_prefix || '')
+                                },
+                              },
+                              ...(s.availability_status !== 'temporarily_unavailable'
+                                ? [
+                                    {
+                                      id: 'temp-unavail',
+                                      label: 'Mark temporarily unavailable',
+                                      description: 'Blocks new check-ins; queue can drain.',
+                                      onSelect: () =>
+                                        void handleAvailability(s, 'temporarily_unavailable'),
+                                    },
+                                  ]
+                                : []),
+                            ]}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </PartnerPanel>
+
+      <Dialog
+        isOpen={Boolean(prefixTarget)}
+        onClose={() => setPrefixTarget(null)}
+        titleId="svc-prefix-dialog-title"
+        maxWidthClass="max-w-sm"
+      >
+        {prefixTarget && (
+          <form onSubmit={(e) => void handleSavePrefix(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
+            <h3 id="svc-prefix-dialog-title" className="text-[15px] font-semibold">
+              Token prefix — {prefixTarget.name}
+            </h3>
+            <p className="text-[12.5px] text-[var(--qb-text-muted)]">
+              Applies strictly to newly issued tokens. Existing active or historical token codes
+              are never altered.
+            </p>
+            <div className="space-y-1">
+              <label htmlFor="svc-prefix-input" className="block text-xs font-semibold">
+                Prefix (1–8 alphanumeric characters)
+              </label>
+              <input
+                id="svc-prefix-input"
+                type="text"
+                maxLength={8}
+                pattern="[A-Za-z0-9]*"
+                value={prefixDraft}
+                onChange={(e) => setPrefixDraft(e.target.value.toUpperCase())}
+                placeholder="e.g. OPD or DL"
+                className={`${partnerInput} font-mono-num uppercase`}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setPrefixTarget(null)} className={partnerBtn}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === prefixTarget.id}
+                className={partnerBtnPrimary}
+              >
+                Save prefix
+              </button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+    </div>
+  )
+}
+
+export default PartnerServicesPage

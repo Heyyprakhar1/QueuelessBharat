@@ -224,11 +224,19 @@ export const ControlFacilityDetailPage: React.FC = () => {
             &larr; Directory
           </Link>
           <Link
-            to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}`}
+            to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}${facility.data_provenance === 'simulated' ? '&scope=simulated' : ''}`}
             className={ctrlBtn}
           >
             Review source
           </Link>
+          {facility.data_provenance !== 'simulated' && (
+            <Link
+              to={`/control/partnerships?facility=${encodeURIComponent(facility.id)}`}
+              className={ctrlBtn}
+            >
+              Partnership
+            </Link>
+          )}
           <button type="button" onClick={() => setPubModalOpen(true)} className={ctrlBtnPrimary}>
             {facility.publication_status === 'published' ? 'Publication' : 'Publish'}
           </button>
@@ -246,7 +254,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
           </span>
           <span className="flex flex-wrap gap-3 font-semibold text-xs">
             <Link
-              to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}`}
+              to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}${facility.data_provenance === 'simulated' ? '&scope=simulated' : ''}`}
               className="underline underline-offset-2"
             >
               Review source &rarr;

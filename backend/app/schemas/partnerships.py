@@ -71,6 +71,15 @@ class PartnershipApplicationResponse(BaseModel):
     updated_at: datetime
 
 
+class PartnershipApplicationListItem(PartnershipApplicationResponse):
+    """Application row enriched with facility context for Admin Control Center lists."""
+
+    facility_name: str
+    facility_city: str
+    facility_partnership_status: str
+    facility_data_provenance: str
+
+
 class ReadinessCheckItem(BaseModel):
     """Single evaluated requirement for operational readiness or public live-queue visibility."""
 

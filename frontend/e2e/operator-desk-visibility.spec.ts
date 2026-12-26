@@ -273,8 +273,9 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await page.click('#btn-operator-start')
     await startPromise
 
-    // Active session is now displayed at desk with citizenSessionId
+    // Active session is now displayed at desk with citizenSessionId inside expandable Technical details
     await expect(page.locator('text=COUNTER ACTIVE: IN SERVICE')).toBeVisible()
+    await page.locator('summary', { hasText: 'Technical details' }).click()
     await expect(page.locator(`text=${citizenSessionId}`).first()).toBeVisible()
 
     // Verify DB reflects IN_SERVICE

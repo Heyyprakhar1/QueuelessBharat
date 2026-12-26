@@ -7,7 +7,18 @@ import type {
   UserQueueStatusResponse,
 } from '../types/queue'
 import { authenticatedFetch } from './auth'
-import { API_BASE_URL, ApiError } from './client'
+import { API_BASE_URL, ApiError, parseRetryAfterSeconds } from './client'
+
+async function throwQueueApiError(response: Response, fallback: string): Promise<never> {
+  const errorBody = await response.json().catch(() => null)
+  const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+  throw new ApiError(
+    response.status,
+    detail || `${fallback}: HTTP ${response.status}`,
+    detail,
+    parseRetryAfterSeconds(response.headers.get('Retry-After'))
+  )
+}
 
 /**
  * Fetches distinct cities with registered facilities.
@@ -104,12 +115,7 @@ export async function checkInQueue(
     }),
   })
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to check in: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to check in')
   }
   return response.json()
 }
@@ -127,12 +133,7 @@ export async function fetchUserQueueStatus(sessionId: string): Promise<UserQueue
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to fetch ticket status: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to fetch ticket status')
   }
   return response.json()
 }
@@ -162,12 +163,7 @@ export async function callNextParticipant(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to call next participant: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to call next participant')
   }
   return response.json()
 }
@@ -197,12 +193,7 @@ export async function callQueueSession(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to call participant: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to call participant')
   }
   return response.json()
 }
@@ -233,12 +224,7 @@ export async function recallQueueSession(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to recall participant: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to recall participant')
   }
   return response.json()
 }
@@ -269,12 +255,7 @@ export async function markNoShow(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to mark no-show: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to mark no-show')
   }
   return response.json()
 }
@@ -304,12 +285,7 @@ export async function startService(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to start service: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to start service')
   }
   return response.json()
 }
@@ -337,12 +313,7 @@ export async function completeService(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new ApiError(
-      response.status,
-      errorBody?.detail || `Failed to complete service: HTTP ${response.status}`,
-      errorBody?.detail
-    )
+    await throwQueueApiError(response, 'Failed to complete service')
   }
   return response.json()
 }
@@ -372,8 +343,7 @@ export async function cancelQueueSession(
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to cancel session: HTTP ${response.status}`)
+    await throwQueueApiError(response, 'Failed to cancel session')
   }
   return response.json()
 }
@@ -391,10 +361,7 @@ export async function fetchOperatorDesk(serviceId?: string): Promise<OperatorDes
     },
   })
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new Error(
-      errorBody?.detail || `Failed to fetch operator desk: HTTP ${response.status}`
-    )
+    await throwQueueApiError(response, 'Failed to fetch operator desk')
   }
   return response.json()
 }

@@ -95,6 +95,30 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
               </span>
             </div>
 
+            {facility.data_provenance === 'simulated' && (
+              <div
+                role="status"
+                className="p-3 rounded-lg bg-[var(--qb-err-bg)] border border-[var(--qb-err-line)] text-[var(--qb-err-ink)] text-[12px] leading-snug"
+              >
+                <strong>Simulated fixture restriction:</strong> Simulated records cannot be
+                published as real-world public listings in staging or production and can never be
+                activated as operational partners.
+              </div>
+            )}
+
+            {facility.data_provenance !== 'simulated' &&
+              facility.verification_status !== 'verified' && (
+                <div
+                  role="status"
+                  className="p-3 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12px] leading-snug"
+                >
+                  <strong>Unverified listing notice:</strong> This facility&apos;s directory
+                  verification status is <em>{formatLabel(facility.verification_status)}</em>.
+                  Publishing requires passing server-side verification checks and never implies
+                  operational partnership.
+                </div>
+              )}
+
             <dl className="grid grid-cols-[140px_1fr] gap-y-2 gap-x-3 text-[13px]">
               <dt className="text-[var(--qb-text-muted)]">Current visibility</dt>
               <dd>

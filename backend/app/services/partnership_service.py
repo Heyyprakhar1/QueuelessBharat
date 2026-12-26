@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.enums import (
@@ -34,8 +34,10 @@ from app.domain.models import (
     Service,
     User,
 )
+from app.schemas.directory import PaginatedResponse
 from app.schemas.partnerships import (
     PartnershipApplicationCreate,
+    PartnershipApplicationListItem,
     PartnershipApplicationStatusUpdate,
     PartnershipReadinessResponse,
     PartnershipTransitionResponse,
@@ -161,6 +163,86 @@ class PartnershipService:
             )
         ).scalars()
         return list(rows.all())
+
+    async def list_applications(
+        self,
+        *,
+        status_filter: str | None = None,
+        location_id: uuid.UUID | None = None,
+        include_simulated: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> PaginatedResponse[PartnershipApplicationListItem]:
+        """Paginated Admin-only list of partnership applications enriched with facility context."""
+        bounded_limit = min(max(1, limit), 100)
+        bounded_offset = max(0, offset)
+
+        conditions = []
+        if status_filter:
+            conditions.append(PartnershipApplication.status == status_filter)
+        if location_id is not None:
+            conditions.append(PartnershipApplication.location_id == location_id)
+        if not include_simulated:
+            conditions.append(Location.data_provenance != DataProvenance.SIMULATED)
+
+        total = int(
+            (
+                await self.session.execute(
+                    select(func.count(PartnershipApplication.id))
+                    .join(Location, PartnershipApplication.location_id == Location.id)
+                    .where(*conditions)
+                )
+            ).scalar_one()
+        )
+        rows = (
+            await self.session.execute(
+                select(
+                    PartnershipApplication,
+                    Location.name,
+                    Location.city,
+                    Location.partnership_status,
+                    Location.data_provenance,
+                )
+                .join(Location, PartnershipApplication.location_id == Location.id)
+                .where(*conditions)
+                .order_by(
+                    PartnershipApplication.created_at.desc(), PartnershipApplication.id.desc()
+                )
+                .limit(bounded_limit)
+                .offset(bounded_offset)
+            )
+        ).all()
+
+        items = [
+            PartnershipApplicationListItem(
+                id=app_row.id,
+                location_id=app_row.location_id,
+                official_facility_name=app_row.official_facility_name,
+                representative_name=app_row.representative_name,
+                work_email=app_row.work_email,
+                official_contact_phone=app_row.official_contact_phone,
+                evidence_reference=app_row.evidence_reference,
+                representative_verified=app_row.representative_verified,
+                representative_verified_at=app_row.representative_verified_at,
+                representative_verified_by_user_id=app_row.representative_verified_by_user_id,
+                notes=app_row.notes,
+                status=app_row.status,
+                created_by_user_id=app_row.created_by_user_id,
+                created_at=app_row.created_at,
+                updated_at=app_row.updated_at,
+                facility_name=fac_name,
+                facility_city=fac_city,
+                facility_partnership_status=fac_ps,
+                facility_data_provenance=fac_prov,
+            )
+            for app_row, fac_name, fac_city, fac_ps, fac_prov in rows
+        ]
+        return PaginatedResponse(
+            items=items,
+            total=total,
+            limit=bounded_limit,
+            offset=bounded_offset,
+        )
 
     async def _load_application(
         self, app_id: uuid.UUID, *, for_update: bool = False

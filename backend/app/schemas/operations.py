@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -153,3 +154,192 @@ def serialize_operating_hours(
     if raw is None:
         return None
     return {day: [w.model_dump() for w in windows] for day, windows in raw.items()}
+
+
+# ----------------------------------------------------------------------
+# Phase 2E Scoped Read Models for Wayfinder Facility Partner Portal
+# ----------------------------------------------------------------------
+class ScopedCounterAssignmentSummary(BaseModel):
+    """Active counter assignment bound to a staff member's facility membership."""
+
+    assignment_id: uuid.UUID
+    counter_id: uuid.UUID
+    counter_name: str
+    counter_status: str
+    service_id: uuid.UUID
+
+
+class AuthorizedFacilityMembershipSummary(BaseModel):
+    """Active facility membership enriched with non-sensitive facility context."""
+
+    membership_id: uuid.UUID
+    facility_id: uuid.UUID
+    facility_name: str
+    facility_slug: str
+    city: str
+    state: str
+    timezone: str
+    partnership_status: str
+    verification_status: str
+    publication_status: str
+    data_provenance: str
+    is_live_queue_eligible: bool
+    facility_role: str
+    assigned_service_id: uuid.UUID | None = None
+    assigned_service_name: str | None = None
+    active_counter_assignment: ScopedCounterAssignmentSummary | None = None
+
+
+class OperatorLegacyServiceSummary(BaseModel):
+    """Strictly dev/test simulated fallback service entry (never real facilities)."""
+
+    service_id: uuid.UUID
+    service_name: str
+    facility_id: uuid.UUID
+    facility_name: str
+    city: str
+    state: str
+    timezone: str
+    data_provenance: str
+
+
+class AdminFacilityOptionSummary(BaseModel):
+    """Lightweight facility selector option returned exclusively to platform ADMIN."""
+
+    facility_id: uuid.UUID
+    facility_name: str
+    facility_slug: str
+    city: str
+    state: str
+    partnership_status: str
+    data_provenance: str
+    is_archived: bool
+
+
+class OperatorScopeResponse(BaseModel):
+    """Authoritative server-resolved operational scope for the authenticated staff member."""
+
+    user_id: uuid.UUID
+    global_role: str
+    is_admin: bool
+    memberships: list[AuthorizedFacilityMembershipSummary] = Field(default_factory=list)
+    legacy_simulated_service: OperatorLegacyServiceSummary | None = None
+    admin_facilities: list[AdminFacilityOptionSummary] = Field(default_factory=list)
+
+
+class AttentionNotice(BaseModel):
+    """Verified backend-derived operational notice."""
+
+    code: str
+    severity: str
+    message: str
+
+
+class FacilitySummaryFacilityInfo(BaseModel):
+    """Facility identity and partnership posture exposed to authorized facility staff."""
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    city: str
+    state: str
+    address: str
+    timezone: str
+    status: str
+    partnership_status: str
+    verification_status: str
+    publication_status: str
+    data_provenance: str
+    is_archived: bool
+    is_live_queue_eligible: bool
+    advisory_no_show_minutes: int | None = None
+    operating_hours: dict[str, list[dict[str, str]]] | None = None
+    operational_support_contact: str | None = None
+
+
+class ReadinessSummary(BaseModel):
+    """Minimal sanitized readiness status exposed to managers and admins (no PII/notes)."""
+
+    ready_for_activation: bool
+    is_live_queue_eligible: bool
+    failed_checks: list[str] = Field(default_factory=list)
+
+
+class FacilityOperationalSummaryResponse(BaseModel):
+    """Verified backend-derived operational summary scoped strictly to the caller's role."""
+
+    facility: FacilitySummaryFacilityInfo
+    caller_role: str
+    can_manage_facility: bool
+    services_total: int
+    services_available: int
+    services_paused: int
+    counters_total: int
+    counters_active: int
+    counters_staffed: int = 0
+    counters_paused: int
+    counters_maintenance: int
+    counters_inactive: int
+    waiting_count: int
+    called_count: int
+    in_service_count: int
+    active_staff_count: int | None = None
+    attention_notices: list[AttentionNotice] = Field(default_factory=list)
+    readiness_summary: ReadinessSummary | None = None
+    data_fetched_at: datetime
+
+
+class FacilityServiceSummaryItem(BaseModel):
+    """Authorized facility service row with live operational counts."""
+
+    id: uuid.UUID
+    location_id: uuid.UUID
+    name: str
+    description: str | None = None
+    status: str
+    availability_status: str
+    token_prefix: str | None = None
+    data_provenance: str
+    verification_status: str
+    publication_status: str
+    is_archived: bool
+    is_live_queue_eligible: bool
+    waiting_count: int
+    called_count: int
+    in_service_count: int
+    counters_total: int
+    counters_active: int
+    counters_staffed: int = 0
+
+
+class CounterAssignedOperatorSummary(BaseModel):
+    """Minimal authorized operator assignment attached to a counter."""
+
+    assignment_id: uuid.UUID
+    membership_id: uuid.UUID
+    user_id: uuid.UUID
+    user_full_name: str
+
+
+class CounterActiveSessionSummary(BaseModel):
+    """Minimal authorized active token currently occupying a counter."""
+
+    id: uuid.UUID
+    token_code: str
+    status: str
+    called_at: datetime | None = None
+    service_started_at: datetime | None = None
+
+
+class FacilityCounterSummaryItem(BaseModel):
+    """Facility-scoped counter row with live operator assignment and occupancy."""
+
+    id: uuid.UUID
+    service_id: uuid.UUID
+    service_name: str
+    name: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    assigned_operator: CounterAssignedOperatorSummary | None = None
+    active_session: CounterActiveSessionSummary | None = None

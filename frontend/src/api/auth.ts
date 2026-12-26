@@ -482,6 +482,15 @@ export async function restoreSession(): Promise<User | null> {
   }
 
   const restoreEpoch = authLifecycleEpoch
+  // Avoid triggering an expected 403/401 POST /auth/refresh when no session-bound
+  // CSRF cookie (`s.<session_id>....`) exists in the browser.
+  const existingCsrf = readCsrfCookie()
+  if (!existingCsrf || !existingCsrf.startsWith('s.')) {
+    sessionStatus = 'unauthenticated'
+    emitStateSnapshot()
+    return null
+  }
+
   sessionStatus = 'restoring'
   emitStateSnapshot()
 

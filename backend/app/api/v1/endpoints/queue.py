@@ -35,6 +35,7 @@ from app.schemas.service import ServiceResponse
 from app.services.access_scope_service import AccessContext, AccessScopeService
 from app.services.catalog_service import CatalogService
 from app.services.estimation_service import EstimationService
+from app.services.provenance import is_fully_simulated_fixture
 from app.services.queue_service import QueueService
 
 router = APIRouter(prefix="/queue", tags=["Queue"])
@@ -56,6 +57,8 @@ async def _build_desk_response(
 ) -> OperatorDeskResponse:
     catalog = CatalogService(db)
     svc = await catalog.get_service(service_id)
+    location = await catalog.get_location(svc.location_id)
+    is_sim_fixture = is_fully_simulated_fixture(location, svc)
 
     queue_svc = QueueService(db)
     waiting = await queue_svc.get_waiting_sessions(service_id)
@@ -109,6 +112,9 @@ async def _build_desk_response(
         called_count=called_count,
         in_service_count=in_service_count,
         data_fetched_at=datetime.now(UTC),
+        location_id=location.id,
+        partnership_status=location.partnership_status,
+        is_simulated_fixture=is_sim_fixture,
     )
 
 

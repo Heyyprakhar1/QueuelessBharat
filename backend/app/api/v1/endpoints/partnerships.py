@@ -3,16 +3,19 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
 from app.core.rate_limit import enforce_authenticated_rate_limit, rate_limit_operations_mutation
 from app.db.session import get_db
 from app.domain.models import User
+from app.schemas.directory import PaginatedResponse
 from app.schemas.partnerships import (
     PartnershipApplicationCreate,
+    PartnershipApplicationListItem,
     PartnershipApplicationResponse,
+    PartnershipApplicationStatus,
     PartnershipApplicationStatusUpdate,
     PartnershipReadinessResponse,
     PartnershipTransitionRequest,
@@ -22,6 +25,30 @@ from app.schemas.partnerships import (
 from app.services.partnership_service import PartnershipService
 
 router = APIRouter(prefix="/admin/partnerships", tags=["Partner Onboarding (Admin)"])
+
+
+@router.get(
+    "/applications",
+    response_model=PaginatedResponse[PartnershipApplicationListItem],
+)
+async def list_partnership_applications(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _current_admin: Annotated[User, Depends(get_current_admin)],
+    status_filter: Annotated[PartnershipApplicationStatus | None, Query(alias="status")] = None,
+    location_id: uuid.UUID | None = None,
+    include_simulated: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PaginatedResponse[PartnershipApplicationListItem]:
+    """List partnership applications across facilities with facility context (Admin only)."""
+    svc = PartnershipService(db)
+    return await svc.list_applications(
+        status_filter=status_filter,
+        location_id=location_id,
+        include_simulated=include_simulated,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

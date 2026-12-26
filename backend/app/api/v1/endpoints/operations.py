@@ -14,19 +14,90 @@ from app.schemas.counter import CounterResponse
 from app.schemas.operations import (
     CounterStatusUpdateRequest,
     CounterUpdateRequest,
+    FacilityCounterSummaryItem,
     FacilityOperationalSettingsResponse,
     FacilityOperationalSettingsUpdate,
+    FacilityOperationalSummaryResponse,
+    FacilityServiceSummaryItem,
     HandoffSessionRequest,
+    OperatorScopeResponse,
     ServiceAvailabilityResponse,
     ServiceAvailabilityUpdateRequest,
     ServiceOperationalSettingsUpdate,
 )
+from app.schemas.partnerships import PartnershipReadinessResponse
 from app.schemas.queue import QueueSessionResponse
 from app.services.access_scope_service import AccessScopeService
 from app.services.operations_service import OperationsService
 from app.services.queue_service import QueueService
 
 router = APIRouter(tags=["Partner Operations"])
+
+
+@router.get("/operations/me/scope", response_model=OperatorScopeResponse)
+async def get_my_operational_scope(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_operator)],
+) -> OperatorScopeResponse:
+    """Return authenticated staff member's authoritative facility memberships and role scope."""
+    svc = OperationsService(db)
+    return await svc.get_operator_scope(actor=current_user)
+
+
+@router.get(
+    "/operations/facilities/{facility_id}/summary",
+    response_model=FacilityOperationalSummaryResponse,
+)
+async def get_facility_operational_summary(
+    facility_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_operator)],
+) -> FacilityOperationalSummaryResponse:
+    """Return verified backend-derived facility summary scoped to caller permissions."""
+    svc = OperationsService(db)
+    return await svc.get_facility_summary(facility_id=facility_id, actor=current_user)
+
+
+@router.get(
+    "/operations/facilities/{facility_id}/services",
+    response_model=list[FacilityServiceSummaryItem],
+)
+async def list_facility_operational_services(
+    facility_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_operator)],
+) -> list[FacilityServiceSummaryItem]:
+    """List authorized facility services with verified operational counts."""
+    svc = OperationsService(db)
+    return await svc.list_facility_services(facility_id=facility_id, actor=current_user)
+
+
+@router.get(
+    "/operations/facilities/{facility_id}/counters",
+    response_model=list[FacilityCounterSummaryItem],
+)
+async def list_facility_operational_counters(
+    facility_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_operator)],
+) -> list[FacilityCounterSummaryItem]:
+    """List authorized counters with operator assignment and active session occupancy."""
+    svc = OperationsService(db)
+    return await svc.list_facility_counters(facility_id=facility_id, actor=current_user)
+
+
+@router.get(
+    "/operations/facilities/{facility_id}/readiness",
+    response_model=PartnershipReadinessResponse,
+)
+async def get_facility_operational_readiness_scoped(
+    facility_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_operator)],
+) -> PartnershipReadinessResponse:
+    """Return operational readiness checklist scoped to ADMIN or FACILITY_MANAGER."""
+    svc = OperationsService(db)
+    return await svc.get_facility_readiness_summary(facility_id=facility_id, actor=current_user)
 
 
 @router.patch("/counters/{counter_id}/status", response_model=CounterResponse)
