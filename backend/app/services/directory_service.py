@@ -1332,7 +1332,7 @@ class DirectoryService:
         entity_id: uuid.UUID | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> PaginatedResponse[DirectoryAuditLog]:
+    ) -> PaginatedResponse[DirectoryAuditLogResponse]:
         bounded_limit = min(max(1, limit), 100)
         bounded_offset = max(0, offset)
         conditions: list[Any] = []
@@ -1362,7 +1362,7 @@ class DirectoryService:
             .all()
         )
         return PaginatedResponse(
-            items=rows,
+            items=[DirectoryAuditLogResponse.model_validate(row) for row in rows],
             total=total,
             limit=bounded_limit,
             offset=bounded_offset,
@@ -1434,18 +1434,12 @@ class DirectoryService:
                 prov_source = "current_record"
 
             enriched.append(
-                DirectoryAuditLogResponse(
-                    id=row.id,
-                    actor_user_id=row.actor_user_id,
-                    entity_type=row.entity_type,
-                    entity_id=row.entity_id,
-                    action=row.action,
-                    changes=row.changes,
-                    note=row.note,
-                    data_provenance=provenance,
-                    is_simulated=is_sim,
-                    provenance_source=prov_source,
-                    created_at=row.created_at,
+                row.model_copy(
+                    update={
+                        "data_provenance": provenance,
+                        "is_simulated": is_sim,
+                        "provenance_source": prov_source,
+                    }
                 )
             )
 

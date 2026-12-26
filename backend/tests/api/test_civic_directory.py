@@ -1248,3 +1248,18 @@ class TestAdminDirectorySummaryAndServices:
         # Public directory still excludes simulated facility even if queried by default
         pub_list = (await unauth_client.get("/api/v1/directory/facilities")).json()
         assert pub_list["total"] == 0
+
+
+def test_directory_service_annotations_eagerly_resolve_for_python_312() -> None:
+    """Ensure no SQLAlchemy ORM model leaks into generic Pydantic response annotations."""
+    import inspect
+    import typing
+
+    from app.schemas.directory import DirectoryAuditLogResponse, PaginatedResponse
+    from app.services.directory_service import DirectoryService
+
+    for _, member in inspect.getmembers(DirectoryService, predicate=inspect.isfunction):
+        typing.get_type_hints(member)
+
+    hints = typing.get_type_hints(DirectoryService.admin_list_audit_logs)
+    assert hints["return"] is PaginatedResponse[DirectoryAuditLogResponse]
