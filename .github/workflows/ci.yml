@@ -226,6 +226,10 @@ jobs:
           PORT: 8001
           AUTH_SECRET_KEY: test-secret-key-at-least-32-characters-for-ci-tests!
           ALLOWED_ORIGINS: '["http://localhost:5173", "http://127.0.0.1:5173"]'
+          # Functional browser E2E runs are isolated from rate-limit quotas so repeated
+          # logins across all 83 tests do not exhaust per-IP windows. Real Valkey HTTP 429
+          # and 503 fail-closed enforcement is verified in the backend-tests job above.
+          RATE_LIMIT_ENABLED: "false"
         run: |
           cd backend
           nohup uv run uvicorn app.main:app --host 0.0.0.0 --port 8001 > backend.log 2>&1 &
@@ -244,7 +248,7 @@ jobs:
       - name: Run Playwright Browser E2E test suite
         run: |
           cd frontend
-          npm run test:e2e
+          npm run test:e2e -- --workers=1 --retries=0
 
       - name: Upload Playwright artifacts on failure
         if: failure()
