@@ -88,7 +88,10 @@ jobs:
       - name: Ensure main and develop refs are fetched
         run: |
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop
-          git show-ref --heads --remotes
+          test "$(git rev-parse --is-shallow-repository)" = "false"
+          git show-ref --verify --quiet refs/remotes/origin/main
+          git show-ref --verify --quiet refs/remotes/origin/develop
+          git show-ref --heads && git branch -r
 
       - name: Scan full reachable Git history (redacted, no unredacted artifacts)
         run: |
