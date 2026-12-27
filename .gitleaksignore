@@ -1,0 +1,27 @@
+# QueuelessBharat 2.0 — Exact Historical Gitleaks False-Positive Fingerprints
+# Generated from gitleaks v8.24.3 (--log-opts="--all --full-history" --redact).
+# Policy: exact commit:file:rule:line fingerprints ONLY; NO global rule disables,
+# file/directory/commit exclusions, or regex allowlists. No secret values stored.
+
+# 217ff0d4facc | README.md:81 | generic-api-key — Architecture prose referencing JWT access tokens (not a credential).
+217ff0d4facc886fc0540c32a9a3988327d46ae4:README.md:generic-api-key:81
+# 4f7819c50425 | backend/app/core/rate_limit.py:1035 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/app/core/rate_limit.py:generic-api-key:1035
+# 4f7819c50425 | backend/app/core/rate_limit.py:1038 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/app/core/rate_limit.py:generic-api-key:1038
+# 4f7819c50425 | backend/app/core/rate_limit.py:1041 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/app/core/rate_limit.py:generic-api-key:1041
+# 4f7819c50425 | backend/app/core/rate_limit.py:1044 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/app/core/rate_limit.py:generic-api-key:1044
+# 4f7819c50425 | backend/tests/integration/test_valkey_rate_limit.py:228 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/tests/integration/test_valkey_rate_limit.py:generic-api-key:228
+# 4f7819c50425 | backend/tests/unit/test_rate_limit.py:337 | generic-api-key — Rate-limit scope identifier string literal (not a credential).
+4f7819c50425b726322d09574f2dc78f777fed11:backend/tests/unit/test_rate_limit.py:generic-api-key:337
+# 8eb517c30100 | docs/api/auth-api.md:74 | generic-api-key — Truncated API doc placeholder: public HS256 JWT header followed by literal ellipsis (no payload/signature).
+8eb517c30100c2a48597c8e7ba2582563f6c6654:docs/api/auth-api.md:generic-api-key:74
+# 7f899717e6d4 | docs/api/queue-api.md:198 | generic-api-key — API doc placeholder idempotency_key example (not a credential).
+7f899717e6d4b49cbe10a105e98742fe47ffb98c:docs/api/queue-api.md:generic-api-key:198
+# 7f899717e6d4 | docs/api/queue-api.md:227 | generic-api-key — API doc placeholder idempotency_key example (not a credential).
+7f899717e6d4b49cbe10a105e98742fe47ffb98c:docs/api/queue-api.md:generic-api-key:227
+# 7f899717e6d4 | docs/api/queue-api.md:241 | generic-api-key — API doc placeholder idempotency_key example (not a credential).
+7f899717e6d4b49cbe10a105e98742fe47ffb98c:docs/api/queue-api.md:generic-api-key:241
