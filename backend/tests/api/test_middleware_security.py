@@ -17,8 +17,10 @@ def _assert_security_headers(response) -> None:
     assert response.headers.get("Permissions-Policy") is not None
     csp = response.headers.get("Content-Security-Policy")
     assert csp is not None
-    assert "default-src 'self'" in csp
+    assert "default-src 'none'" in csp
     assert "frame-ancestors 'none'" in csp
+    assert "base-uri 'none'" in csp
+    assert "form-action 'none'" in csp
 
 
 @pytest.mark.asyncio

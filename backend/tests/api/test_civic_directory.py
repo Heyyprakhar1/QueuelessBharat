@@ -568,6 +568,13 @@ class TestCivicDirectoryPublicAndAdmin:
                 f"/api/v1/services/{sim_svc['id']}/observations",
                 json={"people_ahead": 1, "active_counters": 1, "source": "USER_REPORTED"},
             )
+        ).status_code == 401
+        assert (
+            await unauth_client.post(
+                f"/api/v1/services/{sim_svc['id']}/observations",
+                json={"people_ahead": 1, "active_counters": 1, "source": "USER_REPORTED"},
+                headers=cit_headers,
+            )
         ).status_code == 404
         assert (
             await unauth_client.get("/api/v1/counters", params={"service_id": sim_svc["id"]})

@@ -60,7 +60,7 @@ async function setupIsolatedService(request: any, name: string) {
 
   // Register dedicated operator assigned to this service for testing authorized counter actions
   const opEmail = `op.${svc.id.slice(0, 8)}@queless.gov.in`
-  const opPass = 'queuelessbharat'
+  const opPass = 'StrongOpPass!2026'
   await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
     headers: { Authorization: `Bearer ${adminToken}` },
     data: {
@@ -733,7 +733,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-logout')
 
     const customOpEmail = `operator.custom.${Date.now()}@queless.gov.in`
-    const customOpPass = 'queuelessbharat'
+    const customOpPass = 'StrongOpPass!2026'
     const customOpName = 'Priya Sharma'
     await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -774,7 +774,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     const serviceId = svc.id
 
     const staffEmail = `staff.approval.${Date.now()}.${Math.random().toString(36).slice(2, 6)}@queless.gov.in`
-    const staffPassword = 'queuelessbharat'
+    const staffPassword = 'StrongOpPass!2026'
     const staffName = 'Officer Sunita Rao'
 
     // 2. Staff self-service request through the UI

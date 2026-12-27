@@ -6,8 +6,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
-from app.core.rate_limit import rate_limit_observation, rate_limit_poll_service
+from app.api.deps import get_current_admin, get_current_citizen
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    enforce_scoped_rate_limit,
+    rate_limit_admin_mutation,
+    rate_limit_directory_public,
+    rate_limit_observation,
+    rate_limit_observation_ip,
+    rate_limit_observation_service,
+    rate_limit_observation_service_user,
+    rate_limit_poll_service,
+)
 from app.db.session import get_db
 from app.domain.enums import ObservationSource
 from app.domain.models import User
@@ -31,12 +41,17 @@ async def create_service(
     current_user: Annotated[User, Depends(get_current_admin)],
 ) -> ServiceResponse:
     """Register an operational service queue under a location (Admin only)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_admin_mutation)
     catalog = CatalogService(db)
     service = await catalog.create_service(data)
     return ServiceResponse.model_validate(service)
 
 
-@router.get("", response_model=list[ServiceResponse])
+@router.get(
+    "",
+    response_model=list[ServiceResponse],
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def list_services(
     db: Annotated[AsyncSession, Depends(get_db)],
     location_id: Annotated[uuid.UUID | None, Query(description="Filter by location")] = None,
@@ -48,7 +63,11 @@ async def list_services(
     return [ServiceResponse.model_validate(s) for s in services]
 
 
-@router.get("/{service_id}", response_model=ServiceResponse)
+@router.get(
+    "/{service_id}",
+    response_model=ServiceResponse,
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def get_service(
     service_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -77,19 +96,29 @@ async def get_queue_status(
     "/{service_id}/observations",
     response_model=WaitObservationResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(rate_limit_observation)],
+    dependencies=[Depends(rate_limit_observation_ip)],
 )
 async def submit_observation(
     service_id: uuid.UUID,
     data: WaitObservationCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_citizen)],
 ) -> WaitObservationResponse:
-    """Submit a real-world crowd queue observation signal (Public crowdsourcing)."""
+    """Submit an unverified advisory crowd queue observation (Authenticated citizens/admins)."""
     if data.source != ObservationSource.USER_REPORTED:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Public crowdsourced observations must use USER_REPORTED source",
         )
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_observation)
+    await enforce_scoped_rate_limit(
+        f"{service_id}:u:{current_user.id}", rate_limit_observation_service_user
+    )
+    await enforce_scoped_rate_limit(str(service_id), rate_limit_observation_service)
     obs_service = ObservationService(db)
-    observation = await obs_service.record_observation(service_id, data)
+    observation = await obs_service.record_observation(
+        service_id,
+        data,
+        submitted_by_user_id=current_user.id,
+    )
     return WaitObservationResponse.model_validate(observation)

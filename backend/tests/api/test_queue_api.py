@@ -779,15 +779,22 @@ class TestQueueAPIIntegration:
         assert before_est["freshness_seconds"] >= 7100
         assert before_est["confidence"] == "LOW"
 
-        # Anonymous caller cannot spoof SYSTEM source on public observations endpoint
-        spoof_resp = await unauth_client.post(
+        # Unauthenticated caller is rejected (M-02: citizen/admin auth required)
+        unauth_obs = await unauth_client.post(
+            f"/api/v1/services/{svc['id']}/observations",
+            json={"people_ahead": 2, "active_counters": 1, "source": "USER_REPORTED"},
+        )
+        assert unauth_obs.status_code == 401
+
+        # Authenticated caller cannot spoof SYSTEM source on public observations endpoint
+        spoof_resp = await client.post(
             f"/api/v1/services/{svc['id']}/observations",
             json={"people_ahead": 2, "active_counters": 1, "source": "SYSTEM"},
         )
         assert spoof_resp.status_code == 403
 
-        # Anonymous caller submits valid USER_REPORTED observation right now
-        obs_resp = await unauth_client.post(
+        # Authenticated caller submits valid USER_REPORTED observation right now
+        obs_resp = await client.post(
             f"/api/v1/services/{svc['id']}/observations",
             json={
                 "people_ahead": 2,
@@ -855,7 +862,15 @@ class TestQueueAPIIntegration:
             json={"service_id": svc["id"], "name": "Counter 1", "status": "active"},
         )
 
-        obs_resp = await unauth_client.post(
+        # Unauthenticated caller is rejected (M-02)
+        assert (
+            await unauth_client.post(
+                f"/api/v1/services/{svc['id']}/observations",
+                json={"people_ahead": 0, "active_counters": 1, "reported_wait_minutes": 1.0},
+            )
+        ).status_code == 401
+
+        obs_resp = await client.post(
             f"/api/v1/services/{svc['id']}/observations",
             json={"people_ahead": 0, "active_counters": 1, "reported_wait_minutes": 1.0},
         )
@@ -1331,7 +1346,15 @@ class TestQueueAPIIntegration:
             )
         await db_session.commit()
 
-        obs_resp = await unauth_client.post(
+        # Unauthenticated caller is rejected (M-02)
+        assert (
+            await unauth_client.post(
+                f"/api/v1/services/{svc['id']}/observations",
+                json={"people_ahead": 0, "active_counters": 2, "reported_wait_minutes": 0.0},
+            )
+        ).status_code == 401
+
+        obs_resp = await client.post(
             f"/api/v1/services/{svc['id']}/observations",
             json={"people_ahead": 0, "active_counters": 2, "reported_wait_minutes": 0.0},
         )

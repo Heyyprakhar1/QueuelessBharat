@@ -116,6 +116,26 @@ class Settings(BaseSettings):
     RATE_LIMIT_CSRF_WINDOW: int = 60
     RATE_LIMIT_REGISTER_MAX: int = 5
     RATE_LIMIT_REGISTER_WINDOW: int = 900
+    RATE_LIMIT_LOGOUT_MAX: int = 30
+    RATE_LIMIT_LOGOUT_WINDOW: int = 60
+    RATE_LIMIT_GOOGLE_CONFIG_MAX: int = 60
+    RATE_LIMIT_GOOGLE_CONFIG_WINDOW: int = 60
+    RATE_LIMIT_AUTH_ME_MAX: int = 60
+    RATE_LIMIT_AUTH_ME_WINDOW: int = 60
+    RATE_LIMIT_ADMIN_READ_MAX: int = 60
+    RATE_LIMIT_ADMIN_READ_WINDOW: int = 60
+    RATE_LIMIT_ADMIN_MUTATION_MAX: int = 30
+    RATE_LIMIT_ADMIN_MUTATION_WINDOW: int = 60
+    RATE_LIMIT_DIRECTORY_PUBLIC_MAX: int = 120
+    RATE_LIMIT_DIRECTORY_PUBLIC_WINDOW: int = 60
+    RATE_LIMIT_DIRECTORY_SEARCH_MAX: int = 60
+    RATE_LIMIT_DIRECTORY_SEARCH_WINDOW: int = 60
+    RATE_LIMIT_OPERATOR_READ_MAX: int = 120
+    RATE_LIMIT_OPERATOR_READ_WINDOW: int = 60
+    RATE_LIMIT_OPERATOR_QUEUE_MUTATION_MAX: int = 120
+    RATE_LIMIT_OPERATOR_QUEUE_MUTATION_WINDOW: int = 60
+    RATE_LIMIT_OPERATIONS_MUTATION_MAX: int = 60
+    RATE_LIMIT_OPERATIONS_MUTATION_WINDOW: int = 60
 
     # Queue & Public Endpoint Quotas
     RATE_LIMIT_CHECKIN_MAX: int = 20
@@ -130,8 +150,14 @@ class Settings(BaseSettings):
     RATE_LIMIT_POLL_SESSION_IP_WINDOW: int = 60
     RATE_LIMIT_VISIT_PLAN_MAX: int = 120
     RATE_LIMIT_VISIT_PLAN_WINDOW: int = 60
-    RATE_LIMIT_OBSERVATION_MAX: int = 15
+    RATE_LIMIT_OBSERVATION_MAX: int = 10
     RATE_LIMIT_OBSERVATION_WINDOW: int = 60
+    RATE_LIMIT_OBSERVATION_IP_MAX: int = 30
+    RATE_LIMIT_OBSERVATION_IP_WINDOW: int = 60
+    RATE_LIMIT_OBSERVATION_SERVICE_USER_MAX: int = 3
+    RATE_LIMIT_OBSERVATION_SERVICE_USER_WINDOW: int = 300
+    RATE_LIMIT_OBSERVATION_SERVICE_MAX: int = 30
+    RATE_LIMIT_OBSERVATION_SERVICE_WINDOW: int = 60
     RATE_LIMIT_REPORTS_READ_MAX: int = 30
     RATE_LIMIT_REPORTS_READ_WINDOW: int = 60
     RATE_LIMIT_REPORTS_EXPORT_MAX: int = 10
@@ -156,13 +182,19 @@ class Settings(BaseSettings):
     # Request Bounds
     MAX_REQUEST_BODY_BYTES: int = 1_048_576  # 1 MB default application-level limit
 
-    # Database parameters
+    # Database parameters & timeouts
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "queless_user"
     POSTGRES_PASSWORD: str = "queless_password"
     POSTGRES_DB: str = "queless_db"
     DATABASE_URL: str | None = None
+    DB_STATEMENT_TIMEOUT_MS: int = 15_000
+    DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: int = 30_000
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT_SECONDS: float = 10.0
+    DB_POOL_RECYCLE_SECONDS: int = 1800
 
     @field_validator("ENVIRONMENT")
     @classmethod
@@ -219,6 +251,20 @@ class Settings(BaseSettings):
             )
         if not 0.5 <= self.GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS <= 30.0:
             raise ValueError("GOOGLE_AUTH_VERIFY_TIMEOUT_SECONDS must be between 0.5 and 30.0.")
+        if not 1_000 <= self.DB_STATEMENT_TIMEOUT_MS <= 120_000:
+            raise ValueError("DB_STATEMENT_TIMEOUT_MS must be between 1000 and 120000 ms.")
+        if not 1_000 <= self.DB_IDLE_IN_TRANSACTION_TIMEOUT_MS <= 300_000:
+            raise ValueError(
+                "DB_IDLE_IN_TRANSACTION_TIMEOUT_MS must be between 1000 and 300000 ms."
+            )
+        if not 1 <= self.DB_POOL_SIZE <= 100:
+            raise ValueError("DB_POOL_SIZE must be between 1 and 100.")
+        if not 0 <= self.DB_MAX_OVERFLOW <= 100:
+            raise ValueError("DB_MAX_OVERFLOW must be between 0 and 100.")
+        if not 1.0 <= self.DB_POOL_TIMEOUT_SECONDS <= 60.0:
+            raise ValueError("DB_POOL_TIMEOUT_SECONDS must be between 1.0 and 60.0 seconds.")
+        if not 60 <= self.DB_POOL_RECYCLE_SECONDS <= 7200:
+            raise ValueError("DB_POOL_RECYCLE_SECONDS must be between 60 and 7200 seconds.")
 
         backend_clean = (self.RATE_LIMIT_BACKEND or "").strip().lower()
         if backend_clean not in {"memory", "valkey"}:
@@ -261,6 +307,26 @@ class Settings(BaseSettings):
             self.RATE_LIMIT_CSRF_WINDOW,
             self.RATE_LIMIT_REGISTER_MAX,
             self.RATE_LIMIT_REGISTER_WINDOW,
+            self.RATE_LIMIT_LOGOUT_MAX,
+            self.RATE_LIMIT_LOGOUT_WINDOW,
+            self.RATE_LIMIT_GOOGLE_CONFIG_MAX,
+            self.RATE_LIMIT_GOOGLE_CONFIG_WINDOW,
+            self.RATE_LIMIT_AUTH_ME_MAX,
+            self.RATE_LIMIT_AUTH_ME_WINDOW,
+            self.RATE_LIMIT_ADMIN_READ_MAX,
+            self.RATE_LIMIT_ADMIN_READ_WINDOW,
+            self.RATE_LIMIT_ADMIN_MUTATION_MAX,
+            self.RATE_LIMIT_ADMIN_MUTATION_WINDOW,
+            self.RATE_LIMIT_DIRECTORY_PUBLIC_MAX,
+            self.RATE_LIMIT_DIRECTORY_PUBLIC_WINDOW,
+            self.RATE_LIMIT_DIRECTORY_SEARCH_MAX,
+            self.RATE_LIMIT_DIRECTORY_SEARCH_WINDOW,
+            self.RATE_LIMIT_OPERATOR_READ_MAX,
+            self.RATE_LIMIT_OPERATOR_READ_WINDOW,
+            self.RATE_LIMIT_OPERATOR_QUEUE_MUTATION_MAX,
+            self.RATE_LIMIT_OPERATOR_QUEUE_MUTATION_WINDOW,
+            self.RATE_LIMIT_OPERATIONS_MUTATION_MAX,
+            self.RATE_LIMIT_OPERATIONS_MUTATION_WINDOW,
             self.RATE_LIMIT_CHECKIN_MAX,
             self.RATE_LIMIT_CHECKIN_WINDOW,
             self.RATE_LIMIT_CHECKIN_IP_MAX,
@@ -275,6 +341,12 @@ class Settings(BaseSettings):
             self.RATE_LIMIT_VISIT_PLAN_WINDOW,
             self.RATE_LIMIT_OBSERVATION_MAX,
             self.RATE_LIMIT_OBSERVATION_WINDOW,
+            self.RATE_LIMIT_OBSERVATION_IP_MAX,
+            self.RATE_LIMIT_OBSERVATION_IP_WINDOW,
+            self.RATE_LIMIT_OBSERVATION_SERVICE_USER_MAX,
+            self.RATE_LIMIT_OBSERVATION_SERVICE_USER_WINDOW,
+            self.RATE_LIMIT_OBSERVATION_SERVICE_MAX,
+            self.RATE_LIMIT_OBSERVATION_SERVICE_WINDOW,
             self.RATE_LIMIT_REPORTS_READ_MAX,
             self.RATE_LIMIT_REPORTS_READ_WINDOW,
             self.RATE_LIMIT_REPORTS_EXPORT_MAX,

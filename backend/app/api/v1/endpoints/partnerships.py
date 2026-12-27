@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
-from app.core.rate_limit import enforce_authenticated_rate_limit, rate_limit_operations_mutation
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_admin_read,
+    rate_limit_operations_mutation,
+)
 from app.db.session import get_db
 from app.domain.models import User
 from app.schemas.directory import PaginatedResponse
@@ -41,6 +45,7 @@ async def list_partnership_applications(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[PartnershipApplicationListItem]:
     """List partnership applications across facilities with facility context (Admin only)."""
+    await enforce_authenticated_rate_limit(_current_admin.id, rate_limit_admin_read)
     svc = PartnershipService(db)
     return await svc.list_applications(
         status_filter=status_filter,
@@ -78,6 +83,7 @@ async def list_facility_applications(
     _current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> list[PartnershipApplicationResponse]:
     """List partnership applications recorded for a facility (Admin only)."""
+    await enforce_authenticated_rate_limit(_current_admin.id, rate_limit_admin_read)
     svc = PartnershipService(db)
     rows = await svc.list_applications_for_facility(facility_id)
     return [PartnershipApplicationResponse.model_validate(r) for r in rows]
@@ -129,6 +135,7 @@ async def get_facility_operational_readiness(
     _current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> PartnershipReadinessResponse:
     """Evaluate authoritative operational readiness (never auto-activates a partnership)."""
+    await enforce_authenticated_rate_limit(_current_admin.id, rate_limit_admin_read)
     svc = PartnershipService(db)
     return await svc.evaluate_readiness(facility_id)
 

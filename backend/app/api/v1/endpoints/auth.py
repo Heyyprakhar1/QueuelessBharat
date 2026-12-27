@@ -15,8 +15,14 @@ from app.api.deps import bearer_scheme, get_current_admin, get_current_user
 from app.core.config import get_settings
 from app.core.rate_limit import (
     clear_login_failures,
+    enforce_authenticated_rate_limit,
+    enforce_best_effort_logout_rate_limit,
+    rate_limit_admin_mutation,
+    rate_limit_admin_read,
     rate_limit_auth_csrf,
+    rate_limit_auth_google_config,
     rate_limit_auth_login,
+    rate_limit_auth_me,
     rate_limit_auth_refresh,
     rate_limit_auth_register,
     reserve_login_attempt,
@@ -296,6 +302,7 @@ async def get_csrf_token(request: Request, response: Response) -> CsrfTokenRespo
     "/google/config",
     response_model=GoogleAuthConfigResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_auth_google_config)],
 )
 async def google_auth_config() -> GoogleAuthConfigResponse:
     """Returns Google client configuration status for frontend client initialization."""
@@ -452,6 +459,7 @@ async def create_privileged_user(
     """Administrator-only workflow for provisioning privileged or scoped accounts
     (OPERATOR, ADMIN).
     """
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     auth_svc = AuthService(db)
     try:
         user = await auth_svc.create_privileged_user(data)
@@ -485,6 +493,7 @@ async def list_users(
     is_active: bool | None = None,
 ) -> list[UserResponse]:
     """Administrator-only: list all registered identities, optionally filtered by active status."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     auth_svc = AuthService(db)
     users = await auth_svc.list_users(is_active=is_active)
     return [UserResponse.model_validate(u) for u in users]
@@ -502,6 +511,7 @@ async def activate_user(
     data: AdminActivateUserRequest | None = None,
 ) -> UserResponse:
     """Administrator-only: approve/activate a pending staff or inactive user account."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     if current_admin.id == user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -661,6 +671,7 @@ async def get_me(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> UserResponse:
     """Retrieve identity profile of current authenticated user."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_auth_me)
     return UserResponse.model_validate(current_user)
 
 
@@ -668,7 +679,10 @@ async def get_me(
     "/logout",
     response_model=LogoutResponse,
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(_require_trusted_origin_for_mutation)],
+    dependencies=[
+        Depends(enforce_best_effort_logout_rate_limit),
+        Depends(_require_trusted_origin_for_mutation),
+    ],
 )
 async def logout(
     request: Request,

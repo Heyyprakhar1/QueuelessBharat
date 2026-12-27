@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_operator
-from app.core.rate_limit import enforce_authenticated_rate_limit, rate_limit_operations_mutation
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_operations_mutation,
+    rate_limit_operator_read,
+)
 from app.db.session import get_db
 from app.domain.models import User
 from app.schemas.counter import CounterResponse
@@ -40,6 +44,7 @@ async def get_my_operational_scope(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> OperatorScopeResponse:
     """Return authenticated staff member's authoritative facility memberships and role scope."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.get_operator_scope(actor=current_user)
 
@@ -54,6 +59,7 @@ async def get_facility_operational_summary(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> FacilityOperationalSummaryResponse:
     """Return verified backend-derived facility summary scoped to caller permissions."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.get_facility_summary(facility_id=facility_id, actor=current_user)
 
@@ -68,6 +74,7 @@ async def list_facility_operational_services(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> list[FacilityServiceSummaryItem]:
     """List authorized facility services with verified operational counts."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.list_facility_services(facility_id=facility_id, actor=current_user)
 
@@ -82,6 +89,7 @@ async def list_facility_operational_counters(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> list[FacilityCounterSummaryItem]:
     """List authorized counters with operator assignment and active session occupancy."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.list_facility_counters(facility_id=facility_id, actor=current_user)
 
@@ -96,6 +104,7 @@ async def get_facility_operational_readiness_scoped(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> PartnershipReadinessResponse:
     """Return operational readiness checklist scoped to ADMIN or FACILITY_MANAGER."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.get_facility_readiness_summary(facility_id=facility_id, actor=current_user)
 
@@ -157,6 +166,7 @@ async def get_facility_operational_settings(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> FacilityOperationalSettingsResponse:
     """Read facility operational settings (ADMIN or FACILITY_MANAGER)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = OperationsService(db)
     return await svc.get_facility_settings(facility_id=facility_id, actor=current_user)
 

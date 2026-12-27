@@ -739,6 +739,37 @@ def _resolve_scope_limits(
         "auth_refresh": (settings.RATE_LIMIT_REFRESH_MAX, settings.RATE_LIMIT_REFRESH_WINDOW),
         "auth_csrf": (settings.RATE_LIMIT_CSRF_MAX, settings.RATE_LIMIT_CSRF_WINDOW),
         "auth_register": (settings.RATE_LIMIT_REGISTER_MAX, settings.RATE_LIMIT_REGISTER_WINDOW),
+        "auth_logout": (settings.RATE_LIMIT_LOGOUT_MAX, settings.RATE_LIMIT_LOGOUT_WINDOW),
+        "auth_google_config": (
+            settings.RATE_LIMIT_GOOGLE_CONFIG_MAX,
+            settings.RATE_LIMIT_GOOGLE_CONFIG_WINDOW,
+        ),
+        "auth_me": (settings.RATE_LIMIT_AUTH_ME_MAX, settings.RATE_LIMIT_AUTH_ME_WINDOW),
+        "admin_read": (settings.RATE_LIMIT_ADMIN_READ_MAX, settings.RATE_LIMIT_ADMIN_READ_WINDOW),
+        "admin_mutation": (
+            settings.RATE_LIMIT_ADMIN_MUTATION_MAX,
+            settings.RATE_LIMIT_ADMIN_MUTATION_WINDOW,
+        ),
+        "directory_public": (
+            settings.RATE_LIMIT_DIRECTORY_PUBLIC_MAX,
+            settings.RATE_LIMIT_DIRECTORY_PUBLIC_WINDOW,
+        ),
+        "directory_search": (
+            settings.RATE_LIMIT_DIRECTORY_SEARCH_MAX,
+            settings.RATE_LIMIT_DIRECTORY_SEARCH_WINDOW,
+        ),
+        "operator_read": (
+            settings.RATE_LIMIT_OPERATOR_READ_MAX,
+            settings.RATE_LIMIT_OPERATOR_READ_WINDOW,
+        ),
+        "operator_queue_mutation": (
+            settings.RATE_LIMIT_OPERATOR_QUEUE_MUTATION_MAX,
+            settings.RATE_LIMIT_OPERATOR_QUEUE_MUTATION_WINDOW,
+        ),
+        "operations_mutation": (
+            settings.RATE_LIMIT_OPERATIONS_MUTATION_MAX,
+            settings.RATE_LIMIT_OPERATIONS_MUTATION_WINDOW,
+        ),
         "queue_checkin": (settings.RATE_LIMIT_CHECKIN_MAX, settings.RATE_LIMIT_CHECKIN_WINDOW),
         "queue_checkin_ip": (
             settings.RATE_LIMIT_CHECKIN_IP_MAX,
@@ -760,6 +791,18 @@ def _resolve_scope_limits(
         "observation": (
             settings.RATE_LIMIT_OBSERVATION_MAX,
             settings.RATE_LIMIT_OBSERVATION_WINDOW,
+        ),
+        "observation_ip": (
+            settings.RATE_LIMIT_OBSERVATION_IP_MAX,
+            settings.RATE_LIMIT_OBSERVATION_IP_WINDOW,
+        ),
+        "observation_service_user": (
+            settings.RATE_LIMIT_OBSERVATION_SERVICE_USER_MAX,
+            settings.RATE_LIMIT_OBSERVATION_SERVICE_USER_WINDOW,
+        ),
+        "observation_service": (
+            settings.RATE_LIMIT_OBSERVATION_SERVICE_MAX,
+            settings.RATE_LIMIT_OBSERVATION_SERVICE_WINDOW,
         ),
         "reports_read": (
             settings.RATE_LIMIT_REPORTS_READ_MAX,
@@ -926,6 +969,63 @@ async def enforce_authenticated_rate_limit(
     await limiter._enforce_key(key, settings)
 
 
+async def enforce_scoped_rate_limit(
+    bucket_suffix: str,
+    limiter: SlidingWindowRateLimiter,
+) -> None:
+    """Enforces a custom scoped quota (e.g., per-service or per-(service, user))."""
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    key = f"{limiter.scope}:{bucket_suffix}"
+    await limiter._enforce_key(key, settings)
+
+
+async def enforce_best_effort_logout_rate_limit(request: Request) -> None:
+    """Rate-limits logout attempts without EVER blocking session revocation on Valkey outage.
+
+    Always falls back to the bounded process-local store if Valkey is unavailable — even
+    when RATE_LIMIT_FAIL_CLOSED_PUBLIC=True — so users can revoke sessions cleanly.
+    """
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    ip = resolve_client_ip(request)
+    key = f"auth_logout:{ip}"
+    max_requests, window_seconds = _resolve_scope_limits(
+        "auth_logout",
+        settings.RATE_LIMIT_LOGOUT_MAX,
+        settings.RATE_LIMIT_LOGOUT_WINDOW,
+        settings,
+    )
+    store = get_rate_limit_store()
+    try:
+        result = await store.consume(key, max_requests, window_seconds)
+    except RateLimitBackendUnavailableError as exc:
+        logger.warning(
+            "rate_limit_backend_unavailable",
+            scope="auth_logout",
+            fail_mode="best_effort_local_fallback",
+            error=str(exc),
+        )
+        fallback_store = get_fallback_rate_limit_store()
+        try:
+            result = await fallback_store.consume(key, max_requests, window_seconds)
+        except RateLimitBackendUnavailableError:
+            # Never block explicit logout/session revocation due to fallback saturation.
+            return
+
+    if not result.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Rate limit exceeded for auth_logout. "
+                f"Please retry in {result.retry_after} seconds."
+            ),
+            headers={"Retry-After": str(result.retry_after)},
+        )
+
+
 def _login_failure_key(request: Request, account_identifier: str) -> str:
     ip = resolve_client_ip(request)
     acct_hash = hash_account_identifier(account_identifier)
@@ -1078,9 +1178,30 @@ rate_limit_queue_checkin_ip = SlidingWindowRateLimiter(
     max_requests=100, window_seconds=60, scope="queue_checkin_ip", fail_closed=True
 )
 rate_limit_observation = SlidingWindowRateLimiter(
-    max_requests=15,
+    max_requests=10,
     window_seconds=60,
     scope="observation",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_observation_ip = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="observation_ip",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_observation_service_user = SlidingWindowRateLimiter(
+    max_requests=3,
+    window_seconds=300,
+    scope="observation_service_user",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_observation_service = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="observation_service",
     fail_closed=True,
     identity_mode="ip",
 )
@@ -1089,6 +1210,62 @@ rate_limit_operations_mutation = SlidingWindowRateLimiter(
     window_seconds=60,
     scope="operations_mutation",
     fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_operator_queue_mutation = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    scope="operator_queue_mutation",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_operator_read = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    scope="operator_read",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_admin_mutation = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="admin_mutation",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_admin_read = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="admin_read",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_auth_me = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="auth_me",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_auth_google_config = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="auth_google_config",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_directory_public = SlidingWindowRateLimiter(
+    max_requests=120,
+    window_seconds=60,
+    scope="directory_public",
+    fail_closed=False,
+    identity_mode="ip",
+)
+rate_limit_directory_search = SlidingWindowRateLimiter(
+    max_requests=60,
+    window_seconds=60,
+    scope="directory_search",
+    fail_closed=False,
     identity_mode="ip",
 )
 rate_limit_reports_read = SlidingWindowRateLimiter(
@@ -1154,15 +1331,17 @@ async def enforce_display_board_rate_limit(
     if not settings.RATE_LIMIT_ENABLED:
         return
     ip = resolve_client_ip(request)
-    await rate_limit_display_board_ip._enforce_key(f"display_board_ip:{ip}", settings)
-    if token_hash_prefix:
-        await rate_limit_display_board_token._enforce_key(
-            f"display_board_token:{token_hash_prefix}", settings
-        )
-    else:
+    # L-08: Malformed/missing tokens consume ONLY the tighter invalid-IP bucket so invalid
+    # probing never exhausts valid waiting-room screens' shared NAT `display_board_ip` budget.
+    if not token_hash_prefix:
         await rate_limit_display_board_invalid_ip._enforce_key(
             f"display_board_invalid_ip:{ip}", settings
         )
+        return
+    await rate_limit_display_board_ip._enforce_key(f"display_board_ip:{ip}", settings)
+    await rate_limit_display_board_token._enforce_key(
+        f"display_board_token:{token_hash_prefix}", settings
+    )
 
 
 async def enforce_display_invalid_credential_rate_limit(request: Request) -> None:

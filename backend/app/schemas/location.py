@@ -27,8 +27,8 @@ class LocationCreate(BaseModel):
     city: str = Field(..., min_length=1, max_length=100)
     state: str = Field(..., min_length=1, max_length=100)
     timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=50)
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     status: LocationStatus = LocationStatus.ACTIVE
     ownership_type: FacilityOwnership = FacilityOwnership.UNKNOWN
     data_provenance: DataProvenance = DataProvenance.UNVERIFIED

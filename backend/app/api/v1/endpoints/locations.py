@@ -7,6 +7,11 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_admin_mutation,
+    rate_limit_directory_public,
+)
 from app.db.session import get_db
 from app.domain.models import User
 from app.schemas.location import LocationCreate, LocationResponse
@@ -22,12 +27,17 @@ async def create_location(
     current_user: Annotated[User, Depends(get_current_admin)],
 ) -> LocationResponse:
     """Register a new physical public service institution (Admin only)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_admin_mutation)
     service = CatalogService(db)
     location = await service.create_location(data)
     return LocationResponse.model_validate(location)
 
 
-@router.get("/cities", response_model=list[str])
+@router.get(
+    "/cities",
+    response_model=list[str],
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def list_cities(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[str]:
@@ -36,7 +46,11 @@ async def list_cities(
     return await service.list_cities()
 
 
-@router.get("", response_model=list[LocationResponse])
+@router.get(
+    "",
+    response_model=list[LocationResponse],
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def list_locations(
     db: Annotated[AsyncSession, Depends(get_db)],
     city: Annotated[str | None, Query(description="Filter locations by city")] = None,
@@ -48,7 +62,11 @@ async def list_locations(
     return [LocationResponse.model_validate(loc) for loc in locations]
 
 
-@router.get("/{location_id}", response_model=LocationResponse)
+@router.get(
+    "/{location_id}",
+    response_model=LocationResponse,
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def get_location(
     location_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],

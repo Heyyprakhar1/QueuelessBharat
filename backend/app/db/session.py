@@ -18,6 +18,12 @@ is_testing = os.environ.get("TESTING", "").strip().lower() in ("true", "1", "yes
 engine_kwargs: dict = {
     "echo": False,
     "future": True,
+    "connect_args": {
+        "server_settings": {
+            "statement_timeout": str(settings.DB_STATEMENT_TIMEOUT_MS),
+            "idle_in_transaction_session_timeout": str(settings.DB_IDLE_IN_TRANSACTION_TIMEOUT_MS),
+        }
+    },
 }
 
 if is_testing:
@@ -26,10 +32,10 @@ else:
     engine_kwargs.update(
         {
             "pool_pre_ping": True,
-            "pool_size": 10,
-            "max_overflow": 20,
-            "pool_timeout": 10.0,
-            "pool_recycle": 1800,
+            "pool_size": settings.DB_POOL_SIZE,
+            "max_overflow": settings.DB_MAX_OVERFLOW,
+            "pool_timeout": settings.DB_POOL_TIMEOUT_SECONDS,
+            "pool_recycle": settings.DB_POOL_RECYCLE_SECONDS,
         }
     )
 

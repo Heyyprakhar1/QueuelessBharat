@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup uv for Python tooling
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
         with:
           enable-cache: true
           cache-dependency-glob: "backend/uv.lock"
@@ -44,7 +44,7 @@ jobs:
           uv run ruff format --check .
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
@@ -69,6 +69,61 @@ jobs:
         run: |
           cd frontend
           npm run build
+
+  # ============================================================================
+  # 1b. Security Gates: SAST, SCA & Secret Scanning (L-09)
+  # ============================================================================
+  security-scans:
+    name: SAST, SCA & Secret Scanning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (full history for secret scan)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret Scanning (Gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup uv for Python SAST
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Setup Python 3.12
+        run: uv python install 3.12
+
+      - name: Backend SAST (Bandit)
+        run: |
+          cd backend
+          uvx bandit -r app -ll -q
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
+
+      - name: Frontend SCA (npm audit)
+        run: |
+          cd frontend
+          npm audit --omit=dev --audit-level=high
+
+      - name: Filesystem Vulnerability, Secret & Misconfig Scan (Trivy)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace:ro" \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            fs --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --skip-dirs backend/.venv,frontend/node_modules,test-results,.git \
+            /workspace
 
   # ============================================================================
   # 2. Backend Automated Test Suite & Database Migration Validation
@@ -103,10 +158,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup uv for Python tooling
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
         with:
           enable-cache: true
           cache-dependency-glob: "backend/uv.lock"
@@ -173,10 +228,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup uv for Python tooling
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
         with:
           enable-cache: true
           cache-dependency-glob: "backend/uv.lock"
@@ -185,7 +240,7 @@ jobs:
         run: uv python install 3.12
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: "npm"
@@ -252,7 +307,7 @@ jobs:
 
       - name: Upload Playwright artifacts on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-artifacts
           path: |
@@ -271,14 +326,14 @@ jobs:
     needs: static-validation
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Validate Docker Compose specification
         run: |
           docker compose config
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Compute deterministic image tags
         id: vars
@@ -289,7 +344,7 @@ jobs:
           echo "commit_sha=${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Build Backend Docker Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: ./backend
           file: ./backend/Dockerfile
@@ -302,7 +357,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build Frontend Docker Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
@@ -335,15 +390,9 @@ jobs:
       - name: Run Trivy Vulnerability Scanner on Backend Image
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
             --format table \
             --severity HIGH,CRITICAL \
-            --ignore-unfixed \
-            --exit-code 0 \
-            queless-backend:${{ steps.vars.outputs.short_sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image \
-            --severity CRITICAL \
             --ignore-unfixed \
             --exit-code 1 \
             queless-backend:${{ steps.vars.outputs.short_sha }}
@@ -351,15 +400,9 @@ jobs:
       - name: Run Trivy Vulnerability Scanner on Frontend Image
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
             --format table \
             --severity HIGH,CRITICAL \
-            --ignore-unfixed \
-            --exit-code 0 \
-            queless-frontend:${{ steps.vars.outputs.short_sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:latest image \
-            --severity CRITICAL \
             --ignore-unfixed \
             --exit-code 1 \
             queless-frontend:${{ steps.vars.outputs.short_sha }}

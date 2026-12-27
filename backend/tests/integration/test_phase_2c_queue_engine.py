@@ -187,7 +187,11 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             city="NewYorkEST",
         )
 
-        # 1. Concurrent issuance of 8 tokens -> unique contiguous OPD-001..OPD-008
+        # 1. Concurrent issuance of 8 distinct citizen tokens -> unique contiguous OPD-001..OPD-008
+        citizens_ist = [
+            await make_user(f"ist-{i}-{uuid.uuid4().hex[:6]}@example.org", role=UserRole.CITIZEN)
+            for i in range(8)
+        ]
         responses = await asyncio.gather(
             *[
                 unauth_client.post(
@@ -196,7 +200,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
                         "service_id": fac_ist["svc"]["id"],
                         "idempotency_key": f"ci-{i}-{uuid.uuid4()}",
                     },
-                    headers=cit_hdrs,
+                    headers=citizens_ist[i][2],
                 )
                 for i in range(8)
             ]
@@ -207,12 +211,16 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         assert all(r.json()["token_is_legacy"] is False for r in responses)
 
         # 2. Cancelling OPD-001 does NOT renumber OPD-002..OPD-008
-        t1 = next(r.json() for r in responses if r.json()["token_code"] == "OPD-001")
-        t2 = next(r.json() for r in responses if r.json()["token_code"] == "OPD-002")
+        by_code = {
+            responses[i].json()["token_code"]: (responses[i].json(), citizens_ist[i][2])
+            for i in range(8)
+        }
+        t1, t1_hdrs = by_code["OPD-001"]
+        t2, t2_hdrs = by_code["OPD-002"]
         assert (
-            await unauth_client.post(f"/api/v1/queue/{t1['id']}/cancel", headers=cit_hdrs)
+            await unauth_client.post(f"/api/v1/queue/{t1['id']}/cancel", headers=t1_hdrs)
         ).status_code == 200
-        t2_after = (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=cit_hdrs)).json()
+        t2_after = (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=t2_hdrs)).json()
         assert t2_after["token_code"] == "OPD-002"
 
         # 3. Changing service metadata (name/token_prefix) does NOT alter issued token_code
@@ -223,7 +231,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         ).scalar_one()
         svc_obj.token_prefix = "NEWP"
         await db_session.commit()
-        t2_renamed = (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=cit_hdrs)).json()
+        t2_renamed = (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=t2_hdrs)).json()
         assert t2_renamed["token_code"] == "OPD-002"
 
         # 4. Different facility timezone allocates using its own local date
@@ -249,7 +257,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         await db_session.commit()
 
         # Verify yesterday's token code unchanged and STILL WAITING
-        assert (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=cit_hdrs)).json()[
+        assert (await unauth_client.get(f"/api/v1/queue/{t2['id']}", headers=t2_hdrs)).json()[
             "status"
         ] == "WAITING"
 
@@ -267,7 +275,10 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             unauth_client, adm_hdrs, db_session, make_user, city="LifecycleCity"
         )
 
-        # Check in 2 citizens
+        # Check in 2 distinct citizens
+        cit2_user, _, cit2_hdrs = await make_user(
+            f"lc2-{uuid.uuid4().hex[:6]}@example.org", role=UserRole.CITIZEN
+        )
         s1 = (
             await unauth_client.post(
                 "/api/v1/queue/check-in",
@@ -279,7 +290,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             await unauth_client.post(
                 "/api/v1/queue/check-in",
                 json={"service_id": F["svc"]["id"]},
-                headers=cit_hdrs,
+                headers=cit2_hdrs,
             )
         ).json()
 
@@ -381,7 +392,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         ).status_code == 200
         # IN_SERVICE cannot be cancelled
         assert (
-            await unauth_client.post(f"/api/v1/queue/{s2['id']}/cancel", headers=cit_hdrs)
+            await unauth_client.post(f"/api/v1/queue/{s2['id']}/cancel", headers=cit2_hdrs)
         ).status_code == 400
         comp = await unauth_client.post(f"/api/v1/queue/{s2['id']}/complete", headers=F["op1_hdrs"])
         assert comp.status_code == 200
@@ -407,7 +418,7 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             .all()
         )
         by_type = {e.event_type: e for e in events}
-        assert by_type["CHECKED_IN"].actor_user_id == cit_user.id
+        assert by_type["CHECKED_IN"].actor_user_id == cit2_user.id
         assert by_type["CALLED"].actor_user_id == F["op1"].id
         assert by_type["CALLED"].counter_id == uuid.UUID(F["cnt1"]["id"])
         assert by_type["CALLED"].previous_status == "WAITING"
@@ -429,16 +440,20 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             unauth_client, adm_hdrs, db_session, make_user, city="RaceCity"
         )
 
-        # Create 3 waiting sessions
+        # Create 3 distinct waiting citizen sessions
+        race_cits = [
+            await make_user(f"race-{i}-{uuid.uuid4().hex[:6]}@example.org", role=UserRole.CITIZEN)
+            for i in range(3)
+        ]
         sessions = [
             (
                 await unauth_client.post(
                     "/api/v1/queue/check-in",
                     json={"service_id": F["svc"]["id"]},
-                    headers=cit_hdrs,
+                    headers=race_cits[i][2],
                 )
             ).json()
-            for _ in range(3)
+            for i in range(3)
         ]
 
         # 1. Two operators concurrently calling the SAME specific participant -> one 200, one 400
@@ -494,9 +509,14 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         assert desk_mgr["active_session"] is None  # never misleads when 2 counters busy!
 
         # 5. Concurrent start vs cancel on CALLED session -> exactly one wins
+        owner_hdrs = next(
+            hdrs
+            for s, (_, _, hdrs) in zip(sessions, race_cits, strict=True)
+            if s["id"] == cn1.json()["id"]
+        )
         st_res, ca_res = await asyncio.gather(
             unauth_client.post(f"/api/v1/queue/{cn1.json()['id']}/start", headers=F["op1_hdrs"]),
-            unauth_client.post(f"/api/v1/queue/{cn1.json()['id']}/cancel", headers=cit_hdrs),
+            unauth_client.post(f"/api/v1/queue/{cn1.json()['id']}/cancel", headers=owner_hdrs),
         )
         assert sorted([st_res.status_code, ca_res.status_code]) == [200, 400]
 
@@ -545,8 +565,9 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         assert r1.json()["id"] == r2.json()["id"]
         assert r1.json()["token_code"] == r2.json()["token_code"]
 
-        # 2. Same user, same key, CONFLICTING payload -> 409 Conflict
-        conflict = await unauth_client.post(
+        # 2a. L-05: Citizen A supplying arbitrary label cannot mutate server-derived identity;
+        #     request safely replays the original token without impersonation.
+        citizen_label_ignored = await unauth_client.post(
             "/api/v1/queue/check-in",
             json={
                 "service_id": F["svc"]["id"],
@@ -554,6 +575,31 @@ class TestPhase2CTokensLifecycleAndConcurrency:
                 "idempotency_key": shared_key,
             },
             headers=cit_a_hdrs,
+        )
+        assert citizen_label_ignored.status_code == 201
+        assert citizen_label_ignored.json()["id"] == r1.json()["id"]
+        assert citizen_label_ignored.json()["user_id"] == r1.json()["user_id"]
+
+        # 2b. Same operator/admin walk-in actor, same key, CONFLICTING payload -> 409 Conflict
+        walkin_key = f"walkin-intent-{uuid.uuid4()}"
+        wk1 = await unauth_client.post(
+            "/api/v1/queue/check-in",
+            json={
+                "service_id": F["svc"]["id"],
+                "user_id": "Walk-in One",
+                "idempotency_key": walkin_key,
+            },
+            headers=adm_hdrs,
+        )
+        assert wk1.status_code == 201
+        conflict = await unauth_client.post(
+            "/api/v1/queue/check-in",
+            json={
+                "service_id": F["svc"]["id"],
+                "user_id": "Walk-in Two",
+                "idempotency_key": walkin_key,
+            },
+            headers=adm_hdrs,
         )
         assert conflict.status_code == 409
 
@@ -567,17 +613,18 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         assert cit_b_res.json()["id"] != r1.json()["id"]
 
         # 4. Safe retry after rolled-back/failed call (invalid service UUID -> key not consumed)
+        _, _, cit_c_hdrs = await make_user("idem.c@example.org", role=UserRole.CITIZEN)
         retry_key = f"retry-after-fail-{uuid.uuid4()}"
         bad_res = await unauth_client.post(
             "/api/v1/queue/check-in",
             json={"service_id": str(uuid.uuid4()), "idempotency_key": retry_key},
-            headers=cit_a_hdrs,
+            headers=cit_c_hdrs,
         )
         assert bad_res.status_code == 404
         ok_res = await unauth_client.post(
             "/api/v1/queue/check-in",
             json={"service_id": F["svc"]["id"], "idempotency_key": retry_key},
-            headers=cit_a_hdrs,
+            headers=cit_c_hdrs,
         )
         assert ok_res.status_code == 201
 
@@ -690,7 +737,13 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             unauth_client, adm_hdrs, db_session, make_user, city="AuditCity"
         )
 
-        # Check in 3 waiting citizens (s1 < s2 < s3)
+        # Check in 3 distinct waiting citizens (s1 < s2 < s3)
+        _, _, audit_c2_hdrs = await make_user(
+            f"audit2-{uuid.uuid4().hex[:6]}@example.org", role=UserRole.CITIZEN
+        )
+        _, _, audit_c3_hdrs = await make_user(
+            f"audit3-{uuid.uuid4().hex[:6]}@example.org", role=UserRole.CITIZEN
+        )
         s1 = (
             await unauth_client.post(
                 "/api/v1/queue/check-in",
@@ -702,14 +755,14 @@ class TestPhase2CTokensLifecycleAndConcurrency:
             await unauth_client.post(
                 "/api/v1/queue/check-in",
                 json={"service_id": F["svc"]["id"]},
-                headers=cit_hdrs,
+                headers=audit_c2_hdrs,
             )
         ).json()
         s3 = (
             await unauth_client.post(
                 "/api/v1/queue/check-in",
                 json={"service_id": F["svc"]["id"]},
-                headers=cit_hdrs,
+                headers=audit_c3_hdrs,
             )
         ).json()
 
@@ -777,7 +830,9 @@ class TestPhase2CTokensLifecycleAndConcurrency:
         assert retry_cn.status_code == 200
         assert retry_cn.json()["id"] == first_cn.json()["id"]
         # s3 must STILL be WAITING!
-        s3_state = (await unauth_client.get(f"/api/v1/queue/{s3['id']}", headers=cit_hdrs)).json()
+        s3_state = (
+            await unauth_client.get(f"/api/v1/queue/{s3['id']}", headers=audit_c3_hdrs)
+        ).json()
         assert s3_state["status"] == "WAITING"
 
         # 5. Revoked operator CANNOT replay their own prior successful idempotency key!

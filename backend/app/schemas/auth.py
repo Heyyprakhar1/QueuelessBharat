@@ -3,8 +3,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.security import validate_staff_password_strength
 from app.domain.enums import UserRole
 
 
@@ -17,6 +18,13 @@ class CitizenRegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="Minimum 8 characters")
     full_name: str = Field(..., min_length=1, max_length=255)
 
+    @field_validator("password")
+    @classmethod
+    def _no_bcrypt_truncation(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        return value
+
 
 class StaffRegisterRequest(BaseModel):
     """Payload for self-service staff account request.
@@ -27,13 +35,24 @@ class StaffRegisterRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     email: EmailStr
-    password: str = Field(..., min_length=8, max_length=128, description="Minimum 8 characters")
+    password: str = Field(
+        ...,
+        min_length=12,
+        max_length=128,
+        description="Minimum 12 characters with upper, lower, digit, and special symbol",
+    )
     full_name: str = Field(..., min_length=1, max_length=255)
     department_note: str | None = Field(
         default=None,
         max_length=500,
         description="Optional note describing facility or counter role",
     )
+
+    @field_validator("password")
+    @classmethod
+    def _validate_staff_pw(cls, value: str) -> str:
+        validate_staff_password_strength(value)
+        return value
 
 
 class CitizenAccessRequest(BaseModel):
@@ -50,7 +69,12 @@ class GoogleAuthRequest(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    id_token: str = Field(..., min_length=1, description="Google OpenID Connect ID token")
+    id_token: str = Field(
+        ...,
+        min_length=1,
+        max_length=8192,
+        description="Google OpenID Connect ID token",
+    )
 
 
 class GoogleAuthConfigResponse(BaseModel):
@@ -81,6 +105,14 @@ class AdminCreateUserRequest(BaseModel):
         description="Optional service assigned to operator for resource-level authorization",
     )
 
+    @model_validator(mode="after")
+    def _validate_role_password(self) -> "AdminCreateUserRequest":
+        if len(self.password.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        if self.role != UserRole.CITIZEN:
+            validate_staff_password_strength(self.password)
+        return self
+
 
 class AdminActivateUserRequest(BaseModel):
     """Payload for administrator approving and activating a staff account."""
@@ -101,7 +133,7 @@ class UserLoginRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     email: EmailStr
-    password: str = Field(..., min_length=1)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class UserResponse(BaseModel):

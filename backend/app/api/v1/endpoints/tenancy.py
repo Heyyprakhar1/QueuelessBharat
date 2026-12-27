@@ -7,6 +7,11 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_operator
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_operations_mutation,
+    rate_limit_operator_read,
+)
 from app.db.session import get_db
 from app.domain.models import User
 from app.schemas.directory import PaginatedResponse
@@ -37,6 +42,7 @@ async def list_facility_memberships(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[FacilityMembershipResponse]:
     """List memberships scoped strictly to `facility_id` (ADMIN or facility manager)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = TenancyService(db)
     return await svc.list_memberships(
         facility_id=facility_id,
@@ -59,6 +65,7 @@ async def create_facility_membership(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> FacilityMembershipResponse:
     """Grant a facility-scoped membership (never grants platform ADMIN or activates partners)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     svc = TenancyService(db)
     return await svc.create_membership(facility_id=facility_id, data=data, actor=current_user)
 
@@ -75,6 +82,7 @@ async def update_facility_membership(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> FacilityMembershipResponse:
     """Update a facility membership within strict least-privilege scope."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     svc = TenancyService(db)
     return await svc.update_membership(
         facility_id=facility_id,
@@ -96,6 +104,7 @@ async def revoke_facility_membership(
     data: FacilityMembershipRevokeRequest | None = None,
 ) -> FacilityMembershipResponse:
     """Non-destructively revoke a facility membership and release active counter assignments."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     svc = TenancyService(db)
     return await svc.revoke_membership(
         facility_id=facility_id,
@@ -118,6 +127,7 @@ async def list_counter_assignments(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[CounterAssignmentResponse]:
     """List counter assignments strictly scoped to `facility_id`."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     svc = TenancyService(db)
     return await svc.list_counter_assignments(
         facility_id=facility_id,
@@ -140,6 +150,7 @@ async def create_counter_assignment(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> CounterAssignmentResponse:
     """Bind an active facility membership to a single counter window (atomic, conflict-safe)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     svc = TenancyService(db)
     return await svc.create_counter_assignment(
         facility_id=facility_id, data=data, actor=current_user
@@ -158,6 +169,7 @@ async def release_counter_assignment(
     data: CounterAssignmentReleaseRequest | None = None,
 ) -> CounterAssignmentResponse:
     """Non-destructively release an active counter assignment."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     svc = TenancyService(db)
     return await svc.release_counter_assignment(
         facility_id=facility_id,

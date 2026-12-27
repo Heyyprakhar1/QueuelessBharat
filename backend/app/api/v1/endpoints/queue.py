@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_operator, get_current_user
 from app.core.rate_limit import (
     enforce_authenticated_rate_limit,
+    rate_limit_operator_queue_mutation,
+    rate_limit_operator_read,
     rate_limit_poll_session,
     rate_limit_poll_session_ip,
     rate_limit_queue_checkin,
@@ -118,6 +120,14 @@ async def _build_desk_response(
     )
 
 
+def _sanitize_participant_label(raw: str | None, fallback: str) -> str:
+    """Strips control characters and bounds displayable participant labels (L-05)."""
+    if not raw:
+        return fallback
+    cleaned = "".join(ch for ch in raw if ord(ch) >= 0x20 and ord(ch) != 0x7F).strip()
+    return cleaned[:100] if cleaned else fallback
+
+
 @router.post(
     "/check-in",
     response_model=QueueSessionResponse,
@@ -140,20 +150,22 @@ async def check_in(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Forbidden: Citizens cannot specify another user's identity",
                 )
-            if provided.lower() == current_user.email.lower():
-                bound_user_id = current_user.full_name or "Citizen Participant"
-            else:
-                bound_user_id = provided
-        else:
-            bound_user_id = current_user.full_name or "Citizen Participant"
+        # Always derive citizen display identity from authenticated server-side profile (L-05).
+        bound_user_id = _sanitize_participant_label(current_user.full_name, "Citizen Participant")
     elif current_user.role == UserRole.OPERATOR:
         access = AccessScopeService(db)
         await access.require_service_access(current_user, data.service_id)
-        bound_user_id = data.user_id or "Walk-in Participant"
+        bound_user_id = _sanitize_participant_label(data.user_id, "Walk-in Participant")
         bound_user_uuid = None
     else:  # Admin
-        bound_user_id = data.user_id or current_user.full_name or "Walk-in Participant"
-        bound_user_uuid = None if data.user_id else current_user.id
+        if data.user_id and data.user_id.strip():
+            bound_user_id = _sanitize_participant_label(data.user_id, "Walk-in Participant")
+            bound_user_uuid = None
+        else:
+            bound_user_id = _sanitize_participant_label(
+                current_user.full_name, "Walk-in Participant"
+            )
+            bound_user_uuid = current_user.id
 
     replay_holder: dict[str, Any] = {}
     service = QueueService(db)
@@ -175,6 +187,7 @@ async def list_waiting_sessions(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> list[QueueSessionResponse]:
     """List all waiting queue sessions for a service in FIFO order (Authorized staff/Admin)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     catalog = CatalogService(db)
     await catalog.get_service(service_id)
 
@@ -198,6 +211,7 @@ async def get_operator_desk(
     current_user: Annotated[User, Depends(get_current_operator)],
 ) -> OperatorDeskResponse:
     """Retrieve multi-counter operational desk status including waiting and active sessions."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     catalog = CatalogService(db)
     await catalog.get_service(service_id)
 
@@ -213,6 +227,7 @@ async def get_my_operator_desk(
     service_id: Annotated[uuid.UUID | None, Query(description="Service identifier")] = None,
 ) -> OperatorDeskResponse:
     """Retrieve operator desk state for current operator's authorized service."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_read)
     access = AccessScopeService(db)
     ctx: AccessContext | None = None
     if current_user.role == UserRole.OPERATOR:
@@ -243,6 +258,7 @@ async def call_next_participant(
     data: CallNextRequest | None = None,
 ) -> QueueSessionResponse | None:
     """Atomically call the next FIFO waiting participant to the authorized counter."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     counter_id = data.counter_id if data else None
     idempotency_key = data.idempotency_key if data else None
 
@@ -276,6 +292,7 @@ async def get_queue_session(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> QueueSessionResponse:
     """Retrieve details of an individual queue session with resource ownership check."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_poll_session)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     access = AccessScopeService(db)
@@ -312,6 +329,7 @@ async def call_queue_session(
     data: CallSessionRequest | None = None,
 ) -> QueueSessionResponse:
     """Reserve a specific WAITING participant at the operator's authorized counter (CALLED)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     counter_id = data.counter_id if data else None
@@ -351,6 +369,7 @@ async def recall_queue_session(
     data: RecallSessionRequest | None = None,
 ) -> QueueSessionResponse:
     """Return a CALLED participant back to WAITING under audited recall policy."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
 
@@ -384,6 +403,7 @@ async def start_service(
     data: StartServiceRequest | None = None,
 ) -> QueueSessionResponse:
     """Advance CALLED -> IN_SERVICE (WAITING -> IN_SERVICE restricted to dev/test sim)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     counter_id = data.counter_id if data else None
@@ -420,6 +440,7 @@ async def complete_service(
     data: CompleteServiceRequest | None = None,
 ) -> QueueSessionResponse:
     """Advance an active participant to COMPLETED (Authorized staff / Admin only)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     access = AccessScopeService(db)
@@ -451,6 +472,7 @@ async def mark_session_no_show(
     data: NoShowRequest | None = None,
 ) -> QueueSessionResponse:
     """Explicit operator-confirmed CALLED -> NO_SHOW transition (never auto-timer)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     access = AccessScopeService(db)
@@ -483,6 +505,7 @@ async def cancel_queue_session(
     data: CancelQueueRequest | None = None,
 ) -> QueueSessionResponse:
     """Cancel a WAITING or CALLED queue session (Owner Citizen / Authorized staff / Admin)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_operator_queue_mutation)
     service = QueueService(db)
     queue_session = await service.get_queue_session(session_id)
     access = AccessScopeService(db)

@@ -73,7 +73,7 @@ async function setupIsolatedServiceWithOperator(request: any, name: string) {
   })
 
   const opEmail = `op.desk.${svc.id.slice(0, 8)}@queless.gov.in`
-  const opPass = 'queuelessbharat'
+  const opPass = 'StrongOpPass!2026'
   await request.post(`${BACKEND_URL}/api/v1/auth/admin/users`, {
     headers: { Authorization: `Bearer ${adminToken}` },
     data: {

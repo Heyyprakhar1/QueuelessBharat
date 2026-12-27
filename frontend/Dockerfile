@@ -35,8 +35,9 @@ LABEL org.opencontainers.image.authors="Prakhar Srivastava <srivprak0106@gmail.c
 # Patch base OS packages and remove default boilerplate
 RUN apk --no-cache upgrade && rm -rf /usr/share/nginx/html/*
 
-# Copy custom Nginx configuration
+# Copy custom Nginx configuration and shared security-header snippet
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx-security-headers.conf /etc/nginx/snippets/qb-security-headers.conf
 
 # Copy compiled static assets from builder
 COPY --from=builder /app/dist /usr/share/nginx/html

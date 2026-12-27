@@ -1,13 +1,17 @@
 """QueuelessBharat backend application entrypoint."""
 
 import json
+import math
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from starlette.datastructures import Headers, MutableHeaders
 
 from app.api.router import api_router
@@ -299,19 +303,56 @@ class RequestBodyLimitMiddleware:
         )
 
 
-_CSP_POLICY = (
+# Strict CSP for pure JSON API responses (default everywhere and always in production).
+_API_CSP_POLICY = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none';"
+
+# Relaxed CSP scoped strictly to non-production interactive API documentation routes.
+_DOCS_CSP_POLICY = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com; "
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com; "
-    "img-src 'self' data: https://fastapi.tiangolo.com https://*.googleusercontent.com; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
     "font-src 'self' data:; "
-    "connect-src 'self' http: https: ws: wss:; "
-    "frame-src 'self' https://accounts.google.com; "
+    "connect-src 'self'; "
     "frame-ancestors 'none'; "
     "object-src 'none'; "
     "base-uri 'self'; "
     "form-action 'self';"
 )
+
+
+def _sanitize_validation_value(value: Any) -> Any:
+    """Recursively replaces non-finite floats (NaN/Inf) and binary values for safe JSON errors."""
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            return "<non-finite float>"
+        return value
+    if isinstance(value, bytes | bytearray):
+        return "<binary>"
+    if isinstance(value, dict):
+        return {str(k): _sanitize_validation_value(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_sanitize_validation_value(v) for v in value]
+    if isinstance(value, str | int | bool) or value is None:
+        return value
+    return sanitize_sensitive_text(str(value))
+
+
+def _sanitize_validation_errors(errors: list[Any]) -> list[dict[str, Any]]:
+    sanitized: list[dict[str, Any]] = []
+    for err in errors:
+        if not isinstance(err, dict):
+            continue
+        item: dict[str, Any] = {}
+        for key in ("type", "loc", "msg"):
+            if key in err:
+                item[key] = _sanitize_validation_value(err[key])
+        if "input" in err:
+            inp = err["input"]
+            if isinstance(inp, float) and (math.isnan(inp) or math.isinf(inp)):
+                item["input"] = "<non-finite float>"
+        sanitized.append(item)
+    return sanitized
 
 
 class SecurityHeadersMiddleware:
@@ -341,8 +382,21 @@ class SecurityHeadersMiddleware:
             and (scheme == "https" or is_trusted_https)
         )
         req_path = str(scope.get("path", ""))
-        auth_prefix = f"{current_settings.API_V1_STR.rstrip('/')}/auth"
-        is_auth_route = req_path == auth_prefix or req_path.startswith(f"{auth_prefix}/")
+        api_prefix = current_settings.API_V1_STR.rstrip("/")
+        auth_prefix = f"{api_prefix}/auth"
+        display_prefix = f"{api_prefix}/display"
+        is_no_store_route = (
+            req_path == auth_prefix
+            or req_path.startswith(f"{auth_prefix}/")
+            or req_path == display_prefix
+            or req_path.startswith(f"{display_prefix}/")
+        )
+        docs_paths = {f"{api_prefix}/docs", f"{api_prefix}/redoc", "/docs"}
+        csp_policy = (
+            _DOCS_CSP_POLICY
+            if current_settings.ENVIRONMENT != "production" and req_path in docs_paths
+            else _API_CSP_POLICY
+        )
 
         async def send_with_security_headers(message: Any) -> None:
             if message.get("type") == "http.response.start":
@@ -350,10 +404,10 @@ class SecurityHeadersMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-                headers["Content-Security-Policy"] = _CSP_POLICY
+                headers["Content-Security-Policy"] = csp_policy
                 headers["X-XSS-Protection"] = "0"
                 headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-                if is_auth_route:
+                if is_no_store_route:
                     headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
                     headers["Pragma"] = "no-cache"
                     headers["Expires"] = "0"
@@ -416,7 +470,18 @@ app.add_middleware(
     allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=[
+        "Accept",
+        "Accept-Language",
+        "Authorization",
+        "Cache-Control",
+        "Content-Type",
+        "Idempotency-Key",
+        "Pragma",
+        "X-CSRF-Token",
+        "X-Display-Token",
+        "X-Request-ID",
+    ],
     expose_headers=["Content-Disposition", "Retry-After"],
 )
 app.add_middleware(LoggingMiddleware)
@@ -489,6 +554,77 @@ async def domain_error_handler(request: Request, exc: DomainError) -> JSONRespon
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content={"detail": exc.message},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Returns strict RFC-compliant JSON 422 errors, safely sanitizing NaN/Infinity floats."""
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": _sanitize_validation_errors(list(exc.errors()))},
+    )
+
+
+@app.exception_handler(SATimeoutError)
+async def db_pool_timeout_handler(request: Request, exc: SATimeoutError) -> JSONResponse:
+    """Controlled 503 response when the SQLAlchemy connection pool is exhausted."""
+    logger.warning(
+        "database_pool_timeout",
+        path=request.url.path,
+        method=request.method,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Database capacity temporarily unavailable. Please retry shortly."},
+        headers={"Retry-After": "5"},
+    )
+
+
+@app.exception_handler(DBAPIError)
+async def db_api_error_handler(request: Request, exc: DBAPIError) -> JSONResponse:
+    """Maps PostgreSQL timeout SQLSTATEs to controlled 504/503 without leaking SQL details."""
+    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None) or getattr(
+        getattr(exc, "orig", None), "pgcode", None
+    )
+    if sqlstate == "57014":
+        logger.warning(
+            "database_statement_timeout",
+            path=request.url.path,
+            method=request.method,
+            sqlstate=sqlstate,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={"detail": "The request exceeded the database execution time limit."},
+            headers={"Retry-After": "5"},
+        )
+    if sqlstate == "25P03":
+        logger.warning(
+            "database_idle_tx_timeout",
+            path=request.url.path,
+            method=request.method,
+            sqlstate=sqlstate,
+        )
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Database session timed out. Please retry your request."},
+            headers={"Retry-After": "5"},
+        )
+    sanitized_error = sanitize_sensitive_text(str(exc))
+    logger.error(
+        "unhandled_db_error",
+        path=request.url.path,
+        method=request.method,
+        sqlstate=sqlstate,
+        error=sanitized_error,
+        exc_info=True,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An internal server error occurred. Please try again later."},
     )
 
 

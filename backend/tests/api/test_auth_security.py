@@ -78,7 +78,9 @@ class TestAuthenticationSecurity:
             },
         )
         assert dup_resp.status_code == 409
-        assert "already exists" in dup_resp.json()["detail"]
+        # L-01: generic error must not echo the email address or reveal account details
+        assert "unable to complete registration" in dup_resp.json()["detail"].lower()
+        assert "ravi.sharma@example.com" not in dup_resp.json()["detail"].lower()
 
     async def test_invalid_login_credentials(self, client: httpx.AsyncClient, make_user):
         """Verifies wrong password or nonexistent user returns 401 Unauthorized."""
@@ -747,6 +749,14 @@ class TestResourceLevelAuthorizationBOLA:
         assert valid_omit_ticket["user_uuid"] == str(user_b.id)
         assert valid_omit_ticket["user_id"] == user_b.full_name
 
+        # M-01: cancel active session before rejoining the same service
+        assert (
+            await client.post(
+                f"/api/v1/queue/{valid_omit_ticket['id']}/cancel",
+                headers=hdrs_b,
+            )
+        ).status_code == 200
+
         # Citizen B checks in supplying their own email -> 201 Created; resolves to display name
         valid_self_resp = await client.post(
             "/api/v1/queue/check-in",
@@ -758,7 +768,15 @@ class TestResourceLevelAuthorizationBOLA:
         assert valid_self_ticket["user_uuid"] == str(user_b.id)
         assert valid_self_ticket["user_id"] == user_b.full_name
 
-        # Citizen B checks in supplying custom participant name -> 201 Created
+        assert (
+            await client.post(
+                f"/api/v1/queue/{valid_self_ticket['id']}/cancel",
+                headers=hdrs_b,
+            )
+        ).status_code == 200
+
+        # Citizen B checks in supplying arbitrary custom name -> 201 Created;
+        # L-05: server ignores arbitrary label and binds authenticated full_name.
         valid_name_resp = await client.post(
             "/api/v1/queue/check-in",
             json={"service_id": svc["id"], "user_id": "Custom Participant Name"},
@@ -767,7 +785,7 @@ class TestResourceLevelAuthorizationBOLA:
         assert valid_name_resp.status_code == 201
         valid_name_ticket = valid_name_resp.json()
         assert valid_name_ticket["user_uuid"] == str(user_b.id)
-        assert valid_name_ticket["user_id"] == "Custom Participant Name"
+        assert valid_name_ticket["user_id"] == user_b.full_name
 
     async def test_cross_account_session_access_denied(
         self, client: httpx.AsyncClient, admin_auth, make_user, db_session
@@ -824,9 +842,17 @@ class TestResourceLevelAuthorizationBOLA:
         assert "not authorized" in bob_cancel.json()["detail"].lower()
 
         # Even if a record has user_uuid=user_a.id and user_id=user_b.email in DB,
-        # user_b cannot access it because user_uuid belongs to user_a
+        # user_b cannot access it because user_uuid belongs to user_a.
+        # Use a second service so M-01 per-service active citizen uniqueness is preserved.
+        svc_forged = (
+            await client.post(
+                "/api/v1/services",
+                json={"location_id": loc["id"], "name": "Water Bill"},
+                headers=admin_hdrs,
+            )
+        ).json()
         forged_session = QueueSession(
-            service_id=uuid.UUID(svc["id"]),
+            service_id=uuid.UUID(svc_forged["id"]),
             user_id=user_b.email,
             user_uuid=user_a.id,
             token_code="FRG-001",
@@ -1414,9 +1440,10 @@ class TestResourceLevelAuthorizationBOLA:
             )
         ).json()
 
-        # Simulate legacy/forged record where user_uuid belongs to Alice, but user_id is Bob's email
+        # Legacy/forged record: user_uuid belongs to Alice, user_id is Bob's email.
+        # Placed on svc_b to respect M-01 single active session per (service, user_uuid).
         db_forged = QueueSession(
-            service_id=uuid.UUID(svc_a["id"]),
+            service_id=uuid.UUID(svc_b["id"]),
             user_id=user_b.email,
             user_uuid=user_a.id,
             token_code="FRG-002",

@@ -368,8 +368,8 @@ async def test_suspension_blocks_new_admissions_and_drains_safely(
 
     c2 = await client.post(
         "/api/v1/queue/check-in",
-        headers=cit_hdr,
-        json={"service_id": str(svc.id), "idempotency_key": "sus-c2"},
+        headers=op_hdr,
+        json={"service_id": str(svc.id), "user_id": "Walk-in 2", "idempotency_key": "sus-c2"},
     )
     assert c2.status_code == 201
     s2_id = c2.json()["id"]
@@ -434,11 +434,11 @@ async def test_suspension_blocks_new_admissions_and_drains_safely(
     ).status_code == 403
 
     # Existing sessions are preserved: citizen can view & cancel s2; operator can complete s1
-    assert (await client.get(f"/api/v1/queue/{s2_id}/status", headers=cit_hdr)).status_code == 200
+    assert (await client.get(f"/api/v1/queue/{s2_id}/status", headers=op_hdr)).status_code == 200
     assert (
         await client.post(
             f"/api/v1/queue/{s2_id}/cancel",
-            headers=cit_hdr,
+            headers=op_hdr,
             json={"reason": "Leaving early", "idempotency_key": "sus-cancel-s2"},
         )
     ).status_code == 200
@@ -889,8 +889,8 @@ async def test_cleanup_idempotency_retention_safety(
     )
     c_b = await client.post(
         "/api/v1/queue/check-in",
-        headers=cit_hdr,
-        json={"service_id": str(svc.id), "idempotency_key": "idem-cn-b"},
+        headers=actor_hdr,
+        json={"service_id": str(svc.id), "user_id": "Walk-in B", "idempotency_key": "idem-cn-b"},
     )
     assert c_a.status_code == 201 and c_b.status_code == 201
 
@@ -909,7 +909,7 @@ async def test_cleanup_idempotency_retention_safety(
     assert cn1.json()["id"] == str(s_wait.id)
     assert cn2.json()["id"] == str(s_wait.id)
     s_a_after = await client.get(f"/api/v1/queue/{c_a.json()['id']}", headers=cit_hdr)
-    s_b_after = await client.get(f"/api/v1/queue/{c_b.json()['id']}", headers=cit_hdr)
+    s_b_after = await client.get(f"/api/v1/queue/{c_b.json()['id']}", headers=actor_hdr)
     assert s_a_after.json()["status"] == "WAITING"
     assert s_b_after.json()["status"] == "WAITING"
 
@@ -1136,8 +1136,8 @@ async def test_called_and_in_service_handoff_operator_lifecycle_and_history(
     )
     chk2 = await client.post(
         "/api/v1/queue/check-in",
-        headers=cit_hdr,
-        json={"service_id": str(svc.id), "idempotency_key": "hl-c2"},
+        headers=op1_hdr,
+        json={"service_id": str(svc.id), "user_id": "Walk-in H2", "idempotency_key": "hl-c2"},
     )
     assert chk1.status_code == 201 and chk2.status_code == 201
     s1_id, s2_id = chk1.json()["id"], chk2.json()["id"]
@@ -1633,9 +1633,7 @@ async def test_operations_rate_limiting_real_valkey_and_fail_closed(
     monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
     set_rate_limit_store(valkey_store)
 
-    from app.core import rate_limit as rl_mod
-
-    monkeypatch.setattr(rl_mod.rate_limit_operations_mutation, "max_requests", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_OPERATIONS_MUTATION_MAX", 2)
 
     try:
         r1 = await client.patch(

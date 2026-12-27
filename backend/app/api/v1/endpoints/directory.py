@@ -7,6 +7,13 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
+from app.core.rate_limit import (
+    enforce_authenticated_rate_limit,
+    rate_limit_admin_mutation,
+    rate_limit_admin_read,
+    rate_limit_directory_public,
+    rate_limit_directory_search,
+)
 from app.db.session import get_db
 from app.domain.enums import (
     DataProvenance,
@@ -42,7 +49,11 @@ admin_router = APIRouter(prefix="/admin/directory", tags=["Admin Directory"])
 # ----------------------------------------------------------------------
 # Public Citizen Directory Endpoints
 # ----------------------------------------------------------------------
-@public_router.get("/cities", response_model=list[DirectoryCitySummary])
+@public_router.get(
+    "/cities",
+    response_model=list[DirectoryCitySummary],
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def list_directory_cities(
     db: Annotated[AsyncSession, Depends(get_db)],
     include_simulated: Annotated[
@@ -55,7 +66,11 @@ async def list_directory_cities(
     return await service.list_public_cities(include_simulated=include_simulated)
 
 
-@public_router.get("/facilities", response_model=PaginatedResponse[DirectoryFacilityPublic])
+@public_router.get(
+    "/facilities",
+    response_model=PaginatedResponse[DirectoryFacilityPublic],
+    dependencies=[Depends(rate_limit_directory_search)],
+)
 async def list_directory_facilities(
     db: Annotated[AsyncSession, Depends(get_db)],
     city: Annotated[str | None, Query(max_length=100)] = None,
@@ -91,7 +106,11 @@ async def list_directory_facilities(
     )
 
 
-@public_router.get("/facilities/{slug}", response_model=DirectoryFacilityPublic)
+@public_router.get(
+    "/facilities/{slug}",
+    response_model=DirectoryFacilityPublic,
+    dependencies=[Depends(rate_limit_directory_public)],
+)
 async def get_directory_facility(
     slug: str,
     db: Annotated[AsyncSession, Depends(get_db)],
@@ -108,6 +127,7 @@ async def get_directory_facility(
 @public_router.get(
     "/facilities/{slug}/services",
     response_model=PaginatedResponse[DirectoryServicePublic],
+    dependencies=[Depends(rate_limit_directory_public)],
 )
 async def list_directory_facility_services(
     slug: str,
@@ -138,6 +158,7 @@ async def admin_get_directory_summary(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminDirectorySummaryResponse:
     """Database-level aggregate directory KPIs separating real and simulated records."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     service = DirectoryService(db)
     return await service.admin_get_directory_summary()
 
@@ -160,6 +181,7 @@ async def admin_list_facilities(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[AdminFacilityResponse]:
     """List directory facilities across all publication, verification, and provenance states."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     service = DirectoryService(db)
     return await service.admin_list_facilities(
         city=city,
@@ -188,6 +210,7 @@ async def admin_create_facility(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminFacilityResponse:
     """Create a directory facility (defaults to draft, unverified, unpartnered)."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_create_facility(data, actor_user_id=current_admin.id)
 
@@ -199,6 +222,7 @@ async def admin_get_facility(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminFacilityResponse:
     """Retrieve administrative details for a directory facility."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     service = DirectoryService(db)
     return await service.admin_get_facility(facility_id)
 
@@ -211,6 +235,7 @@ async def admin_update_facility(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminFacilityResponse:
     """Update directory facility metadata (never grants partnership privileges)."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_update_facility(facility_id, data, actor_user_id=current_admin.id)
 
@@ -223,6 +248,7 @@ async def admin_review_facility(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminFacilityResponse:
     """Record a directory verification review decision (never grants partnership)."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_review_facility(facility_id, data, actor_user_id=current_admin.id)
 
@@ -235,6 +261,7 @@ async def admin_set_facility_publication(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminFacilityResponse:
     """Publish, unpublish (draft), or non-destructively archive a directory facility."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_set_facility_publication(
         facility_id, data, actor_user_id=current_admin.id
@@ -255,6 +282,7 @@ async def admin_list_facility_services(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[AdminServiceResponse]:
     """List services associated with a facility across draft, published, and archived states."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     service = DirectoryService(db)
     return await service.admin_list_facility_services(
         facility_id,
@@ -277,6 +305,7 @@ async def admin_create_service(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminServiceResponse:
     """Create a directory service record under a facility."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_create_service(facility_id, data, actor_user_id=current_admin.id)
 
@@ -289,6 +318,7 @@ async def admin_update_service(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminServiceResponse:
     """Update directory service metadata."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_update_service(service_id, data, actor_user_id=current_admin.id)
 
@@ -301,6 +331,7 @@ async def admin_review_service(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminServiceResponse:
     """Record a directory verification review decision for a service."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_review_service(service_id, data, actor_user_id=current_admin.id)
 
@@ -313,6 +344,7 @@ async def admin_set_service_publication(
     current_admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminServiceResponse:
     """Publish, unpublish (draft), or non-destructively archive a directory service."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_mutation)
     service = DirectoryService(db)
     return await service.admin_set_service_publication(
         service_id, data, actor_user_id=current_admin.id
@@ -329,6 +361,7 @@ async def admin_list_audit_logs(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PaginatedResponse[DirectoryAuditLogResponse]:
     """List immutable audit log records for privileged directory mutations."""
+    await enforce_authenticated_rate_limit(current_admin.id, rate_limit_admin_read)
     service = DirectoryService(db)
     return await service.admin_list_audit_logs_with_provenance(
         entity_type=entity_type,

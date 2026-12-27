@@ -21,13 +21,13 @@ async def test_standard_security_headers_present():
         assert response.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
         assert response.headers.get("X-XSS-Protection") == "0"
 
-        # Content-Security-Policy verification
+        # Content-Security-Policy verification (strict JSON API policy)
         csp = response.headers.get("Content-Security-Policy")
         assert csp is not None
-        assert "default-src 'self'" in csp
+        assert "default-src 'none'" in csp
         assert "frame-ancestors 'none'" in csp
-        assert "object-src 'none'" in csp
-        assert "base-uri 'self'" in csp
+        assert "base-uri 'none'" in csp
+        assert "form-action 'none'" in csp
 
 
 @pytest.mark.asyncio

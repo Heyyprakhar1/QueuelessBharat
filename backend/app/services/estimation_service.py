@@ -1,7 +1,9 @@
 """Estimation orchestration service integrating DB state with deterministic queue engine."""
 
+import statistics
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -104,6 +106,20 @@ class EstimationService:
         self, service_id: uuid.UUID, now: datetime
     ) -> tuple[int, bool, WaitObservation | None]:
         """Resolves effective counters, whether counters are DB-verified, and latest obs."""
+        eff_counters, verified, latest_obs, _ = await self._resolve_counter_and_advisory_context(
+            service_id, now
+        )
+        return eff_counters, verified, latest_obs
+
+    async def _resolve_counter_and_advisory_context(
+        self, service_id: uuid.UUID, now: datetime
+    ) -> tuple[int, bool, WaitObservation | None, dict[str, Any] | None]:
+        """Resolves authoritative DB counters and deduplicated unverified crowd advisory data.
+
+        Repeated observations from the same authenticated user within the 30-minute window
+        are collapsed to that user's latest entry so one account cannot outvote other reporters
+        or manipulate advisory median active_counters / reported_wait_minutes.
+        """
         total_counters_stmt = (
             select(func.count()).select_from(Counter).where(Counter.service_id == service_id)
         )
@@ -119,30 +135,74 @@ class EstimationService:
         )
         active_counters_count = (await self.session.execute(active_counter_stmt)).scalar() or 0
 
-        obs_stmt = (
+        window_cutoff = now - timedelta(seconds=1800)
+        recent_obs_stmt = (
             select(WaitObservation)
-            .where(WaitObservation.service_id == service_id)
+            .where(
+                WaitObservation.service_id == service_id,
+                WaitObservation.observed_at >= window_cutoff,
+                WaitObservation.observed_at <= now,
+            )
             .order_by(WaitObservation.observed_at.desc())
-            .limit(1)
+            .limit(100)
         )
-        latest_observation = (await self.session.execute(obs_stmt)).scalar_one_or_none()
+        recent_observations = list((await self.session.execute(recent_obs_stmt)).scalars().all())
+        latest_observation = recent_observations[0] if recent_observations else None
+
+        # Collapse repeated submissions per distinct user to prevent stuffing/voting abuse.
+        deduped_obs: list[WaitObservation] = []
+        seen_users: set[uuid.UUID] = set()
+        seen_unattributed_user_reported = False
+        for obs in recent_observations:
+            if obs.submitted_by_user_id is not None:
+                if obs.submitted_by_user_id in seen_users:
+                    continue
+                seen_users.add(obs.submitted_by_user_id)
+                deduped_obs.append(obs)
+            elif obs.source == "SYSTEM":
+                deduped_obs.append(obs)
+            elif not seen_unattributed_user_reported:
+                # Legacy unattributed USER_REPORTED rows share a single advisory slot.
+                seen_unattributed_user_reported = True
+                deduped_obs.append(obs)
+
+        advisory: dict[str, Any] | None = None
+        median_counters = 0
+        if deduped_obs:
+            counter_samples = [o.active_counters for o in deduped_obs]
+            median_counters = int(statistics.median_low(counter_samples))
+            wait_samples = [
+                float(o.reported_wait_minutes)
+                for o in deduped_obs
+                if o.reported_wait_minutes is not None
+            ]
+            freshness_sec = (
+                max(0, int((now - deduped_obs[0].observed_at).total_seconds()))
+                if deduped_obs[0].observed_at
+                else None
+            )
+            advisory = {
+                "source": "USER_REPORTED",
+                "verified": False,
+                "distinct_reporters": len(deduped_obs),
+                "raw_sample_count": len(recent_observations),
+                "freshness_seconds": freshness_sec,
+                "median_active_counters": median_counters,
+                "median_reported_wait_minutes": (
+                    round(float(statistics.median(wait_samples)), 1) if wait_samples else None
+                ),
+            }
 
         if total_registered_counters > 0:
-            # Registered counters in DB are authoritative
-            return active_counters_count, True, latest_observation
+            # Registered counters in DB are strictly authoritative — observations never override.
+            return active_counters_count, True, latest_observation, advisory
 
-        # Unmanaged service fallback: crowd observation provides active count only,
-        # never authoritative proof of free counter capacity.
-        if (
-            latest_observation
-            and latest_observation.active_counters > 0
-            and latest_observation.observed_at
-        ):
-            obs_age_seconds = (now - latest_observation.observed_at).total_seconds()
-            if 0 <= obs_age_seconds <= 1800:
-                return latest_observation.active_counters, False, latest_observation
+        # Unmanaged service fallback: median of deduplicated crowd observations provides
+        # unverified advisory active count only, never authoritative proof of free capacity.
+        if advisory is not None and median_counters > 0:
+            return median_counters, False, latest_observation, advisory
 
-        return 0, False, latest_observation
+        return 0, False, latest_observation, advisory
 
     async def _resolve_effective_counters(
         self, service_id: uuid.UUID, now: datetime
@@ -416,12 +476,13 @@ class EstimationService:
             await self._get_occupied_counters_count(service_id),
         )
 
-        # 3. Resolve active counters and authoritative DB verification
+        # 3. Resolve active counters, authoritative DB verification, and advisory observations
         (
             effective_counters,
             counters_verified,
             latest_observation,
-        ) = await self._resolve_counter_context(service_id, now)
+            observation_advisory,
+        ) = await self._resolve_counter_and_advisory_context(service_id, now)
 
         # 4. Fetch recent completed service sessions (up to 50 recent sessions)
         completed_sessions = await self._get_recent_completed_sessions(service_id)
@@ -485,6 +546,8 @@ class EstimationService:
             operational_status=operational_status,
             is_simulated=is_simulated,
         )
+        if observation_advisory is not None:
+            estimate_payload.supporting_signals["observation_advisory"] = observation_advisory
 
         # 8. Persist derived estimate only when explicitly requested by non-GET workflows
         if persist_estimate and estimate_result.is_available:

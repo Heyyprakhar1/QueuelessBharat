@@ -168,6 +168,8 @@ class QueueSessionResponse(BaseModel):
 class WaitObservationCreate(BaseModel):
     """Payload to submit a point-in-time queue condition observation."""
 
+    model_config = ConfigDict(extra="forbid")
+
     people_ahead: int = Field(
         ...,
         ge=0,
@@ -178,6 +180,7 @@ class WaitObservationCreate(BaseModel):
         default=None,
         ge=0.0,
         le=1440.0,
+        allow_inf_nan=False,
         description="Self-reported wait time in minutes (up to 24 hours / 1,440 minutes)",
     )
     active_counters: int = Field(

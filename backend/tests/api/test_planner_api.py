@@ -307,7 +307,7 @@ class TestPlannerAPIIntegration:
         await db_session.commit()
 
         # 1. Crowd observation only (unregistered counters) -> refuse recommendation
-        await unauth_client.post(
+        await client.post(
             f"/api/v1/services/{svc['id']}/observations",
             json={"people_ahead": 0, "active_counters": 2, "reported_wait_minutes": 0.0},
         )

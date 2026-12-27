@@ -154,15 +154,19 @@ async function seedRealQueueTokens(
 ) {
   const c1 = await apiJson(request, 'POST', '/api/v1/queue/check-in', adminToken, {
     service_id: svcId,
+    user_id: 'Walk-in Participant 1',
   })
   const c2 = await apiJson(request, 'POST', '/api/v1/queue/check-in', adminToken, {
     service_id: svcId,
+    user_id: 'Walk-in Participant 2',
   })
   const c3 = await apiJson(request, 'POST', '/api/v1/queue/check-in', adminToken, {
     service_id: svcId,
+    user_id: 'Walk-in Participant 3',
   })
   const c4 = await apiJson(request, 'POST', '/api/v1/queue/check-in', adminToken, {
     service_id: svcId,
+    user_id: 'Walk-in Participant 4',
   })
   expect(c1.status).toBe(201)
   expect(c2.status).toBe(201)

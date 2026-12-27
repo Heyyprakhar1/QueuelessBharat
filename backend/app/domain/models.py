@@ -539,6 +539,15 @@ class QueueSession(Base):
                 "active_counter_id IS NOT NULL AND status IN ('CALLED', 'IN_SERVICE')"
             ),
         ),
+        Index(
+            "uq_queue_sessions_active_user_service",
+            "service_id",
+            "user_uuid",
+            unique=True,
+            postgresql_where=text(
+                "user_uuid IS NOT NULL AND status IN ('WAITING', 'CALLED', 'IN_SERVICE')"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -708,21 +717,36 @@ class WaitObservation(Base):
     __tablename__ = "wait_observations"
     __table_args__ = (
         CheckConstraint("people_ahead >= 0", name="chk_wait_obs_people_ahead"),
+        CheckConstraint("people_ahead <= 5000", name="chk_wait_obs_people_ahead_max"),
         CheckConstraint(
             "reported_wait_minutes IS NULL OR reported_wait_minutes >= 0",
             name="chk_wait_obs_reported_wait",
         ),
+        CheckConstraint(
+            "reported_wait_minutes IS NULL OR reported_wait_minutes <= 1440",
+            name="chk_wait_obs_reported_wait_max",
+        ),
         CheckConstraint("active_counters >= 0", name="chk_wait_obs_active_counters"),
+        CheckConstraint("active_counters <= 100", name="chk_wait_obs_active_counters_max"),
         CheckConstraint(
             f"source IN ('{ObservationSource.SYSTEM}', '{ObservationSource.USER_REPORTED}')",
             name="chk_wait_obs_source",
         ),
         Index("ix_wait_observations_service_observed", "service_id", "observed_at"),
+        Index(
+            "ix_wait_observations_service_user_observed",
+            "service_id",
+            "submitted_by_user_id",
+            "observed_at",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     service_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("services.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    submitted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     people_ahead: Mapped[int] = mapped_column(Integer, nullable=False)

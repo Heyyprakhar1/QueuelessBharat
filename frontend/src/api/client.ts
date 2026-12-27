@@ -32,30 +32,57 @@ export interface RequestOptions extends RequestInit {
 }
 
 /**
- * Executes a fetch request with timeout support via AbortController.
+ * Executes a fetch request with an internal timeout that ALWAYS applies even when
+ * callers supply an external AbortSignal (L-06). Properly cleans up timers & listeners.
  */
 export async function fetchWithTimeout(
   url: string,
   options: RequestOptions = {}
 ): Promise<Response> {
-  const { timeoutMs = 15000, ...fetchOptions } = options
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  const { timeoutMs = 15000, signal: externalSignal, ...fetchOptions } = options
+  const timeoutController = new AbortController()
+  let timedOut = false
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    timeoutController.abort()
+  }, timeoutMs)
+
+  let combinedSignal: AbortSignal = timeoutController.signal
+  let cleanupExternal: (() => void) | undefined
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeoutId)
+      throw externalSignal.reason instanceof Error
+        ? externalSignal.reason
+        : new DOMException('The operation was aborted.', 'AbortError')
+    }
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+      combinedSignal = AbortSignal.any([timeoutController.signal, externalSignal])
+    } else {
+      const forwardAbort = () => {
+        timeoutController.abort(externalSignal.reason)
+      }
+      externalSignal.addEventListener('abort', forwardAbort, { once: true })
+      cleanupExternal = () => externalSignal.removeEventListener('abort', forwardAbort)
+      combinedSignal = timeoutController.signal
+    }
+  }
 
   try {
-    const response = await fetch(url, {
+    return await fetch(url, {
       ...fetchOptions,
       credentials: fetchOptions.credentials ?? 'include',
-      signal: fetchOptions.signal || controller.signal,
+      signal: combinedSignal,
     })
-    return response
   } catch (error: unknown) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (timedOut) {
       throw new Error(`Request timed out after ${timeoutMs}ms`)
     }
     throw error
   } finally {
     clearTimeout(timeoutId)
+    cleanupExternal?.()
   }
 }
 

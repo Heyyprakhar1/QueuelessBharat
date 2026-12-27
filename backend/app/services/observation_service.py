@@ -26,8 +26,10 @@ class ObservationService:
         self,
         service_id: uuid.UUID,
         data: WaitObservationCreate,
+        *,
+        submitted_by_user_id: uuid.UUID,
     ) -> WaitObservation:
-        """Records a point-in-time wait observation for a service."""
+        """Records a point-in-time unverified advisory wait observation owned by an auth user."""
         # Verify service and parent location exist and satisfy environment isolation
         svc_stmt = select(Service).where(Service.id == service_id)
         service = (await self.session.execute(svc_stmt)).scalar_one_or_none()
@@ -50,6 +52,7 @@ class ObservationService:
         now = datetime.now(UTC)
         observation = WaitObservation(
             service_id=service_id,
+            submitted_by_user_id=submitted_by_user_id,
             observed_at=now,
             people_ahead=data.people_ahead,
             reported_wait_minutes=data.reported_wait_minutes,

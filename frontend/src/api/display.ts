@@ -10,7 +10,7 @@ import type {
   DisplayTokenSecretResponse,
 } from '../types/display'
 import { authenticatedFetch } from './auth'
-import { API_BASE_URL, ApiError, parseRetryAfterSeconds } from './client'
+import { API_BASE_URL, ApiError, fetchWithTimeout, parseRetryAfterSeconds } from './client'
 
 async function parseJsonOrThrow<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok) {
@@ -120,7 +120,7 @@ export async function fetchDisplayBoard(
   token: string,
   signal?: AbortSignal
 ): Promise<DisplayBoardResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/display/board`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/api/v1/display/board`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -129,6 +129,7 @@ export async function fetchDisplayBoard(
     credentials: 'omit',
     cache: 'no-store',
     referrerPolicy: 'no-referrer',
+    timeoutMs: 10000,
     signal,
   })
   return parseJsonOrThrow<DisplayBoardResponse>(res, 'Display board unavailable')

@@ -20,6 +20,17 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(pw_bytes, salt).decode("utf-8")
 
 
+_DUMMY_PASSWORD_HASH: str | None = None
+
+
+def get_dummy_password_hash() -> str:
+    """Returns a cached salted bcrypt-12 hash for constant-cost missing-user checks (L-02)."""
+    global _DUMMY_PASSWORD_HASH
+    if _DUMMY_PASSWORD_HASH is None:
+        _DUMMY_PASSWORD_HASH = get_password_hash(secrets.token_urlsafe(32))
+    return _DUMMY_PASSWORD_HASH
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Safely verifies plaintext password against salted bcrypt hash.
 
@@ -199,27 +210,39 @@ def decode_access_token(token: str) -> dict[str, Any]:
     )
 
 
+def _validate_strong_password(password: str, label: str) -> None:
+    """Validates high-entropy password criteria shared by staff and admin accounts."""
+    if len(password) < 12:
+        raise ValueError(f"{label} password must be at least 12 characters long.")
+    if len(password) > 128:
+        raise ValueError(f"{label} password cannot exceed 128 characters.")
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError(f"{label} password must not exceed 72 UTF-8 bytes.")
+    if not any(c.isupper() for c in password):
+        raise ValueError(f"{label} password must contain at least one uppercase letter.")
+    if not any(c.islower() for c in password):
+        raise ValueError(f"{label} password must contain at least one lowercase letter.")
+    if not any(c.isdigit() for c in password):
+        raise ValueError(f"{label} password must contain at least one numeric digit.")
+    special_chars = set("!@#$%^&*()_+-=[]{}|;:,.<>?/~`'\"\\")
+    if not any(c in special_chars for c in password):
+        raise ValueError(f"{label} password must contain at least one special character.")
+
+
+def validate_staff_password_strength(password: str) -> None:
+    """Validates that a staff/operator password meets strong security criteria (L-03)."""
+    _validate_strong_password(password, "Staff")
+
+
 def validate_admin_password_strength(password: str) -> None:
     """Validates that an administrator password meets high-entropy security criteria.
 
     Policy:
     - Minimum length: 12 characters
-    - Maximum length: 128 characters
+    - Maximum length: 128 characters (and <= 72 UTF-8 bytes to prevent bcrypt truncation)
     - At least one uppercase letter (A-Z)
     - At least one lowercase letter (a-z)
     - At least one numeric digit (0-9)
     - At least one special symbol (!@#$%^&*()_+-=[]{}|;:,.<>?/~`'"\\)
     """
-    if len(password) < 12:
-        raise ValueError("Admin password must be at least 12 characters long.")
-    if len(password) > 128:
-        raise ValueError("Admin password cannot exceed 128 characters.")
-    if not any(c.isupper() for c in password):
-        raise ValueError("Admin password must contain at least one uppercase letter.")
-    if not any(c.islower() for c in password):
-        raise ValueError("Admin password must contain at least one lowercase letter.")
-    if not any(c.isdigit() for c in password):
-        raise ValueError("Admin password must contain at least one numeric digit.")
-    special_chars = set("!@#$%^&*()_+-=[]{}|;:,.<>?/~`'\"\\")
-    if not any(c in special_chars for c in password):
-        raise ValueError("Admin password must contain at least one special character.")
+    _validate_strong_password(password, "Admin")

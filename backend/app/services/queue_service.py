@@ -419,6 +419,24 @@ class QueueService:
             raise ConflictError(
                 "Counter is currently occupied by another active or called session."
             ) from exc
+        if "uq_queue_sessions_active_user_service" in err_text:
+            # A concurrent identical idempotent retry may hit the active-user-service
+            # index before the idempotency row is flushed; re-check replay first so
+            # identical retries stay idempotent (201) while distinct requests return 409.
+            if idempotency_key and actor_user_id is not None:
+                replay = await self._check_scoped_idempotency(
+                    actor_user_id=actor_user_id,
+                    operation=operation,
+                    resource_id=resource_id,
+                    idempotency_key=idempotency_key,
+                    fingerprint=fingerprint,
+                )
+                if replay is not None:
+                    return replay
+            raise ConflictError(
+                "You already have an active queue session for this service. "
+                "Complete or cancel it before checking in again."
+            ) from exc
         if "idempotency_key" in err_text and idempotency_key:
             raise DuplicateIdempotencyKeyError(idempotency_key) from exc
         raise exc
@@ -532,6 +550,33 @@ class QueueService:
         )
         self._check_admission_eligibility(location, service)
 
+        # 2b. M-01: Prevent duplicate active citizen-owned sessions before allocating a token
+        #     sequence number. Partial unique index `uq_queue_sessions_active_user_service`
+        #     authoritatively closes any concurrent check-in race at commit time.
+        if user_uuid is not None:
+            existing_active_id = (
+                await self.session.execute(
+                    select(QueueSession.id)
+                    .where(
+                        QueueSession.service_id == service_id,
+                        QueueSession.user_uuid == user_uuid,
+                        QueueSession.status.in_(
+                            (
+                                QueueSessionStatus.WAITING,
+                                QueueSessionStatus.CALLED,
+                                QueueSessionStatus.IN_SERVICE,
+                            )
+                        ),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_active_id is not None:
+                raise ConflictError(
+                    "You already have an active queue session for this service. "
+                    "Complete or cancel it before checking in again."
+                )
+
         now = datetime.now(UTC)
         token_code, token_seq, issued_date = await self._allocate_daily_token(
             service, location, now
@@ -548,34 +593,34 @@ class QueueService:
             status=QueueSessionStatus.WAITING,
             checked_in_at=now,
         )
-        self.session.add(queue_session)
-        await self.session.flush()
-
-        self._record_event(
-            queue_session=queue_session,
-            location_id=location.id,
-            event_type=QueueEventType.CHECKED_IN,
-            event_time=now,
-            previous_status=None,
-            new_status=QueueSessionStatus.WAITING.value,
-            actor_user_id=actor_user_id,
-            idempotency_key=idempotency_key,
-            metadata={
-                "service_id": str(service_id),
-                "token_code": token_code,
-                "issued_date": issued_date.isoformat(),
-            },
-        )
-        await self._store_scoped_idempotency(
-            actor_user_id=actor_user_id,
-            operation=operation,
-            resource_id=service_id,
-            idempotency_key=idempotency_key,
-            fingerprint=fingerprint,
-            queue_session=queue_session,
-        )
-
         try:
+            self.session.add(queue_session)
+            await self.session.flush()
+
+            self._record_event(
+                queue_session=queue_session,
+                location_id=location.id,
+                event_type=QueueEventType.CHECKED_IN,
+                event_time=now,
+                previous_status=None,
+                new_status=QueueSessionStatus.WAITING.value,
+                actor_user_id=actor_user_id,
+                idempotency_key=idempotency_key,
+                metadata={
+                    "service_id": str(service_id),
+                    "token_code": token_code,
+                    "issued_date": issued_date.isoformat(),
+                },
+            )
+            await self._store_scoped_idempotency(
+                actor_user_id=actor_user_id,
+                operation=operation,
+                resource_id=service_id,
+                idempotency_key=idempotency_key,
+                fingerprint=fingerprint,
+                queue_session=queue_session,
+            )
+
             await self.session.commit()
             await self.session.refresh(queue_session)
             return queue_session

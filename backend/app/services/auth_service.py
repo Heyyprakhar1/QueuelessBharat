@@ -13,6 +13,7 @@ from app.core.google_auth import async_verify_google_id_token
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
+    get_dummy_password_hash,
     get_password_hash,
     hash_refresh_token,
     verify_password,
@@ -62,11 +63,11 @@ class AuthService:
         Strictly creates an unapproved, inactive account (is_active=False) with role OPERATOR.
         Admin role cannot be self-requested.
         """
-        # 1. Uniqueness check
+        # 1. Uniqueness check (generic message avoids echoing email / account enumeration — L-01)
         stmt = select(User).where(User.email == data.email.lower())
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
         if existing:
-            raise DomainError(f"User with email '{data.email}' already exists")
+            raise DomainError("Unable to complete registration with the provided details.")
 
         # 2. Secure password hashing
         hashed_pw = get_password_hash(data.password)
@@ -86,11 +87,11 @@ class AuthService:
 
     async def register_citizen(self, data: CitizenRegisterRequest) -> User:
         """Public registration: strictly creates an unprivileged CITIZEN identity."""
-        # 1. Uniqueness check
+        # 1. Uniqueness check (generic message avoids echoing email / account enumeration — L-01)
         stmt = select(User).where(User.email == data.email.lower())
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
         if existing:
-            raise DomainError(f"User with email '{data.email}' already exists")
+            raise DomainError("Unable to complete registration with the provided details.")
 
         # 2. Secure password hashing
         hashed_pw = get_password_hash(data.password)
@@ -119,11 +120,11 @@ class AuthService:
                 "must be created through the secure bootstrap CLI or invitation lifecycle."
             )
 
-        # 1. Uniqueness check
+        # 1. Uniqueness check (generic message avoids echoing email / account enumeration — L-01)
         stmt = select(User).where(User.email == data.email.lower())
         existing = (await self.session.execute(stmt)).scalar_one_or_none()
         if existing:
-            raise DomainError(f"User with email '{data.email}' already exists")
+            raise DomainError("Unable to complete registration with the provided details.")
 
         # 2. Service assignment validation
         if data.assigned_service_id:
@@ -206,11 +207,15 @@ class AuthService:
         stmt = select(User).where(User.email == email.lower())
         user = (await self.session.execute(stmt)).scalar_one_or_none()
 
-        if (
-            not user
-            or not user.hashed_password
-            or not verify_password(password, user.hashed_password)
-        ):
+        # Always execute bcrypt verification (using dummy hash when user/password absent)
+        # to mitigate account-existence timing side-channels (L-02).
+        candidate_hash = (
+            user.hashed_password
+            if user is not None and user.hashed_password
+            else get_dummy_password_hash()
+        )
+        password_ok = verify_password(password, candidate_hash)
+        if not user or not user.hashed_password or not password_ok:
             raise DomainError("Invalid email or password")
 
         if not user.is_active:

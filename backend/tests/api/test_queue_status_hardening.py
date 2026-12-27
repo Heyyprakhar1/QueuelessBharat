@@ -348,9 +348,19 @@ class TestQueueStatusCorrectnessMatrix:
         self, client: httpx.AsyncClient, setup_facility: tuple[str, str, str]
     ):
         _, svc_id, _ = setup_facility
-        # Check in 2 participants with zero completed sessions in database
-        _ = (await client.post("/api/v1/queue/check-in", json={"service_id": svc_id})).json()
-        u2 = (await client.post("/api/v1/queue/check-in", json={"service_id": svc_id})).json()
+        # Check in 2 walk-in participants with zero completed sessions in database
+        _ = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc_id, "user_id": "Walk-in 1"},
+            )
+        ).json()
+        u2 = (
+            await client.post(
+                "/api/v1/queue/check-in",
+                json={"service_id": svc_id, "user_id": "Walk-in 2"},
+            )
+        ).json()
 
         # U2 has 1 person ahead, but 0 completed sessions exist
         resp = await client.get(f"/api/v1/queue/{u2['id']}/status")
