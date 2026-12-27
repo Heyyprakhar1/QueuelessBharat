@@ -43,12 +43,18 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     expect(storedThemeAfter).toBe('light')
   })
 
-  test('Test 2: Multilingual switching to Hindi and Marathi translates civic UI and persists across reloads', async ({
+  test('Test 2: Bilingual switching between English and Hindi translates civic UI and persists across reloads', async ({
     page,
   }) => {
     const langSelect = page.locator('#language-select')
     await expect(langSelect).toBeVisible()
     await expect(langSelect).toHaveValue('en')
+
+    // Exactly two supported application languages: English and Hindi
+    const options = await langSelect
+      .locator('option')
+      .evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value))
+    expect(options).toEqual(['en', 'hi'])
 
     // Verify English UI text
     await expect(page.locator('h1')).toContainText('Arrive prepared. Spend less time waiting.')
@@ -71,18 +77,6 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi')
     await expect(page.locator('#language-select')).toHaveValue('hi')
     await expect(page.locator('h1')).toContainText('तैयार होकर पहुँचें')
-
-    // Switch to Marathi (mr)
-    await page.locator('#language-select').selectOption('mr')
-    await expect(page.locator('html')).toHaveAttribute('lang', 'mr')
-
-    // Verify Marathi civic headings and labels
-    await expect(page.locator('h1')).toContainText('तयार होऊन पोहोचा')
-    await expect(page.locator('#btn-open-citizen-access')).toContainText('साइन इन')
-
-    // Verify localStorage persistence
-    const storedLangMr = await page.evaluate(() => localStorage.getItem('queless_language'))
-    expect(storedLangMr).toBe('mr')
 
     // Switch back to English
     await page.locator('#language-select').selectOption('en')
@@ -140,14 +134,7 @@ test.describe('QueuelessBharat — Platform-Wide Dark/Light Theme & Multilingual
     // Verify selected city is still Mumbai
     await expect(citySelect).toHaveValue('Mumbai')
 
-    // 4. Switch language to Marathi
-    await page.locator('#language-select').selectOption('mr')
-    await expect(page.locator('html')).toHaveAttribute('lang', 'mr')
-
-    // Verify selected city is still Mumbai
-    await expect(citySelect).toHaveValue('Mumbai')
-
-    // 5. Toggle theme back to light
+    // 4. Toggle theme back to light and verify city remains preserved
     await page.locator('#btn-theme-toggle').click()
     await expect(page.locator('html')).not.toHaveClass(/dark/)
     await expect(citySelect).toHaveValue('Mumbai')

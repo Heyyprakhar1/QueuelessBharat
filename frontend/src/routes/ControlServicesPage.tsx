@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -36,6 +37,9 @@ import type {
 } from '../types/directory'
 
 export const ControlServicesPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [searchParams, setSearchParams] = useSearchParams()
   const { notify } = useControlToast()
   const devSimulationEnabled = isDevSimulationAllowed()
@@ -229,17 +233,17 @@ export const ControlServicesPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Services
+            {wc.servicesTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-0.5">
-            Manage draft, published, and archived services per facility.
+            {wc.servicesSubtitle}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {selectedFacilityId && (
             <button type="button" onClick={() => setCreateOpen(true)} className={ctrlBtnPrimary}>
               {CtrlIcon.plus()}
-              <span>Add service</span>
+              <span>{pt('Add service')}</span>
             </button>
           )}
         </div>
@@ -253,7 +257,7 @@ export const ControlServicesPage: React.FC = () => {
               htmlFor="svc-facility-select"
               className="text-xs font-semibold text-[var(--qb-text-muted)] whitespace-nowrap"
             >
-              Facility
+              {pt('Facility')}
             </label>
             <select
               id="svc-facility-select"
@@ -263,13 +267,13 @@ export const ControlServicesPage: React.FC = () => {
               className={`${ctrlSelect} flex-1 max-w-md h-[38px]`}
             >
               {facilities.length === 0 ? (
-                <option value="">No facilities available</option>
+                <option value="">{pt('No facilities available')}</option>
               ) : (
                 facilities.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name} — {f.city}
-                    {f.is_archived ? ' (archived)' : ''}
-                    {f.data_provenance === 'simulated' ? ' (simulated)' : ''}
+                    {f.is_archived ? (isHi ? ' (संग्रहीत)' : ' (archived)') : ''}
+                    {f.data_provenance === 'simulated' ? (isHi ? ' (सिम्युलेटेड)' : ' (simulated)') : ''}
                   </option>
                 ))
               )}
@@ -283,7 +287,7 @@ export const ControlServicesPage: React.FC = () => {
                 onChange={(e) => setIncludeArchived(e.target.checked)}
                 className="accent-[var(--qb-accent)]"
               />
-              <span>Show archived</span>
+              <span>{pt('Show archived')}</span>
             </label>
             {devSimulationEnabled && (
               <label className="inline-flex items-center gap-1.5 text-[var(--qb-warn-ink)] cursor-pointer">
@@ -293,7 +297,7 @@ export const ControlServicesPage: React.FC = () => {
                   onChange={(e) => setIncludeSimulated(e.target.checked)}
                   className="accent-[#B87B18]"
                 />
-                <span>Show simulated (dev)</span>
+                <span>{pt('Show simulated (dev)')}</span>
               </label>
             )}
           </div>
@@ -374,12 +378,12 @@ export const ControlServicesPage: React.FC = () => {
                 <table className="w-full text-[13px] border-collapse">
                   <thead>
                     <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                      <th className="px-4 py-2.5">Service</th>
-                      <th className="px-4 py-2.5">Verification</th>
-                      <th className="px-4 py-2.5">Publication</th>
-                      <th className="px-4 py-2.5">Provenance</th>
-                      <th className="px-4 py-2.5">Availability</th>
-                      <th className="px-4 py-2.5 text-right">Actions</th>
+                      <th className="px-4 py-2.5">{pt('Service')}</th>
+                      <th className="px-4 py-2.5">{pt('Verification')}</th>
+                      <th className="px-4 py-2.5">{pt('Publication')}</th>
+                      <th className="px-4 py-2.5">{pt('Provenance')}</th>
+                      <th className="px-4 py-2.5">{pt('Availability')}</th>
+                      <th className="px-4 py-2.5 text-right">{pt('Actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--qb-border)]">

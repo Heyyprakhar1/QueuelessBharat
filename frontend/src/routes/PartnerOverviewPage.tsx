@@ -11,8 +11,10 @@ import {
   PartnershipStateBadge,
 } from '../components/partner/PartnerPrimitives'
 import { usePartner } from '../context/PartnerContext'
+import { usePortalText } from '../i18n'
 
 export const PartnerOverviewPage: React.FC = () => {
+  const { pt, isHi } = usePortalText()
   const {
     scopeLoading,
     scopeError,
@@ -35,7 +37,7 @@ export const PartnerOverviewPage: React.FC = () => {
       <PartnerPanel className="p-8 text-center">
         <div className="w-5 h-5 mx-auto rounded-full border-2 border-[var(--qb-border-strong)] border-t-[var(--qb-accent)] animate-spin" />
         <p className="text-[13px] text-[var(--qb-text-muted)] mt-2.5">
-          Loading authorized facility scope…
+          {pt('Loading authorized facility scope…')}
         </p>
       </PartnerPanel>
     )
@@ -49,7 +51,7 @@ export const PartnerOverviewPage: React.FC = () => {
       >
         <span>{scopeError}</span>
         <button type="button" onClick={() => void refreshScope()} className={partnerBtn}>
-          Retry
+          {pt('Retry')}
         </button>
       </div>
     )
@@ -62,11 +64,9 @@ export const PartnerOverviewPage: React.FC = () => {
         role="status"
         className="p-5 rounded-[10px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] space-y-1.5"
       >
-        <h1 className="text-[15px] font-semibold">No Service Desk Assigned</h1>
+        <h1 className="text-[15px] font-semibold">{pt('No Service Desk Assigned')}</h1>
         <p className="text-[13px] leading-relaxed">
-          Your operator account is active, but no active facility membership or service desk
-          counter has been assigned yet. Contact a System Administrator to grant access before
-          managing queues.
+          {pt('Your operator account is active, but no active facility membership or service desk counter has been assigned yet. Contact a System Administrator to grant access before managing queues.')}
         </p>
       </div>
     )
@@ -79,27 +79,27 @@ export const PartnerOverviewPage: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[22px] sm:text-[24px] font-semibold tracking-[-0.025em] text-[var(--qb-text)] leading-tight truncate">
-              {summary?.facility.name || 'Facility Operations'}
+              {summary?.facility.name || pt('Facility Operations')}
             </h1>
             {summary && <PartnershipStateBadge status={summary.facility.partnership_status} />}
-            <PartnerBadge tone="neutral">{formatRoleLabel(callerRole)}</PartnerBadge>
+            <PartnerBadge tone="neutral">{pt(formatRoleLabel(callerRole))}</PartnerBadge>
           </div>
           <p className="text-[13px] text-[var(--qb-text-muted)]">
             {summary
-              ? `${summary.facility.city}, ${summary.facility.state} · Timezone: ${summary.facility.timezone}`
-              : 'Loading verified facility status…'}
+              ? `${summary.facility.city}, ${summary.facility.state} · ${pt('Timezone')}: ${summary.facility.timezone}`
+              : pt('Loading verified facility status…')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/partner/walk-in" className={partnerBtn}>
             {PartnerIcon.walkIn('w-3.5 h-3.5')}
-            <span>Walk-in</span>
+            <span>{pt('Walk-in')}</span>
           </Link>
           {canManageFacility && (
             <Link to="/partner/settings" className={partnerBtn}>
               {PartnerIcon.settings('w-3.5 h-3.5')}
-              <span>Settings</span>
+              <span>{pt('Settings')}</span>
             </Link>
           )}
         </div>
@@ -130,37 +130,39 @@ export const PartnerOverviewPage: React.FC = () => {
       {/* Summary KPI Strip (verified DB-derived facts only) */}
       {summaryLoading && !summary ? (
         <PartnerPanel className="p-5 text-[13px] text-[var(--qb-text-muted)]">
-          Loading facility summary…
+          {pt('Loading facility summary…')}
         </PartnerPanel>
       ) : summaryError && !summary ? (
         <PartnerPanel className="p-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
-          <span>Summary unavailable: {summaryError}</span>
+          <span>{pt('Summary unavailable')}: {summaryError}</span>
           <button type="button" onClick={() => void refreshSummary()} className={partnerBtn}>
-            Retry
+            {pt('Retry')}
           </button>
         </PartnerPanel>
       ) : summary ? (
         <section
-          aria-label="Facility operational summary"
+          aria-label={pt('Facility operational summary')}
           className={`grid grid-cols-2 ${
             canManageFacility ? 'md:grid-cols-5' : 'md:grid-cols-4'
           } bg-[var(--qb-surface)] border border-[var(--qb-border)] rounded-[10px] overflow-hidden shadow-[0_1px_2px_rgba(16,20,23,0.04)]`}
         >
           <div className="p-4 border-b md:border-b-0 border-r border-[var(--qb-border)]">
             <div className="text-[11.5px] font-medium text-[var(--qb-text-muted)]">
-              Waiting now
+              {pt('Waiting now')}
             </div>
             <div className="font-mono-num text-[26px] font-semibold tracking-[-0.03em] text-[var(--qb-text)] mt-1">
               {summary.waiting_count}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-0.5">
-              {summary.called_count} called · {summary.in_service_count} serving
+              {isHi
+                ? `${summary.called_count} बुलाए गए · ${summary.in_service_count} सेवा में`
+                : `${summary.called_count} called · ${summary.in_service_count} serving`}
             </div>
           </div>
 
           <div className="p-4 border-b md:border-b-0 md:border-r border-[var(--qb-border)]">
             <div className="text-[11.5px] font-medium text-[var(--qb-text-muted)]">
-              Active counters
+              {pt('Active counters')}
             </div>
             <div className="font-mono-num text-[26px] font-semibold tracking-[-0.03em] text-[var(--qb-text)] mt-1">
               {summary.counters_active}
@@ -170,14 +172,15 @@ export const PartnerOverviewPage: React.FC = () => {
               </span>
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-0.5">
-              {summary.counters_staffed ?? 0} staffed · {summary.counters_paused} paused ·{' '}
-              {summary.counters_maintenance} maint.
+              {isHi
+                ? `${summary.counters_staffed ?? 0} स्टाफ़युक्त · ${summary.counters_paused} रुके · ${summary.counters_maintenance} रखरखाव`
+                : `${summary.counters_staffed ?? 0} staffed · ${summary.counters_paused} paused · ${summary.counters_maintenance} maint.`}
             </div>
           </div>
 
           <div className="p-4 border-b md:border-b-0 border-r border-[var(--qb-border)]">
             <div className="text-[11.5px] font-medium text-[var(--qb-text-muted)]">
-              Services available
+              {pt('Services available')}
             </div>
             <div className="font-mono-num text-[26px] font-semibold tracking-[-0.03em] text-[var(--qb-text)] mt-1">
               {summary.services_available}
@@ -187,7 +190,9 @@ export const PartnerOverviewPage: React.FC = () => {
               </span>
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-0.5">
-              {summary.services_paused} paused / unavailable
+              {isHi
+                ? `${summary.services_paused} रुकी / अनुपलब्ध`
+                : `${summary.services_paused} paused / unavailable`}
             </div>
           </div>
 
@@ -197,25 +202,25 @@ export const PartnerOverviewPage: React.FC = () => {
             }`}
           >
             <div className="text-[11.5px] font-medium text-[var(--qb-text-muted)]">
-              Queue eligibility
+              {pt('Queue eligibility')}
             </div>
             <div className="text-[15px] font-semibold text-[var(--qb-text)] mt-2">
-              {summary.facility.is_live_queue_eligible ? 'Live eligible' : 'Not live eligible'}
+              {summary.facility.is_live_queue_eligible ? pt('Live eligible') : pt('Not live eligible')}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
               {summary.facility.data_provenance === 'simulated'
-                ? 'Simulated fixture'
-                : 'Directory state independent'}
+                ? pt('Simulated fixture')
+                : pt('Directory state independent')}
             </div>
           </div>
 
           {canManageFacility && (
             <div className="p-4 col-span-2 md:col-span-1">
               <div className="text-[11.5px] font-medium text-[var(--qb-text-muted)]">
-                Active staff
+                {pt('Active staff')}
               </div>
               <div className="font-mono-num text-[26px] font-semibold tracking-[-0.03em] text-[var(--qb-text)] mt-1">
-                {summary.active_staff_count ?? 'Unavailable'}
+                {summary.active_staff_count ?? pt('Unavailable')}
               </div>
               <div className="text-[11px] text-[var(--qb-text-muted)] mt-0.5">
                 {summary.readiness_summary ? (
@@ -224,11 +229,13 @@ export const PartnerOverviewPage: React.FC = () => {
                     className="text-[var(--qb-accent)] hover:underline underline-offset-2"
                   >
                     {summary.readiness_summary.ready_for_activation
-                      ? 'Readiness checks pass'
-                      : `${summary.readiness_summary.failed_checks.length} readiness check(s) pending`}
+                      ? pt('Readiness checks pass')
+                      : isHi
+                        ? `${summary.readiness_summary.failed_checks.length} तैयारी जाँच लंबित`
+                        : `${summary.readiness_summary.failed_checks.length} readiness check(s) pending`}
                   </Link>
                 ) : (
-                  'Readiness unavailable'
+                  pt('Readiness unavailable')
                 )}
               </div>
             </div>

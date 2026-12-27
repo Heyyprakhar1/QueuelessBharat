@@ -5,9 +5,8 @@ import { isDevSimulationAllowed } from './api/directory'
 import { AuthModal } from './components/AuthModal'
 import { LoadingState } from './components/ui'
 import { useAppState } from './context/AppStateContext'
+import { useLanguage } from './i18n'
 import { CitizenShell } from './layouts/CitizenShell'
-import { ControlShell } from './layouts/ControlShell'
-import { PartnerShell } from './layouts/PartnerShell'
 import { CitizenAuthPage } from './routes/CitizenAuthPage'
 import { CitizenDiscoverPage } from './routes/CitizenDiscoverPage'
 import { CitizenHelpPage } from './routes/CitizenHelpPage'
@@ -19,6 +18,12 @@ import { LegacyRedirectHandler, RequireRole } from './routes/RouteGuards'
 import { ServiceDetailPage } from './routes/ServiceDetailPage'
 
 // Route-level code splitting for privileged portals & dev-only simulation sandbox
+const PartnerShell = lazy(() =>
+  import('./layouts/PartnerShell').then((m) => ({ default: m.PartnerShell }))
+)
+const ControlShell = lazy(() =>
+  import('./layouts/ControlShell').then((m) => ({ default: m.ControlShell }))
+)
 const PartnerOverviewPage = lazy(() => import('./routes/PartnerOverviewPage'))
 const PartnerQueuePage = lazy(() => import('./routes/PartnerQueuePage'))
 const PartnerWalkInPage = lazy(() => import('./routes/PartnerWalkInPage'))
@@ -44,11 +49,14 @@ const ControlAuditLogsPage = lazy(() => import('./routes/ControlAuditLogsPage'))
 const ControlHealthPage = lazy(() => import('./routes/ControlHealthPage'))
 const SimulationSandboxPage = lazy(() => import('./routes/SimulationSandboxPage'))
 
-const PortalSuspense: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <Suspense fallback={<LoadingState title="Loading..." className="my-6" />}>
-    {children}
-  </Suspense>
-)
+const PortalSuspense: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { t } = useLanguage()
+  return (
+    <Suspense fallback={<LoadingState title={t('common.loading')} className="my-6" />}>
+      {children}
+    </Suspense>
+  )
+}
 
 export default function App() {
   const {
@@ -112,7 +120,14 @@ export default function App() {
         </Route>
 
         {/* Wayfinder Facility Partner Portal (OPERATOR / FACILITY_MANAGER / ADMIN) */}
-        <Route path="partner" element={<PartnerShell />}>
+        <Route
+          path="partner"
+          element={
+            <PortalSuspense>
+              <PartnerShell />
+            </PortalSuspense>
+          }
+        >
           <Route
             index
             element={
@@ -217,7 +232,14 @@ export default function App() {
         </Route>
 
         {/* Startup Control Center (ADMIN only) */}
-        <Route path="control" element={<ControlShell />}>
+        <Route
+          path="control"
+          element={
+            <PortalSuspense>
+              <ControlShell />
+            </PortalSuspense>
+          }
+        >
           <Route
             index
             element={

@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import {
   fetchFacilityServices,
@@ -21,6 +22,9 @@ import { usePartner } from '../context/PartnerContext'
 import type { FacilityServiceSummaryItem, ServiceAvailabilityStatus } from '../types/operations'
 
 export const PartnerServicesPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { selectedFacilityId, canManageFacility, refreshSummary } = usePartner()
 
   const [services, setServices] = useState<FacilityServiceSummaryItem[]>([])
@@ -61,8 +65,7 @@ export const PartnerServicesPage: React.FC = () => {
         role="alert"
         className="p-5 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px]"
       >
-        Facility manager or platform administrator permissions are required to manage service
-        availability and token prefixes.
+        {pt('Facility manager or platform administrator permissions are required to manage service availability and token prefixes.')}
       </div>
     )
   }
@@ -123,24 +126,23 @@ export const PartnerServicesPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Services &amp; Availability
+            {wc.servicesTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Service intake availability is tracked separately from active and staffed counter
-            capacity. Pausing intake blocks new check-ins while existing queues continue draining.
+            {wc.servicesSubtitle}
           </p>
         </div>
         <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
           {PartnerIcon.refresh('w-3.5 h-3.5')}
-          <span>Refresh</span>
+          <span>{pt('Refresh')}</span>
         </button>
       </div>
 
       <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0">{PartnerIcon.shield('w-4 h-4')}</span>
         <span>
-          <span className="font-semibold">Operational controls only:</span> Directory verification
-          and public listing publication remain exclusively governed by Platform Administrators.
+          <span className="font-semibold">{pt('Operational controls only:')}</span>{' '}
+          {pt('Directory verification and public listing publication remain exclusively governed by Platform Administrators.')}
         </span>
       </div>
 
@@ -149,9 +151,8 @@ export const PartnerServicesPage: React.FC = () => {
           role="status"
           className="px-3.5 py-2.5 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px]"
         >
-          <span className="font-semibold">Unknown availability:</span> Services marked Unknown
-          (common on legacy simulated fixtures or newly added services) have not had an explicit
-          operational availability state configured yet.
+          <span className="font-semibold">{pt('Unknown availability:')}</span>{' '}
+          {pt('Services marked Unknown (common on legacy simulated fixtures or newly added services) have not had an explicit operational availability state configured yet.')}
         </div>
       )}
 
@@ -171,30 +172,30 @@ export const PartnerServicesPage: React.FC = () => {
       <PartnerPanel>
         {loading ? (
           <div className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-            Loading services…
+            {pt('Loading services…')}
           </div>
         ) : error ? (
           <div className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
             <span>{error}</span>
             <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
-              Retry
+              {pt('Retry')}
             </button>
           </div>
         ) : services.length === 0 ? (
           <div className="p-10 text-center text-[13px] text-[var(--qb-text-muted)]">
-            No services are registered under this facility yet.
+            {pt('No services are registered under this facility yet.')}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] border-collapse">
               <thead>
                 <tr className="bg-[var(--qb-surface-subtle)]/55 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                  <th className="px-4 py-2.5">Service</th>
-                  <th className="px-4 py-2.5">Intake availability</th>
-                  <th className="px-4 py-2.5">Token prefix</th>
-                  <th className="px-4 py-2.5">Counter capacity</th>
-                  <th className="px-4 py-2.5">Queue</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                  <th className="px-4 py-2.5">{pt('Service')}</th>
+                  <th className="px-4 py-2.5">{pt('Intake availability')}</th>
+                  <th className="px-4 py-2.5">{pt('Token prefix')}</th>
+                  <th className="px-4 py-2.5">{pt('Counter capacity')}</th>
+                  <th className="px-4 py-2.5">{pt('Queue')}</th>
+                  <th className="px-4 py-2.5 text-right">{pt('Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--qb-border)]">
@@ -219,26 +220,30 @@ export const PartnerServicesPage: React.FC = () => {
                           <AvailabilityStateBadge status={s.availability_status} />
                           {capacityWarning && (
                             <PartnerBadge tone="warn">
-                              {s.counters_active === 0 ? 'No active counters' : 'Unstaffed'}
+                              {s.counters_active === 0 ? pt('No active counters') : pt('Unstaffed')}
                             </PartnerBadge>
                           )}
                         </div>
                       </td>
                       <td className="px-4 py-3 font-mono-num text-[12.5px] font-semibold text-[var(--qb-text)]">
                         {s.token_prefix || (
-                          <span className="text-[var(--qb-text-muted)] font-normal">Default</span>
+                          <span className="text-[var(--qb-text-muted)] font-normal">{pt('Default')}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono-num text-[12px] text-[var(--qb-text-secondary)] whitespace-nowrap">
                         <div>
-                          {s.counters_active} / {s.counters_total} active
+                          {isHi
+                            ? `${s.counters_active} / ${s.counters_total} सक्रिय`
+                            : `${s.counters_active} / ${s.counters_total} active`}
                         </div>
                         <div className="text-[11px] text-[var(--qb-text-muted)]">
-                          {staffed} staffed
+                          {isHi ? `${staffed} स्टाफ़युक्त` : `${staffed} staffed`}
                         </div>
                       </td>
                       <td className="px-4 py-3 font-mono-num text-[12px] text-[var(--qb-text-secondary)] whitespace-nowrap">
-                        {s.waiting_count} waiting · {s.called_count + s.in_service_count} active
+                        {isHi
+                          ? `${s.waiting_count} प्रतीक्षा में · ${s.called_count + s.in_service_count} सक्रिय`
+                          : `${s.waiting_count} waiting · ${s.called_count + s.in_service_count} active`}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
@@ -249,7 +254,7 @@ export const PartnerServicesPage: React.FC = () => {
                               onClick={() => void handleAvailability(s, 'paused')}
                               className={partnerBtnSm}
                             >
-                              Pause intake
+                              {pt('Pause intake')}
                             </button>
                           ) : (
                             <button
@@ -258,7 +263,7 @@ export const PartnerServicesPage: React.FC = () => {
                               onClick={() => void handleAvailability(s, 'available')}
                               className={partnerBtnSm}
                             >
-                              Resume intake
+                              {pt('Resume intake')}
                             </button>
                           )}
                           <ActionMenu
@@ -307,15 +312,14 @@ export const PartnerServicesPage: React.FC = () => {
         {prefixTarget && (
           <form onSubmit={(e) => void handleSavePrefix(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="svc-prefix-dialog-title" className="text-[15px] font-semibold">
-              Token prefix — {prefixTarget.name}
+              {pt('Token prefix')} — {prefixTarget.name}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Applies strictly to newly issued tokens. Existing active or historical token codes
-              are never altered.
+              {pt('Applies strictly to newly issued tokens. Existing active or historical token codes are never altered.')}
             </p>
             <div className="space-y-1">
               <label htmlFor="svc-prefix-input" className="block text-xs font-semibold">
-                Prefix (1–8 alphanumeric characters)
+                {pt('Prefix (1–8 alphanumeric characters)')}
               </label>
               <input
                 id="svc-prefix-input"
@@ -324,20 +328,20 @@ export const PartnerServicesPage: React.FC = () => {
                 pattern="[A-Za-z0-9]*"
                 value={prefixDraft}
                 onChange={(e) => setPrefixDraft(e.target.value.toUpperCase())}
-                placeholder="e.g. OPD or DL"
+                placeholder={pt('e.g. OPD or DL')}
                 className={`${partnerInput} font-mono-num uppercase`}
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setPrefixTarget(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={busyId === prefixTarget.id}
                 className={partnerBtnPrimary}
               >
-                Save prefix
+                {pt('Save prefix')}
               </button>
             </div>
           </form>

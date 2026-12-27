@@ -327,7 +327,7 @@ test.describe('Smart Visit Planner E2E Suite', () => {
     await expect(plannerSection).toBeInViewport()
   })
 
-  test('Scenario 4: Language switching translates Smart Visit Planner cleanly to Hindi and Marathi', async ({
+  test('Scenario 4: Language switching translates Smart Visit Planner cleanly to Hindi', async ({
     page,
   }) => {
     const citySelect = page.locator('#city-select')
@@ -353,10 +353,9 @@ test.describe('Smart Visit Planner E2E Suite', () => {
       plannerSection.getByRole('heading', { name: /सटीक आगमन समय-सीमा/ })
     ).toBeVisible()
 
-    // Switch to Marathi
-    await langSelect.selectOption('mr')
-    await expect(plannerSection.getByRole('heading', { name: /स्मार्ट व्हिजिट प्लॅनर/ })).toBeVisible()
-    await expect(plannerSection.getByRole('heading', { name: /दस्तऐवज तयारी चेकलिस्ट/ })).toBeVisible()
+    // Switch back to English cleanly
+    await langSelect.selectOption('en')
+    await expect(plannerSection.getByRole('heading', { name: /Smart Visit Planner/i })).toBeVisible()
   })
 
   test('Scenario 5: Smart Visit Planner header is positioned cleanly at the top without empty vertical gap', async ({

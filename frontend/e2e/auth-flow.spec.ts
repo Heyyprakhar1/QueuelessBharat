@@ -1192,8 +1192,15 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     })
 
     let refreshAttempts = 0
+    const refreshEvents: string[] = []
+    let resolveFirstAbort!: () => void
+    const firstRefreshAborted = new Promise<void>((resolve) => {
+      resolveFirstAbort = resolve
+    })
+
     await page.route('**/api/v1/auth/refresh', async (route) => {
       refreshAttempts += 1
+      refreshEvents.push(`#${refreshAttempts} statusCallCount=${statusCallCount} url=${route.request().url()}`)
       if (refreshAttempts === 1) {
         // Send refresh via an isolated APIRequestContext (NOT route.fetch(), which
         // mutates the browser context's cookie jar with Set-Cookie) so the server
@@ -1213,6 +1220,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
         })
         expect(serverResp.status()).toBe(200)
         await route.abort('failed')
+        resolveFirstAbort()
         return
       }
       await route.continue()
@@ -1220,14 +1228,16 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // First click hits 401 -> 1 refresh sent to backend -> aborted mid-wire cleanly (no infinite loop)
     await page.click('#btn-check-queue')
-    await page.waitForTimeout(250)
-    expect(refreshAttempts).toBe(1)
+    await firstRefreshAborted
+    // Wait deterministically for the first check-queue request cycle to settle
+    await expect(page.locator('#btn-check-queue')).toBeEnabled()
+    expect(refreshAttempts, `Refresh events after click 1: ${refreshEvents.join(' | ')}`).toBe(1)
 
     // Subsequent attempt sends pre-drop T1 -> real backend detects reuse (401) and expires cleanly without looping
     await page.click('#btn-check-queue')
     await expect(page.locator('#route-access-notice')).toBeVisible()
     await expect(page.locator('#route-access-notice')).toContainText('Your session has expired')
-    expect(refreshAttempts).toBe(2)
+    expect(refreshAttempts, `Refresh events after click 2: ${refreshEvents.join(' | ')}`).toBe(2)
     expect(statusCallCount).toBe(2)
   })
 

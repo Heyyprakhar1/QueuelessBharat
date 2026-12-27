@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { fetchAdminAuditLogs } from '../api/adminDirectory'
 import {
@@ -21,6 +22,9 @@ import type { DirectoryAuditLog } from '../types/adminDirectory'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const ControlAuditLogsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [items, setItems] = useState<DirectoryAuditLog[]>([])
   const [total, setTotal] = useState(0)
   const [entityType, setEntityType] = useState('')
@@ -90,14 +94,14 @@ export const ControlAuditLogsPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Audit Logs
+            {wc.auditTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-0.5">
-            Immutable administrative ledger of directory creations, reviews, and visibility updates.
+            {wc.auditSubtitle}
           </p>
         </div>
         <button type="button" onClick={() => load()} className={ctrlBtn}>
-          Refresh
+          {pt('Refresh')}
         </button>
       </div>
 
@@ -108,7 +112,7 @@ export const ControlAuditLogsPage: React.FC = () => {
         >
           <div className="space-y-1">
             <label htmlFor="audit-entity-type" className="block text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-              Record type
+              {pt('Record type')}
             </label>
             <select
               id="audit-entity-type"
@@ -119,14 +123,14 @@ export const ControlAuditLogsPage: React.FC = () => {
               }}
               className={ctrlSelect}
             >
-              <option value="">All types</option>
-              <option value="facility">Facility</option>
-              <option value="service">Service</option>
+              <option value="">{pt('All types')}</option>
+              <option value="facility">{pt('Facility')}</option>
+              <option value="service">{pt('Service')}</option>
             </select>
           </div>
           <div className="space-y-1 flex-1 min-w-[210px] max-w-sm">
             <label htmlFor="audit-entity-id" className="block text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-              Record UUID (optional)
+              {pt('Record UUID (optional)')}
             </label>
             <input
               id="audit-entity-id"
@@ -141,7 +145,7 @@ export const ControlAuditLogsPage: React.FC = () => {
           </div>
           <div className="flex items-center gap-2">
             <button type="submit" className={ctrlBtn}>
-              Apply
+              {pt('Apply')}
             </button>
             {(entityType || appliedEntityId) && (
               <button
@@ -155,7 +159,7 @@ export const ControlAuditLogsPage: React.FC = () => {
                 }}
                 className={ctrlBtnSm}
               >
-                Reset
+                {pt('Reset')}
               </button>
             )}
           </div>
@@ -181,12 +185,12 @@ export const ControlAuditLogsPage: React.FC = () => {
               <table className="w-full text-[13px] border-collapse">
                 <thead>
                   <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                    <th className="px-4 py-2.5">Timestamp (UTC)</th>
-                    <th className="px-4 py-2.5">Action</th>
-                    <th className="px-4 py-2.5">Origin</th>
-                    <th className="px-4 py-2.5">Record</th>
-                    <th className="px-4 py-2.5">Note</th>
-                    <th className="px-4 py-2.5 text-right">Details</th>
+                    <th className="px-4 py-2.5">{pt('Timestamp (UTC)')}</th>
+                    <th className="px-4 py-2.5">{pt('Action')}</th>
+                    <th className="px-4 py-2.5">{pt('Origin')}</th>
+                    <th className="px-4 py-2.5">{pt('Record')}</th>
+                    <th className="px-4 py-2.5">{pt('Note')}</th>
+                    <th className="px-4 py-2.5 text-right">{pt('Details')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--qb-border)]">
@@ -243,7 +247,7 @@ export const ControlAuditLogsPage: React.FC = () => {
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <button type="button" onClick={() => setSelected(a)} className={ctrlBtnSm}>
-                          Inspect
+                          {pt('Inspect')}
                         </button>
                       </td>
                     </tr>

@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import {
   createCounter,
@@ -35,6 +36,9 @@ import type {
 } from '../types/operations'
 
 export const PartnerCountersPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { selectedFacilityId, canManageFacility, isUnassigned, refreshSummary } = usePartner()
 
   const [counters, setCounters] = useState<FacilityCounterSummaryItem[]>([])
@@ -382,19 +386,17 @@ export const PartnerCountersPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Counter Management
+            {wc.countersTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            {canManageFacility
-              ? 'Manage counter status, operator staffing, and safe handoffs. Occupied counters cannot enter maintenance, deactivate, or release their operator.'
-              : 'Read-only view of counters authorized for your assigned service.'}
+            {canManageFacility ? wc.countersSubtitle : wc.countersSubtitle}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
             {PartnerIcon.refresh('w-3.5 h-3.5')}
-            <span>Refresh</span>
+            <span>{pt('Refresh')}</span>
           </button>
           {canManageFacility && services.length > 0 && (
             <button
@@ -408,7 +410,7 @@ export const PartnerCountersPage: React.FC = () => {
               className={partnerBtnPrimary}
             >
               {PartnerIcon.plus('w-3.5 h-3.5')}
-              <span>Add counter</span>
+              <span>{pt('Add counter')}</span>
             </button>
           )}
         </div>
@@ -417,16 +419,16 @@ export const PartnerCountersPage: React.FC = () => {
       {/* Staffed capacity strip */}
       {!loading && !error && counters.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <PartnerBadge tone="neutral">Total: {counters.length}</PartnerBadge>
+          <PartnerBadge tone="neutral">{isHi ? `कुल: ${counters.length}` : `Total: ${counters.length}`}</PartnerBadge>
           <PartnerBadge tone={activeCount > 0 ? 'ok' : 'warn'} dot>
-            Active: {activeCount}
+            {isHi ? `सक्रिय: ${activeCount}` : `Active: ${activeCount}`}
           </PartnerBadge>
           <PartnerBadge tone={staffedActiveCount > 0 ? 'ok' : 'warn'} dot>
-            Staffed active: {staffedActiveCount}
+            {isHi ? `स्टाफ़युक्त सक्रिय: ${staffedActiveCount}` : `Staffed active: ${staffedActiveCount}`}
           </PartnerBadge>
           {unstaffedActiveCount > 0 && (
             <PartnerBadge tone="warn">
-              {unstaffedActiveCount} active unstaffed
+              {isHi ? `${unstaffedActiveCount} सक्रिय बिना स्टाफ़` : `${unstaffedActiveCount} active unstaffed`}
             </PartnerBadge>
           )}
         </div>
@@ -448,22 +450,22 @@ export const PartnerCountersPage: React.FC = () => {
       <PartnerPanel>
         {loading ? (
           <div className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-            Loading counters…
+            {pt('Loading counters…')}
           </div>
         ) : error ? (
           <div className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
             <span>{error}</span>
             <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
-              Retry
+              {pt('Retry')}
             </button>
           </div>
         ) : counters.length === 0 ? (
           <div className="p-10 text-center space-y-1.5">
-            <p className="text-[14px] font-semibold text-[var(--qb-text)]">No counters configured</p>
+            <p className="text-[14px] font-semibold text-[var(--qb-text)]">{pt('No counters configured')}</p>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
               {canManageFacility
-                ? 'Add a service counter to begin queue operations.'
-                : 'No counters are currently configured for your assigned service.'}
+                ? isHi ? 'कतार संचालन शुरू करने के लिए एक सेवा काउंटर जोड़ें।' : 'Add a service counter to begin queue operations.'
+                : isHi ? 'आपकी निर्धारित सेवा के लिए अभी कोई काउंटर कॉन्फ़िगर नहीं है।' : 'No counters are currently configured for your assigned service.'}
             </p>
           </div>
         ) : (
@@ -471,12 +473,12 @@ export const PartnerCountersPage: React.FC = () => {
             <table className="w-full text-[13px] border-collapse">
               <thead>
                 <tr className="bg-[var(--qb-surface-subtle)]/55 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                  <th className="px-4 py-2.5">Counter</th>
-                  <th className="px-4 py-2.5">Service</th>
-                  <th className="px-4 py-2.5">Assigned operator</th>
-                  <th className="px-4 py-2.5">Current token</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  {canManageFacility && <th className="px-4 py-2.5 text-right">Actions</th>}
+                  <th className="px-4 py-2.5">{pt('Counter')}</th>
+                  <th className="px-4 py-2.5">{pt('Service')}</th>
+                  <th className="px-4 py-2.5">{pt('Assigned operator')}</th>
+                  <th className="px-4 py-2.5">{pt('Current token')}</th>
+                  <th className="px-4 py-2.5">{pt('Status')}</th>
+                  {canManageFacility && <th className="px-4 py-2.5 text-right">{pt('Actions')}</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--qb-border)]">
@@ -498,7 +500,7 @@ export const PartnerCountersPage: React.FC = () => {
                             {c.assigned_operator.user_full_name}
                           </span>
                         ) : (
-                          <span className="text-[var(--qb-text-muted)]">Unassigned</span>
+                          <span className="text-[var(--qb-text-muted)]">{pt('Unassigned')}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
@@ -510,14 +512,14 @@ export const PartnerCountersPage: React.FC = () => {
                             <QueueStateBadge status={c.active_session.status} />
                           </div>
                         ) : (
-                          <span className="text-[12px] text-[var(--qb-text-muted)]">Idle</span>
+                          <span className="text-[12px] text-[var(--qb-text-muted)]">{pt('Idle')}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <CounterStateBadge status={c.status} />
                           {isUnstaffedActive && (
-                            <PartnerBadge tone="warn">Unstaffed</PartnerBadge>
+                            <PartnerBadge tone="warn">{pt('Unstaffed')}</PartnerBadge>
                           )}
                         </div>
                       </td>
@@ -559,11 +561,11 @@ export const PartnerCountersPage: React.FC = () => {
       >
         <form onSubmit={(e) => void handleCreate(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
           <h3 id="create-counter-title" className="text-[15px] font-semibold">
-            Add service counter
+            {pt('Add service counter')}
           </h3>
           <div className="space-y-1">
             <label htmlFor="new-counter-name" className="block text-xs font-semibold">
-              Counter name *
+              {pt('Counter name *')}
             </label>
             <input
               id="new-counter-name"
@@ -571,13 +573,13 @@ export const PartnerCountersPage: React.FC = () => {
               required
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. Counter 3"
+              placeholder={pt('e.g. Counter 3')}
               className={partnerInput}
             />
           </div>
           <div className="space-y-1">
             <label htmlFor="new-counter-service" className="block text-xs font-semibold">
-              Assigned service *
+              {pt('Assigned service *')}
             </label>
             <select
               id="new-counter-service"
@@ -594,10 +596,10 @@ export const PartnerCountersPage: React.FC = () => {
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setCreateOpen(false)} className={partnerBtn}>
-              Cancel
+              {pt('Cancel')}
             </button>
             <button type="submit" disabled={busyId === 'create'} className={partnerBtnPrimary}>
-              Create counter
+              {pt('Create counter')}
             </button>
           </div>
         </form>

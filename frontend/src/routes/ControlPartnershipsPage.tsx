@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { fetchAdminAuditLogs, fetchAdminFacilities } from '../api/adminDirectory'
@@ -117,6 +118,9 @@ function humanizeAuditAction(action: string): string {
 }
 
 export const ControlPartnershipsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [searchParams, setSearchParams] = useSearchParams()
   const { notify } = useControlToast()
 
@@ -429,12 +433,10 @@ export const ControlPartnershipsPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Partnerships &amp; Onboarding
+            {wc.partnershipsTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Review representative verification, evaluate operational readiness, and explicitly
-            manage partnership lifecycle transitions. Directory verification never activates
-            partnerships.
+            {wc.partnershipsSubtitle}
           </p>
         </div>
 
@@ -448,7 +450,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             }}
             className={ctrlBtn}
           >
-            Refresh
+            {pt('Refresh')}
           </button>
           <button
             id="btn-new-partnership-app"
@@ -458,7 +460,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             className={ctrlBtnPrimary}
           >
             {CtrlIcon.plus()}
-            <span>New application</span>
+            <span>{isHi ? 'नया आवेदन' : 'New application'}</span>
           </button>
         </div>
       </div>
@@ -467,10 +469,10 @@ export const ControlPartnershipsPage: React.FC = () => {
       <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0">{CtrlIcon.info('w-4 h-4')}</span>
         <span>
-          <span className="font-semibold">Independent controls:</span> Representative
-          verification, application approval, operational readiness, directory verification,
-          publication, and partnership activation are strictly separate. Simulated facilities are
-          excluded and can never become real partners.
+          <span className="font-semibold">{isHi ? 'स्वतंत्र नियंत्रण:' : 'Independent controls:'}</span>{' '}
+          {isHi
+            ? 'प्रतिनिधि सत्यापन, आवेदन अनुमोदन, संचालन तैयारी, निर्देशिका सत्यापन, प्रकाशन और साझेदारी सक्रियण पूरी तरह अलग चरण हैं। सिम्युलेटेड केंद्र कभी वास्तविक भागीदार नहीं बन सकते।'
+            : 'Representative verification, application approval, operational readiness, directory verification, publication, and partnership activation are strictly separate. Simulated facilities are excluded and can never become real partners.'}
         </span>
       </div>
 
@@ -479,23 +481,23 @@ export const ControlPartnershipsPage: React.FC = () => {
         <Panel className="xl:col-span-5">
           <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[13.5px] font-semibold">
-              Applications{' '}
+              {isHi ? 'आवेदन' : 'Applications'}{' '}
               <span className="font-mono-num font-normal text-[var(--qb-text-muted)]">
                 ({applications.length})
               </span>
             </h2>
             <select
-              aria-label="Filter applications by status"
+              aria-label={isHi ? 'स्थिति के अनुसार आवेदन फ़िल्टर करें' : 'Filter applications by status'}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as PartnershipApplicationStatus | '')}
               className={`${ctrlSelect} h-[30px] text-xs`}
             >
-              <option value="">All statuses</option>
-              <option value="submitted">Submitted</option>
-              <option value="in_review">In review</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="withdrawn">Withdrawn</option>
+              <option value="">{isHi ? 'सभी स्थितियाँ' : 'All statuses'}</option>
+              <option value="submitted">{isHi ? 'जमा' : 'Submitted'}</option>
+              <option value="in_review">{pt('In review')}</option>
+              <option value="approved">{isHi ? 'मंजूर' : 'Approved'}</option>
+              <option value="rejected">{pt('Rejected')}</option>
+              <option value="withdrawn">{isHi ? 'वापस लिया गया' : 'Withdrawn'}</option>
             </select>
           </div>
 

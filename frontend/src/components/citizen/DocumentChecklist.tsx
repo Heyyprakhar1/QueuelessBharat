@@ -172,7 +172,7 @@ export const DocumentChecklist: React.FC<DocumentChecklistProps> = ({
               {Number.isNaN(new Date(verificationDate).getTime())
                 ? verificationDate
                 : new Date(verificationDate).toLocaleDateString(
-                    language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN',
+                    language === 'hi' ? 'hi-IN' : 'en-IN',
                     { year: 'numeric', month: 'short', day: 'numeric' }
                   )}
             </span>

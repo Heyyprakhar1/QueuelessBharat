@@ -4,6 +4,8 @@ import { ApiError } from '../api/client'
 import { fetchDisplayBoard } from '../api/display'
 import { MoonIcon, SunIcon, WayfinderMark } from '../components/citizen/CitizenIcons'
 import { useTheme } from '../context/ThemeContext'
+import { DISPLAY_COPY, useLanguage } from '../i18n'
+import type { Language } from '../i18n'
 import type { DisplayBoardResponse } from '../types/display'
 
 const POLL_INTERVAL_MS = 5000
@@ -36,9 +38,10 @@ function extractCredentialFromFragment(): string | null {
   }
 }
 
-function formatFacilityClock(date: Date, timeZone?: string): string {
+function formatFacilityClock(date: Date, language: Language, timeZone?: string): string {
+  const locale = language === 'hi' ? 'hi-IN' : 'en-IN'
   try {
-    return date.toLocaleTimeString('en-IN', {
+    return date.toLocaleTimeString(locale, {
       timeZone: timeZone || 'Asia/Kolkata',
       hour: '2-digit',
       minute: '2-digit',
@@ -46,7 +49,7 @@ function formatFacilityClock(date: Date, timeZone?: string): string {
       hour12: true,
     })
   } catch {
-    return date.toLocaleTimeString('en-IN', {
+    return date.toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -55,9 +58,10 @@ function formatFacilityClock(date: Date, timeZone?: string): string {
   }
 }
 
-function formatFacilityDate(date: Date, timeZone?: string): string {
+function formatFacilityDate(date: Date, language: Language, timeZone?: string): string {
+  const locale = language === 'hi' ? 'hi-IN' : 'en-IN'
   try {
-    return date.toLocaleDateString('en-IN', {
+    return date.toLocaleDateString(locale, {
       timeZone: timeZone || 'Asia/Kolkata',
       weekday: 'short',
       day: '2-digit',
@@ -65,7 +69,7 @@ function formatFacilityDate(date: Date, timeZone?: string): string {
       year: 'numeric',
     })
   } catch {
-    return date.toLocaleDateString('en-IN', {
+    return date.toLocaleDateString(locale, {
       weekday: 'short',
       day: '2-digit',
       month: 'short',
@@ -76,6 +80,10 @@ function formatFacilityDate(date: Date, timeZone?: string): string {
 
 export const DisplayBoardPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme()
+  const { language, setLanguage } = useLanguage()
+  const copy = DISPLAY_COPY[language]
+  const copyRef = useRef(copy)
+  copyRef.current = copy
 
   // Credential lives strictly in memory — never localStorage, sessionStorage, URL, or logs.
   const credentialRef = useRef<string | null>(null)
@@ -96,7 +104,19 @@ export const DisplayBoardPage: React.FC = () => {
     screenLabel: string
     isPreview: boolean
   } | null>(null)
-  const [statusMessage, setStatusMessage] = useState<string>('')
+  const [statusMessageKey, setStatusMessageKey] = useState<
+    | ''
+    | 'missing_credential'
+    | 'invalid_format'
+    | 'auth_error'
+    | 'ineligible'
+    | 'rate_limited'
+    | 'service_unavailable'
+    | 'disconnected_stale'
+    | 'disconnected_retrying'
+    | 'stale_cleared'
+  >('')
+  const [statusRetrySecs, setStatusRetrySecs] = useState<number>(10)
   const [retryCountdown, setRetryCountdown] = useState<number | null>(null)
   const [nowTick, setNowTick] = useState<Date>(() => new Date())
 
@@ -146,7 +166,7 @@ export const DisplayBoardPage: React.FC = () => {
       })
       setLastUpdatedAt(receivedAt)
       setRetryCountdown(null)
-      setStatusMessage('')
+      setStatusMessageKey('')
       setScreenState('live')
 
       const intervalMs = Math.max(3000, (data.refresh_interval_seconds || 5) * 1000)
@@ -166,9 +186,7 @@ export const DisplayBoardPage: React.FC = () => {
           lastSuccessMsRef.current = null
           setRetryCountdown(null)
           setScreenState('auth_error')
-          setStatusMessage(
-            'This display link is invalid, expired, or has been revoked. Open a newly authorized link from the Partner Portal.'
-          )
+          setStatusMessageKey('auth_error')
           return
         }
 
@@ -179,9 +197,7 @@ export const DisplayBoardPage: React.FC = () => {
           clearSensitiveBoard()
           setRetryCountdown(null)
           setScreenState('ineligible')
-          setStatusMessage(
-            'Queue display is paused because this facility or service is not currently eligible for public display.'
-          )
+          setStatusMessageKey('ineligible')
           // Retry slowly (every 15s) to recover if eligibility returns, without displaying stale data.
           scheduleNext(15000, () => void runPoll())
           return
@@ -190,12 +206,9 @@ export const DisplayBoardPage: React.FC = () => {
         if (err.status === 429 || err.status === 503) {
           const retrySecs = Math.min(60, Math.max(2, err.retryAfterSeconds ?? 10))
           setRetryCountdown(retrySecs)
+          setStatusRetrySecs(retrySecs)
           setScreenState('rate_limited')
-          setStatusMessage(
-            err.status === 429
-              ? `Display refresh rate limited. Retrying in ${retrySecs}s.`
-              : `Display service temporarily unavailable. Retrying in ${retrySecs}s.`
-          )
+          setStatusMessageKey(err.status === 429 ? 'rate_limited' : 'service_unavailable')
           if (
             lastSuccessMsRef.current !== null &&
             Date.now() - lastSuccessMsRef.current >= STALE_CLEAR_MS
@@ -220,21 +233,23 @@ export const DisplayBoardPage: React.FC = () => {
       if (isStaleNow) {
         clearSensitiveBoard()
         setScreenState('disconnected')
-        setStatusMessage(
-          'Unable to reach the queue server for more than 20 seconds. Outdated calls have been cleared for accuracy.'
-        )
+        setStatusMessageKey('disconnected_stale')
       } else {
         setScreenState('disconnected')
-        setStatusMessage('Connection interrupted — attempting to reconnect…')
+        setStatusMessageKey('disconnected_retrying')
       }
       scheduleNext(Math.round(expDelay), () => void runPoll())
     }
   }, [clearSensitiveBoard, scheduleNext])
 
+  useEffect(() => {
+    document.title = copy.pageTitle
+  }, [copy.pageTitle])
+
   // Extract credential from URL fragment, strip immediately via history.replaceState.
   // Also handles same-route hash changes (e.g. pasting a new display link into an open tab).
   useEffect(() => {
-    document.title = 'Queue Display — QueuelessBharat'
+    document.title = copyRef.current.pageTitle
 
     const ingestFragmentCredential = (isHashEvent: boolean) => {
       const extracted = extractCredentialFromFragment()
@@ -247,9 +262,7 @@ export const DisplayBoardPage: React.FC = () => {
         credentialRef.current = null
         clearSensitiveBoard()
         setScreenState('missing_credential')
-        setStatusMessage(
-          'No active display credential is loaded in memory. Because display links are not stored in browser storage, reloading this page requires reopening the authorized display link.'
-        )
+        setStatusMessageKey('missing_credential')
         return
       }
 
@@ -260,9 +273,7 @@ export const DisplayBoardPage: React.FC = () => {
         credentialRef.current = null
         clearSensitiveBoard()
         setScreenState('auth_error')
-        setStatusMessage(
-          'The display link format is invalid. Open a valid link generated from the Partner Portal.'
-        )
+        setStatusMessageKey('invalid_format')
         return
       }
 
@@ -275,7 +286,7 @@ export const DisplayBoardPage: React.FC = () => {
       lastSuccessMsRef.current = null
       failureCountRef.current = 0
       setRetryCountdown(null)
-      setStatusMessage('')
+      setStatusMessageKey('')
       credentialRef.current = extracted
       stoppedRef.current = false
       setScreenState('connecting')
@@ -319,9 +330,7 @@ export const DisplayBoardPage: React.FC = () => {
       ) {
         clearSensitiveBoard()
         setScreenState((prev) => (prev === 'auth_error' || prev === 'ineligible' ? prev : 'disconnected'))
-        setStatusMessage(
-          'Live feed has not refreshed for more than 20 seconds. Outdated queue calls were cleared so visitors do not follow old instructions.'
-        )
+        setStatusMessageKey('stale_cleared')
       }
     }, 1000)
     return () => window.clearInterval(timer)
@@ -336,6 +345,31 @@ export const DisplayBoardPage: React.FC = () => {
   const inServiceOverflow = board ? Math.max(0, board.counts.in_service - board.in_service.length) : 0
   const waitingOverflow = board ? Math.max(0, board.counts.waiting - board.next_waiting.length) : 0
 
+  const statusMessage = (() => {
+    switch (statusMessageKey) {
+      case 'missing_credential':
+        return copy.msgMissingCredential
+      case 'invalid_format':
+        return copy.msgInvalidFormat
+      case 'auth_error':
+        return copy.msgAuthError
+      case 'ineligible':
+        return copy.msgIneligible
+      case 'rate_limited':
+        return copy.msgRateLimited(retryCountdown ?? statusRetrySecs)
+      case 'service_unavailable':
+        return copy.msgServiceUnavailable(retryCountdown ?? statusRetrySecs)
+      case 'disconnected_stale':
+        return copy.msgDisconnectedStale
+      case 'disconnected_retrying':
+        return copy.msgDisconnectedRetrying
+      case 'stale_cleared':
+        return copy.msgStaleCleared
+      default:
+        return copy.msgWaitingSnapshot
+    }
+  })()
+
   const statusBadge = (() => {
     if (screenState === 'live') {
       if (board?.is_simulated_preview) {
@@ -346,7 +380,7 @@ export const DisplayBoardPage: React.FC = () => {
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
           >
             <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-current" />
-            Preview
+            {copy.statusPreview}
           </span>
         )
       }
@@ -357,7 +391,7 @@ export const DisplayBoardPage: React.FC = () => {
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-ok-line)] bg-[var(--qb-ok-bg)] text-[var(--qb-ok-ink)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
         >
           <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-current" />
-          Live
+          {copy.statusLive}
         </span>
       )
     }
@@ -368,7 +402,7 @@ export const DisplayBoardPage: React.FC = () => {
           data-testid="display-connection-status"
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-border-strong)] bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
         >
-          Connecting…
+          {copy.statusConnecting}
         </span>
       )
     }
@@ -379,7 +413,7 @@ export const DisplayBoardPage: React.FC = () => {
           data-testid="display-connection-status"
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
         >
-          Paused{retryCountdown ? ` (${retryCountdown}s)` : ''}
+          {copy.statusPaused(retryCountdown)}
         </span>
       )
     }
@@ -390,7 +424,7 @@ export const DisplayBoardPage: React.FC = () => {
           data-testid="display-connection-status"
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
         >
-          Unavailable
+          {copy.statusUnavailable}
         </span>
       )
     }
@@ -400,7 +434,7 @@ export const DisplayBoardPage: React.FC = () => {
         data-testid="display-connection-status"
         className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px] lg:text-[15px] font-semibold whitespace-nowrap"
       >
-        Disconnected
+        {copy.statusDisconnected}
       </span>
     )
   })()
@@ -419,7 +453,7 @@ export const DisplayBoardPage: React.FC = () => {
           data-testid="display-preview-warning"
           className="w-full px-4 sm:px-8 py-2.5 lg:py-3 bg-[var(--qb-warn-bg)] border-b-2 border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-center font-semibold text-[13px] sm:text-[15px] lg:text-[18px] tracking-wide"
         >
-          SIMULATED PREVIEW — TEST DATA ONLY · DO NOT USE FOR REAL VISITOR CALLS
+          {copy.previewBanner}
         </div>
       )}
 
@@ -430,7 +464,7 @@ export const DisplayBoardPage: React.FC = () => {
           data-testid="display-nonprod-banner"
           className="w-full px-4 sm:px-8 py-1.5 bg-[var(--ctrl-info-bg)] border-b border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-center font-medium text-[11.5px] sm:text-[12.5px] lg:text-[13.5px] tracking-wide"
         >
-          NON-PRODUCTION ENVIRONMENT ({board.environment.toUpperCase()}) — VERIFICATION DATA ONLY
+          {copy.nonProdBanner(board.environment)}
         </div>
       )}
 
@@ -445,7 +479,7 @@ export const DisplayBoardPage: React.FC = () => {
               data-testid="display-facility-name"
               className="font-display font-bold text-[18px] sm:text-[24px] lg:text-[30px] xl:text-[36px] leading-tight tracking-tight text-[var(--qb-text)] line-clamp-2 sm:truncate"
             >
-              {board?.facility.name || facilityMeta?.name || 'QueuelessBharat Queue Display'}
+              {board?.facility.name || facilityMeta?.name || copy.defaultTitle}
             </h1>
             <p className="text-[12px] sm:text-[14px] lg:text-[15px] text-[var(--qb-text-secondary)] truncate">
               {board ? (
@@ -455,13 +489,13 @@ export const DisplayBoardPage: React.FC = () => {
               ) : facilityMeta ? (
                 facilityMeta.screenLabel
               ) : (
-                'Standalone Waiting Room Display'
+                copy.defaultSubtitle
               )}
             </p>
           </div>
         </div>
 
-        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2.5 sm:gap-4 shrink-0">
+        <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3.5 shrink-0">
           {statusBadge}
 
           <div className="text-right leading-tight">
@@ -469,23 +503,40 @@ export const DisplayBoardPage: React.FC = () => {
               data-testid="display-local-clock"
               className="font-mono-num font-bold text-[16px] sm:text-[22px] lg:text-[28px] text-[var(--qb-text)] whitespace-nowrap"
             >
-              {formatFacilityClock(nowTick, activeTimezone)}
+              {formatFacilityClock(nowTick, language, activeTimezone)}
             </div>
             <div className="text-[10.5px] sm:text-[12px] lg:text-[13px] text-[var(--qb-text-muted)] whitespace-nowrap">
-              {formatFacilityDate(nowTick, activeTimezone)}
+              {formatFacilityDate(nowTick, language, activeTimezone)}
             </div>
           </div>
 
-          <button
-            type="button"
-            id="btn-display-theme-toggle"
-            data-testid="btn-display-theme-toggle"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch display to light mode' : 'Switch display to dark mode'}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-[9px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
-          >
-            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <label htmlFor="display-language-select" className="sr-only">
+              {copy.chooseLanguage}
+            </label>
+            <select
+              id="display-language-select"
+              data-testid="display-language-select"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as Language)}
+              aria-label={copy.chooseLanguage}
+              className="h-9 sm:h-10 rounded-[9px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] px-2 text-xs sm:text-[13px] font-semibold text-[var(--qb-text)] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            >
+              <option value="en">EN</option>
+              <option value="hi">हिं</option>
+            </select>
+
+            <button
+              type="button"
+              id="btn-display-theme-toggle"
+              data-testid="btn-display-theme-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? copy.lightMode : copy.darkMode}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-[9px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            >
+              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -504,7 +555,7 @@ export const DisplayBoardPage: React.FC = () => {
                   id="heading-now-calling"
                   className="font-display font-bold text-[18px] sm:text-[22px] lg:text-[26px] text-[var(--qb-accent-soft-ink)]"
                 >
-                  Now Calling
+                  {copy.nowCalling}
                 </h2>
                 <span className="font-mono-num font-bold text-[16px] lg:text-[20px] text-[var(--qb-accent-soft-ink)]">
                   {board.counts.now_calling}
@@ -514,7 +565,7 @@ export const DisplayBoardPage: React.FC = () => {
               <div className="p-4 sm:p-5 lg:p-6 flex-1 flex flex-col gap-3.5">
                 {board.now_calling.length === 0 ? (
                   <div className="flex-1 grid place-items-center py-8 text-center text-[15px] lg:text-[20px] text-[var(--qb-text-muted)]">
-                    No tokens are being called right now.
+                    {copy.noCallsNow}
                   </div>
                 ) : (
                   board.now_calling.map((item) => (
@@ -532,10 +583,10 @@ export const DisplayBoardPage: React.FC = () => {
                       </div>
                       <div className="text-right shrink-0">
                         <div className="text-[11px] xl:text-[12px] 2xl:text-[13px] font-semibold text-[var(--qb-text-muted)]">
-                          Proceed to
+                          {copy.proceedTo}
                         </div>
                         <div className="font-display font-bold text-[20px] sm:text-[24px] lg:text-[22px] xl:text-[26px] 2xl:text-[34px] text-[var(--qb-accent-soft-ink)] leading-tight whitespace-nowrap">
-                          {item.counter_label || 'Desk'}
+                          {item.counter_label || copy.defaultCounter}
                         </div>
                       </div>
                     </div>
@@ -547,8 +598,7 @@ export const DisplayBoardPage: React.FC = () => {
                     data-testid="display-overflow-calling"
                     className="mt-auto px-3.5 py-2 rounded-[9px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] text-[12.5px] lg:text-[14px] font-semibold text-center"
                   >
-                    Showing {board.now_calling.length} of {board.counts.now_calling} active calls —{' '}
-                    {callingOverflow} more not shown
+                    {copy.overflowCalling(board.now_calling.length, board.counts.now_calling, callingOverflow)}
                   </div>
                 )}
               </div>
@@ -565,7 +615,7 @@ export const DisplayBoardPage: React.FC = () => {
                   id="heading-in-service"
                   className="font-display font-bold text-[18px] sm:text-[21px] lg:text-[24px] text-[var(--qb-text)]"
                 >
-                  In Service
+                  {copy.inService}
                 </h2>
                 <span className="font-mono-num font-bold text-[15px] lg:text-[19px] text-[var(--qb-text-secondary)]">
                   {board.counts.in_service}
@@ -575,7 +625,7 @@ export const DisplayBoardPage: React.FC = () => {
               <div className="p-4 sm:p-5 flex-1 flex flex-col gap-3">
                 {board.in_service.length === 0 ? (
                   <div className="flex-1 grid place-items-center py-8 text-center text-[14.5px] lg:text-[18px] text-[var(--qb-text-muted)]">
-                    No active counter sessions right now.
+                    {copy.noInServiceNow}
                   </div>
                 ) : (
                   board.in_service.map((item) => (
@@ -592,7 +642,7 @@ export const DisplayBoardPage: React.FC = () => {
                         </div>
                       </div>
                       <div className="font-display font-semibold text-[16px] lg:text-[18px] 2xl:text-[22px] text-[var(--qb-text-secondary)] shrink-0 text-right whitespace-nowrap">
-                        {item.counter_label || 'Desk'}
+                        {item.counter_label || copy.defaultCounter}
                       </div>
                     </div>
                   ))
@@ -603,8 +653,7 @@ export const DisplayBoardPage: React.FC = () => {
                     data-testid="display-overflow-in-service"
                     className="mt-auto px-3.5 py-2 rounded-[9px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] text-[12.5px] lg:text-[14px] font-semibold text-center"
                   >
-                    Showing {board.in_service.length} of {board.counts.in_service} in service —{' '}
-                    {inServiceOverflow} more not shown
+                    {copy.overflowInService(board.in_service.length, board.counts.in_service, inServiceOverflow)}
                   </div>
                 )}
               </div>
@@ -621,7 +670,7 @@ export const DisplayBoardPage: React.FC = () => {
                   id="heading-next-waiting"
                   className="font-display font-bold text-[18px] sm:text-[21px] lg:text-[24px] text-[var(--qb-text)]"
                 >
-                  Next Waiting
+                  {copy.nextWaiting}
                 </h2>
                 <span className="font-mono-num font-bold text-[15px] lg:text-[19px] text-[var(--qb-text-secondary)]">
                   {board.counts.waiting}
@@ -631,7 +680,7 @@ export const DisplayBoardPage: React.FC = () => {
               <div className="p-4 sm:p-5 flex-1">
                 {board.next_waiting.length === 0 ? (
                   <div className="h-full grid place-items-center py-8 text-center text-[14.5px] lg:text-[18px] text-[var(--qb-text-muted)]">
-                    No tokens currently waiting.
+                    {copy.noWaitingNow}
                   </div>
                 ) : (
                   <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
@@ -656,8 +705,7 @@ export const DisplayBoardPage: React.FC = () => {
                     data-testid="display-overflow-waiting"
                     className="mt-3 px-3 py-2 rounded-[9px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] text-[12px] lg:text-[13px] font-semibold text-center"
                   >
-                    Showing {board.next_waiting.length} of {board.counts.waiting} waiting —{' '}
-                    {waitingOverflow} more in queue
+                    {copy.overflowWaiting(board.next_waiting.length, board.counts.waiting, waitingOverflow)}
                   </div>
                 )}
               </div>
@@ -673,26 +721,23 @@ export const DisplayBoardPage: React.FC = () => {
             >
               <h2 className="font-display font-bold text-[24px] sm:text-[32px] text-[var(--qb-text)]">
                 {screenState === 'connecting'
-                  ? 'Connecting to Queue Display…'
+                  ? copy.stateConnectingTitle
                   : screenState === 'missing_credential'
-                    ? 'Open Authorized Display Link'
+                    ? copy.stateMissingTitle
                     : screenState === 'auth_error'
-                      ? 'Display Link Invalid or Revoked'
+                      ? copy.stateAuthErrorTitle
                       : screenState === 'ineligible'
-                        ? 'Display Temporarily Unavailable'
+                        ? copy.stateIneligibleTitle
                         : screenState === 'rate_limited'
-                          ? 'Display Refresh Paused'
-                          : 'Display Disconnected — Data Cleared'}
+                          ? copy.stateRateLimitedTitle
+                          : copy.stateDisconnectedTitle}
               </h2>
               <p className="text-[15px] sm:text-[18px] text-[var(--qb-text-secondary)] leading-relaxed">
-                {statusMessage ||
-                  'Waiting for the next verified queue snapshot from the server.'}
+                {statusMessage}
               </p>
               {screenState === 'missing_credential' && (
                 <p className="text-[13px] sm:text-[15px] text-[var(--qb-text-muted)]">
-                  For security, display links are held only in memory and are never saved in browser
-                  storage. If this screen reloaded, reopen the link issued from the Partner Portal
-                  (Displays).
+                  {copy.msgMissingHint}
                 </p>
               )}
             </div>
@@ -704,18 +749,18 @@ export const DisplayBoardPage: React.FC = () => {
       <footer className="px-4 sm:px-8 lg:px-10 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface)] flex flex-wrap items-center justify-between gap-2 text-[12px] sm:text-[13px] lg:text-[14px] text-[var(--qb-text-muted)] shrink-0">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span>
-            Last update:{' '}
+            {copy.lastUpdate}:{' '}
             <span className="font-mono-num text-[var(--qb-text-secondary)]">
-              {lastUpdatedAt ? formatFacilityClock(lastUpdatedAt, activeTimezone) : '—'}
+              {lastUpdatedAt ? formatFacilityClock(lastUpdatedAt, language, activeTimezone) : '—'}
             </span>
           </span>
           {board && board.services.length > 0 && (
             <span className="hidden sm:inline">
-              {board.services.map((s) => `${s.name}: ${s.active_counters} open`).join(' · ')}
+              {board.services.map((s) => `${s.name}: ${s.active_counters} ${copy.openCountersSuffix}`).join(' · ')}
             </span>
           )}
         </div>
-        <span>Reloading this screen requires reopening the authorized display link.</span>
+        <span>{copy.reloadNotice}</span>
       </footer>
     </div>
   )

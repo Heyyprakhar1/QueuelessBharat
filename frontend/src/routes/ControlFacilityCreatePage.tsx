@@ -13,6 +13,7 @@ import {
 } from '../components/control/ControlPrimitives'
 import { Dialog } from '../components/ui'
 import { useControlToast } from '../context/ControlToastContext'
+import { usePortalText } from '../i18n'
 import type { DataProvenance, FacilityOwnership, LocationCategory } from '../types/directory'
 
 const CATEGORIES: LocationCategory[] = [
@@ -30,6 +31,7 @@ const CATEGORIES: LocationCategory[] = [
 export const ControlFacilityCreatePage: React.FC = () => {
   const navigate = useNavigate()
   const { notify } = useControlToast()
+  const { pt, isHi } = usePortalText()
 
   const [name, setName] = useState('')
   const [category, setCategory] = useState<LocationCategory>('government_office')
@@ -140,15 +142,16 @@ export const ControlFacilityCreatePage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Create Facility
+            {pt('Create facility')}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            New facilities start as drafts awaiting verification. Creation never publishes or
-            activates partnerships.
+            {isHi
+              ? 'नए केंद्र सत्यापन की प्रतीक्षा में ड्राफ़्ट के रूप में शुरू होते हैं। निर्माण से प्रकाशन या साझेदारी स्वतः सक्रिय नहीं होती।'
+              : 'New facilities start as drafts awaiting verification. Creation never publishes or activates partnerships.'}
           </p>
         </div>
         <Link to="/control/directory/facilities" className={ctrlBtn}>
-          Back to directory
+          {pt('Back to directory')}
         </Link>
       </div>
 
@@ -165,15 +168,15 @@ export const ControlFacilityCreatePage: React.FC = () => {
 
           <div className="p-5 border-b border-[var(--qb-border)] space-y-3.5">
             <div>
-              <h2 className="text-sm font-semibold">Basic Identity</h2>
+              <h2 className="text-sm font-semibold">{isHi ? 'मूल विवरण' : 'Basic Identity'}</h2>
               <p className="text-xs text-[var(--qb-text-muted)]">
-                Name and classification shown to citizens and reviewers.
+                {isHi ? 'नागरिकों और समीक्षकों को दिखाया जाने वाला नाम और श्रेणी।' : 'Name and classification shown to citizens and reviewers.'}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="md:col-span-2 space-y-1">
                 <label htmlFor="cf-name" className="block text-[12.5px] font-semibold">
-                  Facility name *
+                  {isHi ? 'केंद्र का नाम *' : 'Facility name *'}
                 </label>
                 <input
                   id="cf-name"
@@ -189,7 +192,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-category" className="block text-[12.5px] font-semibold">
-                  Category *
+                  {isHi ? 'श्रेणी *' : 'Category *'}
                 </label>
                 <select
                   id="cf-category"
@@ -206,7 +209,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-ownership" className="block text-[12.5px] font-semibold">
-                  Ownership type *
+                  {isHi ? 'स्वामित्व प्रकार *' : 'Ownership type *'}
                 </label>
                 <select
                   id="cf-ownership"
@@ -214,10 +217,10 @@ export const ControlFacilityCreatePage: React.FC = () => {
                   onChange={(e) => mark(setOwnership)(e.target.value as FacilityOwnership)}
                   className={`${ctrlSelect} w-full h-[38px]`}
                 >
-                  <option value="unknown">Unknown</option>
-                  <option value="government">Government</option>
-                  <option value="private">Private</option>
-                  <option value="ppp">PPP</option>
+                  <option value="unknown">{pt('Unknown')}</option>
+                  <option value="government">{pt('Government')}</option>
+                  <option value="private">{pt('Private')}</option>
+                  <option value="ppp">{pt('PPP')}</option>
                 </select>
               </div>
             </div>
@@ -225,9 +228,9 @@ export const ControlFacilityCreatePage: React.FC = () => {
 
           <div className="p-5 border-b border-[var(--qb-border)] space-y-3.5">
             <div>
-              <h2 className="text-sm font-semibold">Location &amp; Address</h2>
+              <h2 className="text-sm font-semibold">{isHi ? 'स्थान व पता' : 'Location & Address'}</h2>
               <p className="text-xs text-[var(--qb-text-muted)]">
-                Physical location in any configured city or state.
+                {isHi ? 'किसी भी कॉन्फ़िगर शहर या राज्य में भौतिक पता।' : 'Physical location in any configured city or state.'}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

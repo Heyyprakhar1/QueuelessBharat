@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fetchAdminFacilities } from '../api/adminDirectory'
@@ -24,6 +25,9 @@ import type { AdminFacility } from '../types/adminDirectory'
 import type { PublicationStatus } from '../types/directory'
 
 export const ControlPublicationPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const devSimulationEnabled = isDevSimulationAllowed()
   const [items, setItems] = useState<AdminFacility[]>([])
   const [total, setTotal] = useState(0)
@@ -93,24 +97,24 @@ export const ControlPublicationPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Publication &amp; Visibility
+            {wc.publicationTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-0.5">
-            Control which facilities appear in the public directory. Publishing never enables live
-            queues.
+            {wc.publicationSubtitle}
           </p>
         </div>
         <button type="button" onClick={() => load()} className={ctrlBtn}>
-          Refresh
+          {pt('Refresh')}
         </button>
       </div>
 
       <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0">{CtrlIcon.info('w-4 h-4')}</span>
         <span>
-          <strong>Visibility vs. Partnership:</strong> Citizens see published, non-archived,
-          non-simulated facilities within permitted city policies. Unpartnered facilities remain
-          informational only.
+          <strong>{pt('Visibility vs. Partnership:')}</strong>{' '}
+          {isHi
+            ? 'नागरिकों को अनुमत शहर नीतियों के अंतर्गत प्रकाशित, गैर-संग्रहीत और गैर-सिम्युलेटेड केंद्र दिखाई देते हैं। गैर-भागीदार केंद्र केवल सूचनात्मक रहते हैं।'
+            : 'Citizens see published, non-archived, non-simulated facilities within permitted city policies. Unpartnered facilities remain informational only.'}
         </span>
       </div>
 
@@ -118,18 +122,18 @@ export const ControlPublicationPage: React.FC = () => {
         <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
             <label htmlFor="pub-search-input" className="sr-only">
-              Search facilities
+              {pt('Search facilities')}
             </label>
             <input
               id="pub-search-input"
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search name, city, or address"
+              placeholder={pt('Search name, city, or address')}
               className={`${ctrlInput} h-[36px] max-w-xs`}
             />
             <label htmlFor="pub-filter-select" className="sr-only">
-              Publication state
+              {pt('Publication state')}
             </label>
             <select
               id="pub-filter-select"
@@ -140,10 +144,10 @@ export const ControlPublicationPage: React.FC = () => {
               }}
               className={ctrlSelect}
             >
-              <option value="">All states</option>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-              <option value="archived">Archived</option>
+              <option value="">{pt('All states')}</option>
+              <option value="draft">{pt('Draft')}</option>
+              <option value="published">{pt('Published')}</option>
+              <option value="archived">{pt('Archived')}</option>
             </select>
             <label className="inline-flex items-center gap-1.5 text-xs text-[var(--qb-text-secondary)] cursor-pointer">
               <input
@@ -156,7 +160,7 @@ export const ControlPublicationPage: React.FC = () => {
                 }}
                 className="accent-[var(--qb-accent)]"
               />
-              <span>Include archived</span>
+              <span>{pt('Include archived')}</span>
             </label>
             {devSimulationEnabled && (
               <label className="inline-flex items-center gap-1.5 text-xs text-[var(--qb-warn-ink)] cursor-pointer">
@@ -169,12 +173,12 @@ export const ControlPublicationPage: React.FC = () => {
                   }}
                   className="accent-[#B87B18]"
                 />
-                <span>Include simulated (dev)</span>
+                <span>{pt('Include simulated (dev)')}</span>
               </label>
             )}
           </div>
           <span className="font-mono-num text-xs text-[var(--qb-text-muted)]">
-            {total} {total === 1 ? 'record' : 'records'}
+            {total} {isHi ? 'रिकॉर्ड' : total === 1 ? 'record' : 'records'}
           </span>
         </div>
 
@@ -196,11 +200,11 @@ export const ControlPublicationPage: React.FC = () => {
                   }}
                   className={ctrlBtnSm}
                 >
-                  Clear filter
+                  {pt('Clear filter')}
                 </button>
               ) : (
                 <Link to="/control/directory/facilities/new" className={ctrlBtnSm}>
-                  Create facility
+                  {pt('Create facility')}
                 </Link>
               )
             }
@@ -212,12 +216,12 @@ export const ControlPublicationPage: React.FC = () => {
               <table className="w-full text-[13px] border-collapse">
                 <thead>
                   <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                    <th className="px-4 py-2.5">Facility</th>
-                    <th className="px-4 py-2.5">Verification</th>
-                    <th className="px-4 py-2.5">Publication</th>
-                    <th className="px-4 py-2.5">Partnership</th>
-                    <th className="px-4 py-2.5">Source</th>
-                    <th className="px-4 py-2.5 text-right">Action</th>
+                    <th className="px-4 py-2.5">{pt('Facility')}</th>
+                    <th className="px-4 py-2.5">{pt('Verification')}</th>
+                    <th className="px-4 py-2.5">{pt('Publication')}</th>
+                    <th className="px-4 py-2.5">{pt('Partnership')}</th>
+                    <th className="px-4 py-2.5">{pt('Source')}</th>
+                    <th className="px-4 py-2.5 text-right">{pt('Action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--qb-border)]">

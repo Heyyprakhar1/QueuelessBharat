@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -32,6 +33,9 @@ import type {
 import type { HealthResponse } from '../types/health'
 
 export const ControlOverviewPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const devSimulationEnabled = isDevSimulationAllowed()
 
   const [summary, setSummary] = useState<AdminDirectorySummary | null>(null)
@@ -167,20 +171,19 @@ export const ControlOverviewPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)] leading-tight">
-            Overview
+            {wc.overviewTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Directory readiness, real review workload, and reported API &amp; database health across
-            configured cities.
+            {wc.overviewSubtitle}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/control/directory/reviews" className={ctrlBtn}>
-            Review queue
+            {pt('Review queue')}
           </Link>
           <Link to="/control/directory/facilities/new" className={ctrlBtnPrimary}>
             {CtrlIcon.plus()}
-            <span>Create facility</span>
+            <span>{pt('Create facility')}</span>
           </Link>
         </div>
       </div>
@@ -192,22 +195,20 @@ export const ControlOverviewPage: React.FC = () => {
           className="px-3.5 py-2.5 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[13px] flex flex-wrap items-center justify-between gap-2"
         >
           <span>
-            <strong>Action needed:</strong>{' '}
-            {summary.in_review_facilities}{' '}
-            {summary.in_review_facilities === 1 ? 'facility is' : 'facilities are'} in review
-            {summary.pending_staff_approvals > 0
-              ? ` and ${summary.pending_staff_approvals} staff ${summary.pending_staff_approvals === 1 ? 'request awaits' : 'requests await'} approval.`
-              : '.'}
+            <strong>{isHi ? 'कार्रवाई आवश्यक:' : 'Action needed:'}</strong>{' '}
+            {isHi
+              ? `${summary.in_review_facilities} केंद्र समीक्षा में हैं${summary.pending_staff_approvals > 0 ? ` और ${summary.pending_staff_approvals} स्टाफ़ अनुरोध अनुमोदन हेतु लंबित हैं।` : '।'}`
+              : `${summary.in_review_facilities} ${summary.in_review_facilities === 1 ? 'facility is' : 'facilities are'} in review${summary.pending_staff_approvals > 0 ? ` and ${summary.pending_staff_approvals} staff ${summary.pending_staff_approvals === 1 ? 'request awaits' : 'requests await'} approval.` : '.'}`}
           </span>
           <span className="flex flex-wrap items-center gap-3 text-[12.5px] font-semibold">
             {summary.in_review_facilities > 0 && (
               <Link to="/control/directory/reviews" className="underline underline-offset-2">
-                Open queue &rarr;
+                {isHi ? 'कतार खोलें →' : 'Open queue →'}
               </Link>
             )}
             {summary.pending_staff_approvals > 0 && (
               <Link to="/control/team" className="underline underline-offset-2">
-                Review staff &rarr;
+                {isHi ? 'स्टाफ़ जाँचें →' : 'Review staff →'}
               </Link>
             )}
           </span>
@@ -229,63 +230,67 @@ export const ControlOverviewPage: React.FC = () => {
         </Panel>
       ) : (
         <section
-          aria-label="Directory summary metrics"
+          aria-label={isHi ? 'निर्देशिका सारांश आँकड़े' : 'Directory summary metrics'}
           className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 bg-[var(--qb-surface)] border border-[var(--qb-border)] rounded-[10px] overflow-hidden shadow-[0_1px_2px_rgba(16,20,23,0.04)]"
         >
           <div className="p-4 border-b xl:border-b-0 border-r border-[var(--qb-border)]">
-            <div className="text-xs font-medium text-[var(--qb-text-muted)]">Published</div>
+            <div className="text-xs font-medium text-[var(--qb-text-muted)]">{pt('Published')}</div>
             <div className="font-mono-num text-[28px] font-semibold tracking-[-0.04em] leading-tight mt-1 text-[var(--qb-text)]">
               {summary.published_facilities}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
-              {summary.publicly_visible_facilities} publicly visible
+              {isHi
+                ? `${summary.publicly_visible_facilities} सार्वजनिक रूप से दृश्य`
+                : `${summary.publicly_visible_facilities} publicly visible`}
             </div>
           </div>
 
           <div className="p-4 border-b xl:border-b-0 md:border-r border-[var(--qb-border)]">
-            <div className="text-xs font-medium text-[var(--qb-text-muted)]">In review</div>
+            <div className="text-xs font-medium text-[var(--qb-text-muted)]">{pt('In review')}</div>
             <div className="font-mono-num text-[28px] font-semibold tracking-[-0.04em] leading-tight mt-1 text-[var(--qb-warn-ink)]">
               {summary.in_review_facilities}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
-              Actively under review
+              {isHi ? 'सक्रिय रूप से समीक्षाधीन' : 'Actively under review'}
             </div>
           </div>
 
           <div className="p-4 border-b xl:border-b-0 border-r border-[var(--qb-border)]">
             <div className="text-xs font-medium text-[var(--qb-text-muted)]">
-              Verification workload
+              {isHi ? 'सत्यापन कार्यभार' : 'Verification workload'}
             </div>
             <div className="font-mono-num text-[28px] font-semibold tracking-[-0.04em] leading-tight mt-1 text-[var(--qb-text)]">
               {summary.verification_workload}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
-              Unverified, review &amp; re-review
+              {isHi ? 'असत्यापित, समीक्षा व पुनः समीक्षा' : 'Unverified, review & re-review'}
             </div>
           </div>
 
           <div className="p-4 border-b md:border-b-0 xl:border-r border-[var(--qb-border)]">
-            <div className="text-xs font-medium text-[var(--qb-text-muted)]">Drafts</div>
+            <div className="text-xs font-medium text-[var(--qb-text-muted)]">{isHi ? 'ड्राफ़्ट' : 'Drafts'}</div>
             <div className="font-mono-num text-[28px] font-semibold tracking-[-0.04em] leading-tight mt-1 text-[var(--qb-text)]">
               {summary.draft_facilities}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
-              Hidden from citizens
+              {isHi ? 'नागरिकों से छिपे हुए' : 'Hidden from citizens'}
             </div>
           </div>
 
           <div className="p-4 border-r border-[var(--qb-border)]">
-            <div className="text-xs font-medium text-[var(--qb-text-muted)]">Active partners</div>
+            <div className="text-xs font-medium text-[var(--qb-text-muted)]">{pt('Active partners')}</div>
             <div className="font-mono-num text-[28px] font-semibold tracking-[-0.04em] leading-tight mt-1 text-[var(--qb-accent)]">
               {summary.active_partners}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
-              {summary.live_queue_eligible_facilities} live-queue eligible
+              {isHi
+                ? `${summary.live_queue_eligible_facilities} लाइव-कतार पात्र`
+                : `${summary.live_queue_eligible_facilities} live-queue eligible`}
             </div>
           </div>
 
           <div className="p-4">
-            <div className="text-xs font-medium text-[var(--qb-text-muted)]">API &amp; database</div>
+            <div className="text-xs font-medium text-[var(--qb-text-muted)]">{isHi ? 'API व डेटाबेस' : 'API & database'}</div>
             <div
               className={`font-display text-lg font-semibold tracking-tight pt-2 ${
                 healthError
@@ -297,16 +302,16 @@ export const ControlOverviewPage: React.FC = () => {
                       : 'text-[var(--qb-text-muted)]'
               }`}
             >
-              {healthError ? 'Unreachable' : healthOk ? 'Healthy' : health ? 'Degraded' : 'Checking'}
+              {healthError ? (isHi ? 'अनुपलब्ध' : 'Unreachable') : healthOk ? pt('Healthy') : health ? pt('Degraded') : isHi ? 'जाँचा जा रहा है' : 'Checking'}
             </div>
             <div className="text-[11px] text-[var(--qb-text-muted)] mt-1">
               {healthOk
-                ? 'Valkey & infra not checked'
+                ? isHi ? 'Valkey व इन्फ्रा जाँचे नहीं गए' : 'Valkey & infra not checked'
                 : healthError
-                  ? 'Health endpoint failed'
+                  ? isHi ? 'हेल्थ एंडपॉइंट विफल' : 'Health endpoint failed'
                   : health
-                    ? 'Database check degraded'
-                    : 'Checking /api/v1/health…'}
+                    ? isHi ? 'डेटाबेस जाँच प्रभावित' : 'Database check degraded'
+                    : isHi ? '/api/v1/health जाँचा जा रहा है…' : 'Checking /api/v1/health…'}
             </div>
           </div>
         </section>
@@ -319,17 +324,19 @@ export const ControlOverviewPage: React.FC = () => {
             <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                  Review Workload
+                  {pt('Review Workload')}
                 </h2>
                 <p className="text-xs text-[var(--qb-text-muted)]">
-                  Real directory records awaiting verification (simulated fixtures excluded)
+                  {isHi
+                    ? 'सत्यापन की प्रतीक्षा में वास्तविक निर्देशिका रिकॉर्ड (सिम्युलेटेड अलग)'
+                    : 'Real directory records awaiting verification (simulated fixtures excluded)'}
                 </p>
               </div>
               <Link
                 to="/control/directory/reviews"
                 className="text-[12.5px] font-semibold text-[var(--qb-accent)] hover:underline whitespace-nowrap"
               >
-                View all &rarr;
+                {pt('View all →')}
               </Link>
             </div>
             {workloadLoading ? (
@@ -393,13 +400,13 @@ export const ControlOverviewPage: React.FC = () => {
           <Panel>
             <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
               <h2 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                Recent Activity
+                {pt('Recent Activity')}
               </h2>
               <Link
                 to="/control/audit-logs"
                 className="text-[12.5px] font-semibold text-[var(--qb-accent)] hover:underline whitespace-nowrap"
               >
-                Audit logs &rarr;
+                {pt('Audit logs →')}
               </Link>
             </div>
             {activityLoading ? (

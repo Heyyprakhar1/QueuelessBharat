@@ -1,4 +1,5 @@
 import type React from 'react'
+import { usePortalText } from '../../i18n'
 import type {
   CounterStatus,
   PartnershipStatus,
@@ -80,6 +81,7 @@ export const PartnerFreshnessPill: React.FC<{
   lastUpdatedAt: Date | null
   retrySeconds?: number | null
 }> = ({ state, lastUpdatedAt, retrySeconds }) => {
+  const { pt, isHi } = usePortalText()
   const clock = lastUpdatedAt ? formatClockTime(lastUpdatedAt) : null
   if (state === 'loading') {
     return (
@@ -88,7 +90,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface)] text-[11.5px] font-medium text-[var(--qb-text-muted)] whitespace-nowrap"
       >
         <span aria-hidden="true" className="w-2 h-2 rounded-full border border-current border-t-transparent animate-spin" />
-        Syncing…
+        {pt('Syncing…')}
       </span>
     )
   }
@@ -99,7 +101,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-ok-line)] bg-[var(--qb-ok-bg)] text-[11.5px] font-semibold text-[var(--qb-ok-ink)] whitespace-nowrap"
       >
         <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current" />
-        Synced{clock ? ` · ${clock}` : ''}
+        {pt('Synced')}{clock ? ` · ${clock}` : ''}
       </span>
     )
   }
@@ -110,7 +112,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[11.5px] font-semibold text-[var(--qb-warn-ink)] whitespace-nowrap"
       >
         {PartnerIcon.alert('w-3.5 h-3.5')}
-        Stale{clock ? ` · last ${clock}` : ''}
+        {pt('Stale')}{clock ? (isHi ? ` · अंतिम ${clock}` : ` · last ${clock}`) : ''}
       </span>
     )
   }
@@ -121,7 +123,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[11.5px] font-semibold text-[var(--qb-warn-ink)] whitespace-nowrap"
       >
         {PartnerIcon.clock('w-3.5 h-3.5')}
-        Rate limited{retrySeconds ? ` (${retrySeconds}s)` : ''}
+        {pt('Rate limited')}{retrySeconds ? ` (${retrySeconds}${isHi ? ' से.' : 's'})` : ''}
       </span>
     )
   }
@@ -132,7 +134,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[11.5px] font-semibold text-[var(--qb-err-ink)] whitespace-nowrap"
       >
         {PartnerIcon.lock('w-3.5 h-3.5')}
-        Session expired
+        {pt('Session expired')}
       </span>
     )
   }
@@ -143,7 +145,7 @@ export const PartnerFreshnessPill: React.FC<{
         className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[11.5px] font-semibold text-[var(--qb-err-ink)] whitespace-nowrap"
       >
         {PartnerIcon.lock('w-3.5 h-3.5')}
-        Unauthorized
+        {pt('Unauthorized')}
       </span>
     )
   }
@@ -153,7 +155,7 @@ export const PartnerFreshnessPill: React.FC<{
       className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[11.5px] font-semibold text-[var(--qb-err-ink)] whitespace-nowrap"
     >
       {PartnerIcon.wifiOff('w-3.5 h-3.5')}
-      Disconnected
+      {pt('Disconnected')}
     </span>
   )
 }
@@ -176,6 +178,7 @@ export function formatPartnershipLabel(status: PartnershipStatus | string): stri
 export const PartnershipStateBadge: React.FC<{ status: PartnershipStatus | string }> = ({
   status,
 }) => {
+  const { pt } = usePortalText()
   const tone: PartnerTone =
     status === 'active_partner'
       ? 'ok'
@@ -186,12 +189,13 @@ export const PartnershipStateBadge: React.FC<{ status: PartnershipStatus | strin
           : 'neutral'
   return (
     <PartnerBadge tone={tone} dot>
-      {formatPartnershipLabel(status)}
+      {pt(formatPartnershipLabel(status))}
     </PartnerBadge>
   )
 }
 
 export const CounterStateBadge: React.FC<{ status: CounterStatus | string }> = ({ status }) => {
+  const { pt } = usePortalText()
   const tone: PartnerTone =
     status === 'active'
       ? 'ok'
@@ -210,7 +214,7 @@ export const CounterStateBadge: React.FC<{ status: CounterStatus | string }> = (
           : 'Inactive'
   return (
     <PartnerBadge tone={tone} dot>
-      {label}
+      {pt(label)}
     </PartnerBadge>
   )
 }
@@ -218,6 +222,7 @@ export const CounterStateBadge: React.FC<{ status: CounterStatus | string }> = (
 export const AvailabilityStateBadge: React.FC<{ status: ServiceAvailabilityStatus | string }> = ({
   status,
 }) => {
+  const { pt } = usePortalText()
   const tone: PartnerTone =
     status === 'available'
       ? 'ok'
@@ -238,12 +243,13 @@ export const AvailabilityStateBadge: React.FC<{ status: ServiceAvailabilityStatu
             : 'Unknown'
   return (
     <PartnerBadge tone={tone} dot>
-      {label}
+      {pt(label)}
     </PartnerBadge>
   )
 }
 
 export const QueueStateBadge: React.FC<{ status: QueueSessionStatus | string }> = ({ status }) => {
+  const { pt } = usePortalText()
   const tone: PartnerTone =
     status === 'IN_SERVICE'
       ? 'ok'
@@ -272,7 +278,7 @@ export const QueueStateBadge: React.FC<{ status: QueueSessionStatus | string }> 
                 : status
   return (
     <PartnerBadge tone={tone} dot>
-      {label}
+      {pt(label)}
     </PartnerBadge>
   )
 }

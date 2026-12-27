@@ -145,7 +145,6 @@ export const CitizenHeader: React.FC = () => {
           >
             <option value="en">EN</option>
             <option value="hi">हिं</option>
-            <option value="mr">मरा</option>
           </select>
 
           <button

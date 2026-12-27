@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import {
   fetchFacilityReadinessScoped,
@@ -33,6 +34,9 @@ const DAYS = [
 ] as const
 
 export const PartnerSettingsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { selectedFacilityId, canManageFacility, summary, refreshSummary } = usePartner()
 
   const [readiness, setReadiness] = useState<PartnershipReadinessResponse | null>(null)
@@ -142,11 +146,10 @@ export const PartnerSettingsPage: React.FC = () => {
     <div className="space-y-5 max-w-4xl">
       <div>
         <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-          Partnership &amp; Operational Settings
+          {wc.settingsTitle}
         </h1>
         <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-          Configure timezone, advisory operating hours, advisory no-show grace guidance, and
-          operational support contact.
+          {wc.settingsSubtitle}
         </p>
       </div>
 
@@ -165,13 +168,13 @@ export const PartnerSettingsPage: React.FC = () => {
 
       {loading ? (
         <PartnerPanel className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-          Loading operational settings…
+          {pt('Loading operational settings…')}
         </PartnerPanel>
       ) : error ? (
         <PartnerPanel className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
           <span>{error}</span>
           <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
-            Retry
+            {pt('Retry')}
           </button>
         </PartnerPanel>
       ) : (
@@ -181,12 +184,12 @@ export const PartnerSettingsPage: React.FC = () => {
             <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
-                  Operational partnership status
+                  {pt('Operational partnership status')}
                 </h2>
                 <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                  Source: {formatProvenanceLabel(summary?.facility.data_provenance || 'unverified')}.
-                  Activation, suspension, and termination are exclusively controlled by Platform
-                  Administrators.
+                  {isHi
+                    ? `स्रोत: ${formatProvenanceLabel(summary?.facility.data_provenance || 'unverified')}। सक्रियण, निलंबन और समाप्ति केवल प्लेटफ़ॉर्म प्रशासकों के नियंत्रण में हैं।`
+                    : `Source: ${formatProvenanceLabel(summary?.facility.data_provenance || 'unverified')}. Activation, suspension, and termination are exclusively controlled by Platform Administrators.`}
                 </p>
               </div>
               <PartnershipStateBadge
@@ -203,13 +206,21 @@ export const PartnerSettingsPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                   <PartnerBadge tone={readiness.ready_for_activation ? 'ok' : 'warn'} dot>
                     {readiness.ready_for_activation
-                      ? 'All operational readiness checks pass'
-                      : `${readiness.failed_checks.length} readiness requirement(s) pending`}
+                      ? isHi
+                        ? 'सभी संचालन तैयारी जाँच पूरी हैं'
+                        : 'All operational readiness checks pass'
+                      : isHi
+                        ? `${readiness.failed_checks.length} तैयारी आवश्यकताएँ लंबित`
+                        : `${readiness.failed_checks.length} readiness requirement(s) pending`}
                   </PartnerBadge>
                   <PartnerBadge tone={readiness.is_live_queue_eligible ? 'ok' : 'neutral'}>
                     {readiness.is_live_queue_eligible
-                      ? 'Public live queues eligible'
-                      : 'Public live queues not eligible'}
+                      ? isHi
+                        ? 'सार्वजनिक लाइव कतार हेतु पात्र'
+                        : 'Public live queues eligible'
+                      : isHi
+                        ? 'सार्वजनिक लाइव कतार हेतु अपात्र'
+                        : 'Public live queues not eligible'}
                   </PartnerBadge>
                 </div>
 
@@ -221,7 +232,7 @@ export const PartnerSettingsPage: React.FC = () => {
                       className="p-3 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12px] space-y-1"
                     >
                       <div className="font-semibold">
-                        Why this active partner is not yet eligible for public citizen live queues:
+                        {pt('Why this active partner is not yet eligible for public citizen live queues:')}
                       </div>
                       <ul className="list-disc pl-5 space-y-0.5">
                         {pendingPublicChecks.map((pc) => (
@@ -246,7 +257,7 @@ export const PartnerSettingsPage: React.FC = () => {
                         </div>
                       </div>
                       <PartnerBadge tone={chk.passed ? 'ok' : 'warn'} className="shrink-0">
-                        {chk.passed ? 'Pass' : 'Pending'}
+                        {chk.passed ? (isHi ? 'पूर्ण' : 'Pass') : isHi ? 'लंबित' : 'Pending'}
                       </PartnerBadge>
                     </li>
                   ))}
@@ -259,14 +270,14 @@ export const PartnerSettingsPage: React.FC = () => {
           <PartnerPanel>
             <div className="px-4 py-3 border-b border-[var(--qb-border)]">
               <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
-                Facility configuration
+                {pt('Facility configuration')}
               </h2>
             </div>
             <form onSubmit={(e) => void handleSave(e)} className="p-5 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label htmlFor="settings-timezone" className="block text-[12.5px] font-semibold">
-                    IANA Timezone
+                    {pt('IANA Timezone')}
                   </label>
                   <input
                     id="settings-timezone"
@@ -277,13 +288,13 @@ export const PartnerSettingsPage: React.FC = () => {
                     className={`${partnerInput} font-mono-num`}
                   />
                   <p className="text-[11px] text-[var(--qb-text-muted)]">
-                    Applies strictly to future issued tokens and daily sequence rollovers.
+                    {pt('Applies strictly to future issued tokens and daily sequence rollovers.')}
                   </p>
                 </div>
 
                 <div className="space-y-1">
                   <label htmlFor="settings-support-contact" className="block text-[12.5px] font-semibold">
-                    Operational support contact
+                    {pt('Operational support contact')}
                   </label>
                   <input
                     id="settings-support-contact"
@@ -291,7 +302,7 @@ export const PartnerSettingsPage: React.FC = () => {
                     maxLength={255}
                     value={supportContact}
                     onChange={(e) => setSupportContact(e.target.value)}
-                    placeholder="desk-support@example.org or helpdesk extension"
+                    placeholder={pt('desk-support@example.org or helpdesk extension')}
                     className={partnerInput}
                   />
                 </div>
@@ -299,7 +310,7 @@ export const PartnerSettingsPage: React.FC = () => {
 
               <div className="space-y-1 max-w-md">
                 <label htmlFor="settings-advisory-noshow" className="block text-[12.5px] font-semibold">
-                  Advisory no-show grace period (minutes)
+                  {pt('Advisory no-show grace period (minutes)')}
                 </label>
                 <input
                   id="settings-advisory-noshow"
@@ -308,15 +319,14 @@ export const PartnerSettingsPage: React.FC = () => {
                   max={120}
                   value={advisoryMinutes}
                   onChange={(e) => setAdvisoryMinutes(e.target.value)}
-                  placeholder="Optional (1–120)"
+                  placeholder={pt('Optional (1–120)')}
                   className={`${partnerInput} font-mono-num`}
                 />
                 <p className="text-[11.5px] text-[var(--qb-warn-ink)] bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] rounded-md px-2.5 py-1.5 mt-1.5 flex items-start gap-1.5">
                   <span className="mt-0.5 shrink-0">{PartnerIcon.clock('w-3.5 h-3.5')}</span>
                   <span>
-                    <span className="font-semibold">Advisory only:</span> No automatic no-show
-                    timer or automatic queue cancellation runs. Operators must explicitly confirm
-                    every no-show.
+                    <span className="font-semibold">{pt('Advisory only:')}</span>{' '}
+                    {pt('No automatic no-show timer or automatic queue cancellation runs. Operators must explicitly confirm every no-show.')}
                   </span>
                 </p>
               </div>
@@ -324,11 +334,10 @@ export const PartnerSettingsPage: React.FC = () => {
               <div className="space-y-2.5 pt-2 border-t border-[var(--qb-border)]">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="text-[12.5px] font-semibold text-[var(--qb-text)]">
-                    Operating hours (24-hour local HH:MM)
+                    {pt('Operating hours (24-hour local HH:MM)')}
                   </div>
                   <span className="text-[11.5px] text-[var(--qb-text-muted)]">
-                    Advisory display guidance — queues are not automatically closed outside these
-                    windows.
+                    {pt('Advisory display guidance — queues are not automatically closed outside these windows.')}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -347,7 +356,7 @@ export const PartnerSettingsPage: React.FC = () => {
                         </div>
                         {isClosed ? (
                           <div className="flex items-center justify-between flex-1 min-w-0 gap-2">
-                            <PartnerBadge tone="neutral">Closed</PartnerBadge>
+                            <PartnerBadge tone="neutral">{pt('Closed')}</PartnerBadge>
                             <button
                               type="button"
                               onClick={() =>
@@ -358,7 +367,7 @@ export const PartnerSettingsPage: React.FC = () => {
                               }
                               className="text-[11.5px] font-medium text-[var(--qb-accent)] hover:underline cursor-pointer"
                             >
-                              Add hours
+                              {pt('Add hours')}
                             </button>
                           </div>
                         ) : (
@@ -375,7 +384,7 @@ export const PartnerSettingsPage: React.FC = () => {
                               }
                               className="h-8 px-2 rounded border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-[12px] font-mono-num text-[var(--qb-text)] flex-1 min-w-0"
                             />
-                            <span className="text-[11px] text-[var(--qb-text-muted)]">to</span>
+                            <span className="text-[11px] text-[var(--qb-text-muted)]">{pt('to')}</span>
                             <input
                               type="time"
                               aria-label={`${d.label} close time`}
@@ -400,7 +409,7 @@ export const PartnerSettingsPage: React.FC = () => {
                               }
                               className="text-[11px] text-[var(--qb-text-muted)] hover:text-[var(--qb-err-ink)] cursor-pointer shrink-0"
                             >
-                              Close
+                              {pt('Close')}
                             </button>
                           </div>
                         )}
@@ -417,7 +426,7 @@ export const PartnerSettingsPage: React.FC = () => {
                   disabled={saving}
                   className={partnerBtnPrimary}
                 >
-                  {saving ? 'Saving…' : 'Save settings'}
+                  {saving ? (isHi ? 'सहेजा जा रहा है…' : 'Saving…') : isHi ? 'सेटिंग्स सहेजें' : 'Save settings'}
                 </button>
               </div>
             </form>

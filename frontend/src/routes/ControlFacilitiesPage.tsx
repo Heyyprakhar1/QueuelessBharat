@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fetchAdminFacilities } from '../api/adminDirectory'
@@ -44,6 +45,9 @@ const CATEGORIES: LocationCategory[] = [
 ]
 
 export const ControlFacilitiesPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const devSimulationEnabled = isDevSimulationAllowed()
@@ -172,16 +176,15 @@ export const ControlFacilitiesPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Facilities
+            {wc.facilitiesTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Manage real directory listings, verification states, and public visibility. Archived
-            and simulated records are hidden by default.
+            {wc.facilitiesSubtitle}
           </p>
         </div>
         <Link to="/control/directory/facilities/new" className={ctrlBtnPrimary}>
           {CtrlIcon.plus()}
-          <span>Create facility</span>
+          <span>{pt('Create facility')}</span>
         </Link>
       </div>
 
@@ -207,14 +210,14 @@ export const ControlFacilitiesPage: React.FC = () => {
                 {CtrlIcon.search()}
               </span>
               <label htmlFor="admin-fac-search" className="sr-only">
-                Search facilities by name, city, or address
+                {pt('Search facilities by name, city, or address')}
               </label>
               <input
                 id="admin-fac-search"
                 type="search"
                 value={qInput}
                 onChange={(e) => setQInput(e.target.value)}
-                placeholder="Search name, city, or address"
+                placeholder={pt('Search name, city, or address')}
                 className="w-full h-[38px] pl-9 pr-3 rounded-[7px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-[13px] text-[var(--qb-text)] placeholder:text-[var(--qb-text-muted)] focus:border-[var(--qb-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--qb-accent-soft)]"
               />
             </div>
@@ -225,12 +228,12 @@ export const ControlFacilitiesPage: React.FC = () => {
               onChange={(e) => updateParams({ verification: e.target.value || null })}
               className={ctrlSelect}
             >
-              <option value="">Any verification</option>
-              <option value="unverified">Unverified</option>
-              <option value="in_review">In review</option>
-              <option value="verified">Verified source</option>
-              <option value="needs_reverification">Needs re-review</option>
-              <option value="rejected">Rejected</option>
+              <option value="">{pt('Any verification')}</option>
+              <option value="unverified">{pt('Unverified')}</option>
+              <option value="in_review">{pt('In review')}</option>
+              <option value="verified">{pt('Verified source')}</option>
+              <option value="needs_reverification">{pt('Needs re-review')}</option>
+              <option value="rejected">{pt('Rejected')}</option>
             </select>
 
             <button
@@ -240,7 +243,7 @@ export const ControlFacilitiesPage: React.FC = () => {
               className={ctrlBtnSm}
             >
               {CtrlIcon.filter()}
-              <span>Filters</span>
+              <span>{pt('Filters')}</span>
             </button>
           </div>
 
@@ -425,13 +428,13 @@ export const ControlFacilitiesPage: React.FC = () => {
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                    <th className="px-4 py-2.5">Facility</th>
-                    <th className="px-4 py-2.5">Ownership</th>
-                    <th className="px-4 py-2.5">Verification</th>
-                    <th className="px-4 py-2.5">Publication</th>
-                    <th className="px-4 py-2.5">Partnership</th>
-                    <th className="px-4 py-2.5 whitespace-nowrap">Last reviewed</th>
-                    <th className="px-4 py-2.5 text-right">Action</th>
+                    <th className="px-4 py-2.5">{pt('Facility')}</th>
+                    <th className="px-4 py-2.5">{pt('Ownership')}</th>
+                    <th className="px-4 py-2.5">{pt('Verification')}</th>
+                    <th className="px-4 py-2.5">{pt('Publication')}</th>
+                    <th className="px-4 py-2.5">{pt('Partnership')}</th>
+                    <th className="px-4 py-2.5 whitespace-nowrap">{pt('Last reviewed')}</th>
+                    <th className="px-4 py-2.5 text-right">{pt('Action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--qb-border)]">

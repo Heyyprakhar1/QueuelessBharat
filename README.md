@@ -32,7 +32,7 @@ QueuelessBharat empowers citizens with visibility into service queues and helps 
 - **Bounded Citizen Observations:** Crowdsourced queue updates (`POST /api/v1/services/{id}/observations`) allow visitors to contribute live telemetry, with strict payload bounds (`people_ahead` 0–500, `active_counters` 0–50, `reported_wait_minutes` 0–480).
 - **Abuse Deterrence & Sliding-Window Rate Limiting:** In-memory, concurrency-safe sliding-window rate limiters guard observation submissions (30 req/min), polling, check-ins, registration, and logins, coupled with automatic stale client-key cleanup.
 - **Role-Based Access Control:** Separate workflows for anonymous citizens (passwordless ticket lookup and Google Sign-In), operators (counter assignment and token calling), and administrators.
-- **Multilingual & Accessible Interface:** High-contrast UI localized in English, Hindi (हिन्दी), and Marathi (मराठी) with dark and light theme support.
+- **Multilingual & Accessible Interface:** High-contrast UI localized in English and Hindi (हिन्दी) with dark and light theme support.
 
 ---
 

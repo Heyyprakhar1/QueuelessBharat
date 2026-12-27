@@ -191,6 +191,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str | None = None
     DB_STATEMENT_TIMEOUT_MS: int = 15_000
     DB_IDLE_IN_TRANSACTION_TIMEOUT_MS: int = 30_000
+    DB_HEALTHCHECK_TIMEOUT_SECONDS: float = 2.5
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT_SECONDS: float = 10.0
@@ -257,6 +258,8 @@ class Settings(BaseSettings):
             raise ValueError(
                 "DB_IDLE_IN_TRANSACTION_TIMEOUT_MS must be between 1000 and 300000 ms."
             )
+        if not 0.5 <= self.DB_HEALTHCHECK_TIMEOUT_SECONDS <= 15.0:
+            raise ValueError("DB_HEALTHCHECK_TIMEOUT_SECONDS must be between 0.5 and 15.0.")
         if not 1 <= self.DB_POOL_SIZE <= 100:
             raise ValueError("DB_POOL_SIZE must be between 1 and 100.")
         if not 0 <= self.DB_MAX_OVERFLOW <= 100:

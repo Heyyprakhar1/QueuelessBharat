@@ -32,6 +32,7 @@ import {
 import { PublicationModal } from '../components/control/PublicationModal'
 import { Dialog } from '../components/ui'
 import { useControlToast } from '../context/ControlToastContext'
+import { usePortalText } from '../i18n'
 import type {
   AdminFacility,
   AdminService,
@@ -43,6 +44,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
   const { id = '' } = useParams()
   const location = useLocation()
   const { notify } = useControlToast()
+  const { pt, isHi } = usePortalText()
   const fromSearch = (location.state as { fromSearch?: string } | null)?.fromSearch ?? ''
   const justCreated = Boolean((location.state as { justCreated?: boolean } | null)?.justCreated)
 
@@ -221,24 +223,26 @@ export const ControlFacilityDetailPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to={`/control/directory/facilities${fromSearch}`} className={ctrlBtn}>
-            &larr; Directory
+            {pt('← Directory')}
           </Link>
           <Link
             to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}${facility.data_provenance === 'simulated' ? '&scope=simulated' : ''}`}
             className={ctrlBtn}
           >
-            Review source
+            {isHi ? 'स्रोत की समीक्षा' : 'Review source'}
           </Link>
           {facility.data_provenance !== 'simulated' && (
             <Link
               to={`/control/partnerships?facility=${encodeURIComponent(facility.id)}`}
               className={ctrlBtn}
             >
-              Partnership
+              {pt('Partnership')}
             </Link>
           )}
           <button type="button" onClick={() => setPubModalOpen(true)} className={ctrlBtnPrimary}>
-            {facility.publication_status === 'published' ? 'Publication' : 'Publish'}
+            {facility.publication_status === 'published'
+              ? pt('Publication')
+              : isHi ? 'प्रकाशित करें' : 'Publish'}
           </button>
         </div>
       </div>

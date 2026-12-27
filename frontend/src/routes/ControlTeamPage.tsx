@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { activateUser, createPrivilegedUser, listUsers } from '../api/auth'
 import { fetchServices } from '../api/queue'
@@ -22,6 +23,9 @@ import type { User, UserRole } from '../types/auth'
 import type { Service } from '../types/queue'
 
 export const ControlTeamPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const { facilities } = useAppState()
   const { notify } = useControlToast()
 
@@ -161,12 +165,16 @@ export const ControlTeamPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-              Team &amp; Staff
+              {wc.teamTitle}
             </h1>
-            {pendingCount > 0 && <CtrlBadge tone="warn">{pendingCount} pending</CtrlBadge>}
+            {pendingCount > 0 && (
+              <CtrlBadge tone="warn">
+                {isHi ? `${pendingCount} लंबित` : `${pendingCount} pending`}
+              </CtrlBadge>
+            )}
           </div>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-0.5">
-            Review operator access requests, assign service desks, and provision authorized staff.
+            {wc.teamSubtitle}
           </p>
         </div>
 
@@ -176,14 +184,16 @@ export const ControlTeamPage: React.FC = () => {
             onClick={() => setFilterPendingOnly((prev) => !prev)}
             className={ctrlBtn}
           >
-            {filterPendingOnly ? 'Showing pending only' : `Show pending (${pendingCount})`}
+            {filterPendingOnly
+              ? isHi ? 'केवल लंबित दिख रहे हैं' : 'Showing pending only'
+              : isHi ? `लंबित दिखाएँ (${pendingCount})` : `Show pending (${pendingCount})`}
           </button>
           <button
             type="button"
             onClick={() => setShowProvisionForm((prev) => !prev)}
             className={ctrlBtnPrimary}
           >
-            {showProvisionForm ? 'Cancel' : 'Provision Staff'}
+            {showProvisionForm ? pt('Cancel') : isHi ? 'स्टाफ़ खाता बनाएँ' : 'Provision Staff'}
           </button>
         </div>
       </div>
@@ -211,13 +221,13 @@ export const ControlTeamPage: React.FC = () => {
         <Panel>
           <form onSubmit={(e) => void handleProvision(e)}>
             <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
-              <h2 className="text-[13.5px] font-semibold">Provision Staff Account</h2>
-              <CtrlBadge tone="neutral">Admin accounts cannot be provisioned here</CtrlBadge>
+              <h2 className="text-[13.5px] font-semibold">{pt('Provision Staff Account')}</h2>
+              <CtrlBadge tone="neutral">{pt('Admin accounts cannot be provisioned here')}</CtrlBadge>
             </div>
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="space-y-1">
                 <label htmlFor="provision-full-name" className="block text-xs font-semibold">
-                  Full name *
+                  {pt('Full name *')}
                 </label>
                 <input
                   id="provision-full-name"
@@ -231,7 +241,7 @@ export const ControlTeamPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="provision-email" className="block text-xs font-semibold">
-                  Staff email *
+                  {pt('Staff email *')}
                 </label>
                 <input
                   id="provision-email"
@@ -245,7 +255,7 @@ export const ControlTeamPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="provision-password" className="block text-xs font-semibold">
-                  Password (min 8 chars) *
+                  {pt('Password (min 8 chars) *')}
                 </label>
                 <input
                   id="provision-password"
@@ -260,7 +270,7 @@ export const ControlTeamPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="provision-role" className="block text-xs font-semibold">
-                  Role *
+                  {pt('Role *')}
                 </label>
                 <select
                   id="provision-role"
@@ -275,7 +285,7 @@ export const ControlTeamPage: React.FC = () => {
               {newRole === 'OPERATOR' && (
                 <div className="sm:col-span-2 lg:col-span-4 space-y-1">
                   <label htmlFor="provision-service-desk" className="block text-xs font-semibold">
-                    Assigned service desk counter
+                    {pt('Assigned service desk counter')}
                   </label>
                   <select
                     id="provision-service-desk"
@@ -283,10 +293,10 @@ export const ControlTeamPage: React.FC = () => {
                     onChange={(e) => setProvisionServiceId(e.target.value)}
                     className={`${ctrlSelect} w-full h-[38px]`}
                   >
-                    <option value="">-- Select service desk (optional) --</option>
+                    <option value="">{pt('-- Select service desk (optional) --')}</option>
                     {services.map((svc) => (
                       <option key={svc.id} value={svc.id}>
-                        {svc.name} ({facilityLookup.get(svc.location_id) || 'Facility'})
+                        {svc.name} ({facilityLookup.get(svc.location_id) || pt('Facility')})
                       </option>
                     ))}
                   </select>
@@ -299,10 +309,10 @@ export const ControlTeamPage: React.FC = () => {
                 onClick={() => setShowProvisionForm(false)}
                 className={ctrlBtn}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button type="submit" disabled={isProvisioning} className={ctrlBtnPrimary}>
-                {isProvisioning ? 'Creating…' : 'Provision staff account'}
+                {isProvisioning ? (isHi ? 'बन रहा है…' : 'Creating…') : isHi ? 'स्टाफ़ खाता बनाएँ' : 'Provision staff account'}
               </button>
             </div>
           </form>
@@ -312,13 +322,13 @@ export const ControlTeamPage: React.FC = () => {
       <Panel>
         <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
           <h2 className="text-[13.5px] font-semibold">
-            Accounts{' '}
+            {isHi ? 'खाते' : 'Accounts'}{' '}
             <span className="font-mono-num text-[var(--qb-text-muted)] font-normal">
               ({displayedUsers.length})
             </span>
           </h2>
           <button type="button" onClick={() => void loadUsers()} className={ctrlBtnSm}>
-            Refresh
+            {pt('Refresh')}
           </button>
         </div>
 
@@ -344,12 +354,12 @@ export const ControlTeamPage: React.FC = () => {
             <table className="w-full text-[13px] border-collapse">
               <thead>
                 <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                  <th className="px-4 py-2.5">User</th>
-                  <th className="px-4 py-2.5">Email</th>
-                  <th className="px-4 py-2.5">Role</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Assigned service desk</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
+                  <th className="px-4 py-2.5">{pt('User')}</th>
+                  <th className="px-4 py-2.5">{pt('Email')}</th>
+                  <th className="px-4 py-2.5">{pt('Role')}</th>
+                  <th className="px-4 py-2.5">{pt('Status')}</th>
+                  <th className="px-4 py-2.5">{pt('Assigned service desk')}</th>
+                  <th className="px-4 py-2.5 text-right">{pt('Action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--qb-border)]">

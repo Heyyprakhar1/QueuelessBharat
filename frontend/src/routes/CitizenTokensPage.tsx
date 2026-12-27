@@ -46,7 +46,7 @@ export const CitizenTokensPage: React.FC = () => {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return null
     return `${passCopy.lastUpdated}: ${d.toLocaleTimeString(
-      language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN',
+      language === 'hi' ? 'hi-IN' : 'en-IN',
       { hour: '2-digit', minute: '2-digit' }
     )}`
   }

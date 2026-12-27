@@ -224,17 +224,20 @@ test.describe('Sprint 1B.2 — Hybrid Civic Path + Refined Wayfinder Citizen UX'
     await expect(page.getByText('Civic Test Service Center')).toBeVisible()
   })
 
-  test('help guide, auth disclosure, dark theme, and EN/HI/MR localization', async ({ page }) => {
+  test('help guide, auth disclosure, dark theme, and EN/HI localization', async ({ page }) => {
     await page.goto('/help')
     await expect(page.getByRole('heading', { name: /Help & Citizen Guide/i })).toBeVisible()
     await expect(page.getByText(/How do I find a service\?/i)).toBeVisible()
 
-    // Switch to Hindi and Marathi via in-app selector
+    // Confirm exactly English and Hindi are offered
+    const optionValues = await page
+      .locator('#language-select option')
+      .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value))
+    expect(optionValues).toEqual(['en', 'hi'])
+
+    // Switch to Hindi via in-app selector
     await page.locator('#language-select').selectOption('hi')
     await expect(page.getByRole('heading', { name: /सहायता और नागरिक मार्गदर्शिका/i })).toBeVisible()
-
-    await page.locator('#language-select').selectOption('mr')
-    await expect(page.getByRole('heading', { name: /मदत आणि नागरिक मार्गदर्शिका/i })).toBeVisible()
 
     // Back to EN + Auth page honest disclosure
     await page.locator('#language-select').selectOption('en')

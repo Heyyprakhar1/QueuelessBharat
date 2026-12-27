@@ -14,6 +14,7 @@ import {
 } from '../../api/queue'
 import { useAppState } from '../../context/AppStateContext'
 import { usePartner } from '../../context/PartnerContext'
+import { usePortalText } from '../../i18n'
 import type {
   FacilityCounterSummaryItem,
   FacilityServiceSummaryItem,
@@ -53,6 +54,7 @@ function makeIntentKey(bucket: string, sig: string): string {
 export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
   compactHeader = false,
 }) => {
+  const { pt, isHi } = usePortalText()
   const { currentUser, selectedServiceId: appSelectedServiceId } = useAppState()
   const {
     selectedFacilityId,
@@ -577,12 +579,12 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
             <div>
               <h3 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                Current counter status
+                {pt('Current counter status')}
               </h3>
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
                 {activeSession?.counter_name ||
                   selectedMembership?.active_counter_assignment?.counter_name ||
-                  'Counter desk'}
+                  (isHi ? 'काउंटर डेस्क' : 'Counter desk')}
               </p>
             </div>
             {activeSession && <QueueStateBadge status={activeSession.status} />}
@@ -597,17 +599,19 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     dot
                   >
                     {activeSession.status === 'CALLED'
-                      ? 'COUNTER RESERVED: CALLED'
-                      : 'COUNTER ACTIVE: IN SERVICE'}
+                      ? isHi ? 'काउंटर आरक्षित: बुलाया गया' : 'COUNTER RESERVED: CALLED'
+                      : isHi ? 'काउंटर सक्रिय: सेवा में' : 'COUNTER ACTIVE: IN SERVICE'}
                   </PartnerBadge>
                   <span className="text-[12px] text-[var(--qb-text-muted)]">
-                    {activeSession.status === 'CALLED' ? 'Awaiting arrival' : 'Serving now'}
+                    {activeSession.status === 'CALLED'
+                      ? isHi ? 'आगमन की प्रतीक्षा' : 'Awaiting arrival'
+                      : isHi ? 'अभी सेवा जारी' : 'Serving now'}
                   </span>
                 </div>
 
                 <div>
                   <div className="text-[11px] font-medium text-[var(--qb-text-muted)] mb-1">
-                    Token identifier
+                    {pt('Token identifier')}
                   </div>
                   <div className="flex flex-wrap items-baseline gap-2.5">
                     <span
@@ -629,14 +633,14 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
 
                 <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[var(--qb-border)] text-[12px]">
                   <div>
-                    <dt className="text-[var(--qb-text-muted)]">Checked in</dt>
+                    <dt className="text-[var(--qb-text-muted)]">{pt('Checked in')}</dt>
                     <dd className="font-mono-num font-medium text-[var(--qb-text)] mt-0.5">
                       {formatShortTime(activeSession.checked_in_at)}
                     </dd>
                   </div>
                   {activeSession.called_at && (
                     <div>
-                      <dt className="text-[var(--qb-text-muted)]">Called at</dt>
+                      <dt className="text-[var(--qb-text-muted)]">{pt('Called at')}</dt>
                       <dd className="font-mono-num font-medium text-[var(--qb-text)] mt-0.5">
                         {formatShortTime(activeSession.called_at)}
                       </dd>
@@ -644,16 +648,16 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                   )}
                   {activeSession.service_started_at && (
                     <div>
-                      <dt className="text-[var(--qb-text-muted)]">Started at</dt>
+                      <dt className="text-[var(--qb-text-muted)]">{pt('Started at')}</dt>
                       <dd className="font-mono-num font-medium text-[var(--qb-text)] mt-0.5">
                         {formatShortTime(activeSession.service_started_at)}
                       </dd>
                     </div>
                   )}
                   <div>
-                    <dt className="text-[var(--qb-text-muted)]">Counter</dt>
+                    <dt className="text-[var(--qb-text-muted)]">{pt('Counter')}</dt>
                     <dd className="font-medium text-[var(--qb-text)] mt-0.5 truncate">
-                      {activeSession.counter_name || 'Assigned counter'}
+                      {activeSession.counter_name || (isHi ? 'निर्धारित काउंटर' : 'Assigned counter')}
                     </dd>
                   </div>
                 </dl>
@@ -669,7 +673,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                         onClick={() => handleStart(activeSession)}
                         className={`${partnerBtnPrimaryLg} flex-1 min-w-[150px]`}
                       >
-                        Start service
+                        {pt('Start service')}
                       </button>
                       <button
                         id="btn-operator-recall"
@@ -678,7 +682,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                         onClick={() => handleRecall(activeSession)}
                         className={partnerBtn}
                       >
-                        Return to queue
+                        {pt('Return to queue')}
                       </button>
                       <button
                         id="btn-operator-no-show"
@@ -687,7 +691,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                         onClick={() => setNoShowTarget(activeSession)}
                         className={partnerBtnDanger}
                       >
-                        Mark no-show
+                        {pt('Mark no-show')}
                       </button>
                       <button
                         id="btn-operator-cancel-called"
@@ -699,7 +703,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                         }}
                         className={partnerBtnWarn}
                       >
-                        Cancel
+                        {pt('Cancel')}
                       </button>
                     </>
                   )}
@@ -713,7 +717,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                       className={`${partnerBtnPrimaryLg} flex-1 min-w-[160px]`}
                     >
                       {PartnerIcon.check('w-4 h-4')}
-                      <span>Complete service</span>
+                      <span>{pt('Complete service')}</span>
                     </button>
                   )}
 
@@ -730,7 +734,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                       className={partnerBtn}
                     >
                       {PartnerIcon.swap('w-3.5 h-3.5')}
-                      <span>Hand off</span>
+                      <span>{pt('Hand off')}</span>
                     </button>
                   )}
                 </div>
@@ -738,7 +742,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 {/* Expandable technical reference for audit traceability */}
                 <details className="pt-2 border-t border-[var(--qb-border-subtle)] text-[11px] text-[var(--qb-text-muted)]">
                   <summary className="cursor-pointer select-none hover:text-[var(--qb-text)] w-fit">
-                    Technical details
+                    {pt('Technical details')}
                   </summary>
                   <div className="mt-1 font-mono-num text-[10.5px] break-all">
                     Session ref: {activeSession.id}
@@ -752,12 +756,12 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     {PartnerIcon.counters('w-5 h-5')}
                   </div>
                   <p className="text-[14px] font-semibold text-[var(--qb-text)]">
-                    No active participant currently seated at this desk
+                    {pt('No active participant currently seated at this desk')}
                   </p>
                   <p className="text-[12.5px] text-[var(--qb-text-muted)] max-w-xs mx-auto">
                     {waitingSessions.length > 0
-                      ? 'Call the next waiting participant to reserve this counter.'
-                      : 'When participants check in, they will appear in the waiting queue.'}
+                      ? isHi ? 'इस काउंटर के लिए अगले प्रतीक्षारत आगंतुक को बुलाएँ।' : 'Call the next waiting participant to reserve this counter.'
+                      : isHi ? 'चेक-इन करने पर आगंतुक प्रतीक्षा कतार में दिखाई देंगे।' : 'When participants check in, they will appear in the waiting queue.'}
                   </p>
                 </div>
 
@@ -769,7 +773,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     onClick={handleCallNext}
                     className={`${partnerBtnPrimaryLg} flex-1 min-w-[160px]`}
                   >
-                    Call next
+                    {pt('Call next')}
                   </button>
                   {isSimulatedFixture && (
                     <button
@@ -778,9 +782,9 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                       disabled={!canStart}
                       onClick={() => handleStart(nextWaiting)}
                       className={partnerBtn}
-                      title="Development-only simulated compatibility shortcut"
+                      title={pt('Development-only simulated compatibility shortcut')}
                     >
-                      Start service
+                      {pt('Start service')}
                     </button>
                   )}
                 </div>
@@ -788,7 +792,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 {/* Hidden semantic state reference for multi-counter/no-active view */}
                 {!isSimulatedFixture && (
                   <p className="text-[11px] text-center text-[var(--qb-text-muted)]">
-                    Standard flow: Call next &rarr; Start service &rarr; Complete service.
+                    {pt('Standard flow: Call next → Start service → Complete service.')}
                   </p>
                 )}
               </div>
@@ -823,18 +827,18 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                Waiting queue{' '}
+                {isHi ? 'प्रतीक्षा कतार' : 'Waiting queue'}{' '}
                 <span className="font-mono-num font-normal text-[var(--qb-text-muted)]">
                   ({waitingSessions.length})
                 </span>
               </h3>
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                Stable issued tokens remain unchanged as dynamic queue positions advance.
+                {pt('Stable issued tokens remain unchanged as dynamic queue positions advance.')}
               </p>
             </div>
             {nextWaiting && (
               <span className="text-[12px] text-[var(--qb-text-muted)]">
-                Next:{' '}
+                {isHi ? 'अगला:' : 'Next:'}{' '}
                 <span className="font-mono-num font-semibold text-[var(--qb-text)]">
                   {formatToken(nextWaiting)}
                 </span>
@@ -845,10 +849,10 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           {waitingSessions.length === 0 ? (
             <div className="p-10 text-center space-y-1.5">
               <p className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                No participants waiting
+                {pt('No participants waiting')}
               </p>
               <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-                Waiting queue is clear for this service.
+                {pt('Waiting queue is clear for this service.')}
               </p>
             </div>
           ) : (
@@ -909,7 +913,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                           onClick={() => handleCallSpecific(session)}
                           className={partnerBtnSm}
                         >
-                          Call
+                          {pt('Call')}
                         </button>
                       )}
                       <button
@@ -921,7 +925,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                         }}
                         className={`${partnerBtnSm} text-[var(--qb-err-ink)]`}
                       >
-                        Cancel
+                        {pt('Cancel')}
                       </button>
                     </div>
                   </div>

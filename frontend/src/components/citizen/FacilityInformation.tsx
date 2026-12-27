@@ -12,7 +12,7 @@ function formatDate(iso: string | null, language: string): string | null {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return null
   return date.toLocaleDateString(
-    language === 'hi' ? 'hi-IN' : language === 'mr' ? 'mr-IN' : 'en-IN',
+    language === 'hi' ? 'hi-IN' : 'en-IN',
     { year: 'numeric', month: 'short', day: 'numeric' }
   )
 }

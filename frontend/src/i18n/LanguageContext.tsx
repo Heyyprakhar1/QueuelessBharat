@@ -1,16 +1,22 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { en } from './translations/en'
 import { hi } from './translations/hi'
-import { mr } from './translations/mr'
 import type { Language, TranslationDictionary } from './types'
+
+export const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'hi']
 
 const dictionaries: Record<Language, TranslationDictionary> = {
   en,
   hi,
-  mr,
 }
 
-const LANGUAGE_STORAGE_KEY = 'queless_language'
+export const LANGUAGE_STORAGE_KEY = 'queless_language'
+
+export function normalizeLanguage(raw: string | null | undefined): Language {
+  if (raw === 'hi') return 'hi'
+  // Safely normalize 'en', retired 'mr', or any unsupported preference to English.
+  return 'en'
+}
 
 interface LanguageContextType {
   language: Language
@@ -24,10 +30,13 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [language, setLanguageState] = useState<Language>(() => {
     if (typeof window === 'undefined') return 'en'
     const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY)
-    if (stored === 'en' || stored === 'hi' || stored === 'mr') {
-      return stored
+    const normalized = normalizeLanguage(stored)
+    if (stored !== null && stored !== normalized) {
+      // One-time safe migration of retired/unsupported locale preference (e.g. 'mr' -> 'en')
+      // without disturbing auth, selected city, service, or active queue state.
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, normalized)
     }
-    return 'en'
+    return normalized
   })
 
   useEffect(() => {
@@ -38,7 +47,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [language])
 
   const setLanguage = (lang: Language) => {
-    setLanguageState(lang)
+    setLanguageState(normalizeLanguage(lang))
   }
 
   const t = (path: string, params?: Record<string, string | number>): string => {

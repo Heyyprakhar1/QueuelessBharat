@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { fetchFacilityServices } from '../api/operations'
@@ -103,6 +104,9 @@ function formatErrorByStatus(err: unknown): {
 }
 
 export const PartnerReportsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const {
     selectedFacilityId,
     canManageFacility,
@@ -413,14 +417,14 @@ export const PartnerReportsPage: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[20px] sm:text-[22px] font-semibold tracking-tight text-[var(--qb-text)]">
-              Operational Reports
+              {wc.reportsTitle}
             </h1>
             {summaryData && (
               <PartnerBadge tone={provenanceTone(summaryData.facility.provenance_classification)}>
                 {formatProvenanceClassLabel(summaryData.facility.provenance_classification)}
               </PartnerBadge>
             )}
-            {isStale && <PartnerBadge tone="warn">Snapshot stale</PartnerBadge>}
+            {isStale && <PartnerBadge tone="warn">{pt('Snapshot stale')}</PartnerBadge>}
           </div>
           <p className="text-[12.5px] text-[var(--qb-text-secondary)]">
             {summaryData ? (
@@ -430,14 +434,16 @@ export const PartnerReportsPage: React.FC = () => {
                 {summaryData.window.timezone_fallback_applied && (
                   <span className="text-[var(--qb-warn-ink)]">
                     {' '}
-                    (fallback from invalid timezone)
+                    {isHi ? '(अमान्य समय क्षेत्र से फ़ॉलबैक)' : '(fallback from invalid timezone)'}
                   </span>
                 )}{' '}
-                · {summaryData.window.inclusive_days} inclusive day
-                {summaryData.window.inclusive_days === 1 ? '' : 's'}
+                · {summaryData.window.inclusive_days}{' '}
+                {isHi ? 'दिन' : `inclusive day${summaryData.window.inclusive_days === 1 ? '' : 's'}`}
               </>
             ) : (
-              'Persisted operational metrics separating intake cohorts, completion activity, and live capacity.'
+              isHi
+                ? 'जारी टोकन समूह, सेवा पूर्णता और लाइव क्षमता को अलग दर्शाने वाले संचालन आँकड़े।'
+                : 'Persisted operational metrics separating intake cohorts, completion activity, and live capacity.'
             )}
           </p>
         </div>
@@ -451,12 +457,12 @@ export const PartnerReportsPage: React.FC = () => {
             className={partnerBtn}
           >
             {PartnerIcon.refresh('w-3.5 h-3.5')}
-            Refresh
+            {pt('Refresh')}
           </button>
 
           <div className="flex items-center gap-1.5">
             <label htmlFor="report-export-dataset" className="sr-only">
-              CSV export dataset
+              {isHi ? 'CSV एक्सपोर्ट डेटासेट' : 'CSV export dataset'}
             </label>
             <select
               id="report-export-dataset"
@@ -464,11 +470,11 @@ export const PartnerReportsPage: React.FC = () => {
               onChange={(e) => setExportDataset(e.target.value as ExportDataset)}
               className={`${partnerSelect} min-h-[36px]`}
             >
-              <option value="summary">Summary CSV</option>
-              <option value="daily">Daily CSV</option>
-              <option value="hourly">Hourly CSV</option>
-              <option value="services">Services CSV</option>
-              <option value="counters">Counters CSV</option>
+              <option value="summary">{isHi ? 'सारांश CSV' : 'Summary CSV'}</option>
+              <option value="daily">{isHi ? 'दैनिक CSV' : 'Daily CSV'}</option>
+              <option value="hourly">{isHi ? 'घंटेवार CSV' : 'Hourly CSV'}</option>
+              <option value="services">{isHi ? 'सेवा CSV' : 'Services CSV'}</option>
+              <option value="counters">{isHi ? 'काउंटर CSV' : 'Counters CSV'}</option>
             </select>
             <button
               type="button"
@@ -478,7 +484,7 @@ export const PartnerReportsPage: React.FC = () => {
               className={partnerBtn}
             >
               {PartnerIcon.download('w-3.5 h-3.5')}
-              {exporting ? 'Exporting…' : 'Export'}
+              {exporting ? pt('Exporting…') : isHi ? 'एक्सपोर्ट' : 'Export'}
             </button>
           </div>
         </div>
@@ -502,15 +508,15 @@ export const PartnerReportsPage: React.FC = () => {
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <span className="block text-[11px] font-medium text-[var(--qb-text-muted)]">
-              Date range
+              {pt('Date range')}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Date range presets">
+            <div className="flex flex-wrap gap-1" role="group" aria-label={pt('Date range presets')}>
               {(
                 [
-                  { id: 'today', label: 'Today' },
-                  { id: '7d', label: 'Last 7d' },
-                  { id: '30d', label: 'Last 30d' },
-                  { id: 'custom', label: 'Custom' },
+                  { id: 'today', label: isHi ? 'आज' : 'Today' },
+                  { id: '7d', label: isHi ? 'पिछले 7 दिन' : 'Last 7d' },
+                  { id: '30d', label: isHi ? 'पिछले 30 दिन' : 'Last 30d' },
+                  { id: 'custom', label: isHi ? 'कस्टम' : 'Custom' },
                 ] as const
               ).map((item) => (
                 <button
@@ -536,7 +542,7 @@ export const PartnerReportsPage: React.FC = () => {
               htmlFor="report-start-date"
               className="block text-[11px] font-medium text-[var(--qb-text-muted)]"
             >
-              Start date
+              {pt('Start date')}
             </label>
             <input
               id="report-start-date"

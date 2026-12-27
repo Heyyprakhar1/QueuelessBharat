@@ -85,7 +85,7 @@ export const CitizenHomePage: React.FC = () => {
           {devSimEnabled && (
             <Link
               to="/simulation"
-              className="font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap"
+              className="inline-flex items-center min-h-[44px] sm:min-h-[32px] px-2 -mr-2 rounded-lg font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             >
               {copy.simLink} &rarr;
             </Link>
@@ -210,7 +210,7 @@ export const CitizenHomePage: React.FC = () => {
             </h2>
             <Link
               to="/discover"
-              className="text-sm font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap"
+              className="inline-flex items-center min-h-[44px] px-2.5 -mr-2.5 rounded-lg text-sm font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             >
               {copy.viewAll} &rarr;
             </Link>
@@ -241,7 +241,7 @@ export const CitizenHomePage: React.FC = () => {
               </h2>
               <Link
                 to="/tokens"
-                className="text-xs font-semibold text-[var(--qb-accent)] hover:underline"
+                className="inline-flex items-center min-h-[44px] px-2.5 -mr-2.5 rounded-lg text-xs font-semibold text-[var(--qb-accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
                 {copy.openTokenBtn} &rarr;
               </Link>

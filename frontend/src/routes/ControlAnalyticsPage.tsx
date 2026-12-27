@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { fetchAdminAnalyticsFacilities, fetchAdminAnalyticsOverview } from '../api/reports'
@@ -87,6 +88,9 @@ const IsolatedProvenanceSection: React.FC<{
 )
 
 export const ControlAnalyticsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [preset, setPreset] = useState<DatePreset>('7d')
   const [startDate, setStartDate] = useState<string>(() =>
     shiftIsoDate(getTodayInTimezone('UTC'), -6)
@@ -235,18 +239,20 @@ export const ControlAnalyticsPage: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[20px] sm:text-[22px] font-semibold tracking-tight text-[var(--qb-text)]">
-              Platform Analytics
+              {wc.analyticsTitle}
             </h1>
-            <PartnerBadge tone="info">Non-simulated totals isolated</PartnerBadge>
+            <PartnerBadge tone="info">{pt('Non-simulated totals isolated')}</PartnerBadge>
             {overview && !overview.window.is_production_telemetry && (
-              <PartnerBadge tone="warn">Non-production: {overview.window.environment}</PartnerBadge>
+              <PartnerBadge tone="warn">
+                {isHi ? `गैर-प्रोडक्शन: ${overview.window.environment}` : `Non-production: ${overview.window.environment}`}
+              </PartnerBadge>
             )}
-            {isStale && <PartnerBadge tone="warn">Snapshot stale</PartnerBadge>}
+            {isStale && <PartnerBadge tone="warn">{pt('Snapshot stale')}</PartnerBadge>}
           </div>
           <p className="text-[12.5px] text-[var(--qb-text-secondary)]">
-            Cross-facility operational activity honoring each facility&apos;s resolved local
-            timezone. Non-simulated records in development/UAT are not verified real-world
-            adoption.
+            {isHi
+              ? 'प्रत्येक केंद्र के स्थानीय समय क्षेत्र के अनुसार संचालन गतिविधि। डेवलपमेंट/UAT में गैर-सिम्युलेटेड रिकॉर्ड सत्यापित वास्तविक उपयोग नहीं हैं।'
+              : "Cross-facility operational activity honoring each facility's resolved local timezone. Non-simulated records in development/UAT are not verified real-world adoption."}
           </p>
         </div>
 
@@ -258,7 +264,7 @@ export const ControlAnalyticsPage: React.FC = () => {
           className={partnerBtn}
         >
           {PartnerIcon.refresh('w-3.5 h-3.5')}
-          Refresh
+          {pt('Refresh')}
         </button>
       </div>
 
@@ -267,15 +273,15 @@ export const ControlAnalyticsPage: React.FC = () => {
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <span className="block text-[11px] font-medium text-[var(--qb-text-muted)]">
-              Date range
+              {pt('Date range')}
             </span>
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Date range presets">
+            <div className="flex flex-wrap gap-1" role="group" aria-label={pt('Date range presets')}>
               {(
                 [
-                  { id: 'today', label: 'Today' },
-                  { id: '7d', label: 'Last 7d' },
-                  { id: '30d', label: 'Last 30d' },
-                  { id: 'custom', label: 'Custom' },
+                  { id: 'today', label: isHi ? 'आज' : 'Today' },
+                  { id: '7d', label: isHi ? 'पिछले 7 दिन' : 'Last 7d' },
+                  { id: '30d', label: isHi ? 'पिछले 30 दिन' : 'Last 30d' },
+                  { id: 'custom', label: isHi ? 'कस्टम' : 'Custom' },
                 ] as const
               ).map((item) => (
                 <button
@@ -300,7 +306,7 @@ export const ControlAnalyticsPage: React.FC = () => {
               htmlFor="analytics-start-date"
               className="block text-[11px] font-medium text-[var(--qb-text-muted)]"
             >
-              Start date
+              {pt('Start date')}
             </label>
             <input
               id="analytics-start-date"
@@ -320,7 +326,7 @@ export const ControlAnalyticsPage: React.FC = () => {
               htmlFor="analytics-end-date"
               className="block text-[11px] font-medium text-[var(--qb-text-muted)]"
             >
-              End date
+              {pt('End date')}
             </label>
             <input
               id="analytics-end-date"
@@ -346,7 +352,7 @@ export const ControlAnalyticsPage: React.FC = () => {
                   setOffset(0)
                 }}
               />
-              Show simulated section
+              {pt('Show simulated section')}
             </label>
             <label className="inline-flex items-center gap-2 text-[12px] text-[var(--qb-text-secondary)] cursor-pointer">
               <input
@@ -358,7 +364,7 @@ export const ControlAnalyticsPage: React.FC = () => {
                   setOffset(0)
                 }}
               />
-              Show mixed-provenance section
+              {pt('Show mixed-provenance section')}
             </label>
           </div>
         </div>

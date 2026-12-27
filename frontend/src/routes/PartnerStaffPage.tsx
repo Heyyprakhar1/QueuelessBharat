@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { listUsers } from '../api/auth'
 import {
@@ -38,6 +39,9 @@ import type {
 } from '../types/operations'
 
 export const PartnerStaffPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { currentUser } = useAppState()
   const { selectedFacilityId, canManageFacility, refreshSummary } = usePartner()
   const isPlatformAdmin = currentUser?.role === 'ADMIN'
@@ -282,11 +286,10 @@ export const PartnerStaffPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Facility Staff
+            {wc.staffTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Scoped memberships and counter assignments for this facility. Existing operator
-            assignments cannot be silently displaced.
+            {wc.staffSubtitle}
           </p>
         </div>
 
@@ -298,11 +301,11 @@ export const PartnerStaffPage: React.FC = () => {
               onChange={(e) => setIncludeInactive(e.target.checked)}
               className="accent-[var(--qb-accent)]"
             />
-            <span>Show revoked</span>
+            <span>{pt('Show revoked')}</span>
           </label>
           <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
             {PartnerIcon.refresh('w-3.5 h-3.5')}
-            <span>Refresh</span>
+            <span>{pt('Refresh')}</span>
           </button>
           {isPlatformAdmin && (
             <button
@@ -317,7 +320,7 @@ export const PartnerStaffPage: React.FC = () => {
               className={partnerBtnPrimary}
             >
               {PartnerIcon.plus('w-3.5 h-3.5')}
-              <span>Add staff member</span>
+              <span>{pt('Add staff member')}</span>
             </button>
           )}
         </div>
@@ -325,8 +328,7 @@ export const PartnerStaffPage: React.FC = () => {
 
       {!isPlatformAdmin && (
         <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px]">
-          Facility managers manage assignments within their own facility. Provisioning or adding
-          new platform staff accounts requires a Platform Administrator.
+          {pt('Facility managers manage assignments within their own facility. Provisioning or adding new platform staff accounts requires a Platform Admin.')}
         </div>
       )}
 
@@ -346,30 +348,30 @@ export const PartnerStaffPage: React.FC = () => {
       <PartnerPanel>
         {loading ? (
           <div className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-            Loading facility staff…
+            {pt('Loading facility staff…')}
           </div>
         ) : error ? (
           <div className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
             <span>{error}</span>
             <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
-              Retry
+              {pt('Retry')}
             </button>
           </div>
         ) : memberships.length === 0 ? (
           <div className="p-10 text-center text-[13px] text-[var(--qb-text-muted)]">
-            No facility staff memberships are assigned yet.
+            {pt('No facility staff memberships are assigned yet.')}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] border-collapse">
               <thead>
                 <tr className="bg-[var(--qb-surface-subtle)]/55 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                  <th className="px-4 py-2.5">Staff member</th>
-                  <th className="px-4 py-2.5">Facility role</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Assigned service</th>
-                  <th className="px-4 py-2.5">Assigned counter</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
+                  <th className="px-4 py-2.5">{pt('Staff member')}</th>
+                  <th className="px-4 py-2.5">{pt('Facility role')}</th>
+                  <th className="px-4 py-2.5">{pt('Status')}</th>
+                  <th className="px-4 py-2.5">{pt('Assigned service')}</th>
+                  <th className="px-4 py-2.5">{pt('Assigned counter')}</th>
+                  <th className="px-4 py-2.5 text-right">{pt('Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--qb-border)]">
@@ -422,7 +424,7 @@ export const PartnerStaffPage: React.FC = () => {
                         {m.user_full_name}
                         {isSelf && (
                           <span className="ml-1.5 text-[11px] font-normal text-[var(--qb-text-muted)]">
-                            (you)
+                            {pt('(you)')}
                           </span>
                         )}
                       </td>
@@ -430,25 +432,25 @@ export const PartnerStaffPage: React.FC = () => {
                         <PartnerBadge
                           tone={m.facility_role === 'FACILITY_MANAGER' ? 'accent' : 'info'}
                         >
-                          {formatRoleLabel(m.facility_role)}
+                          {pt(formatRoleLabel(m.facility_role))}
                         </PartnerBadge>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {m.is_active && !m.revoked_at ? (
                           <PartnerBadge tone="ok" dot>
-                            Active
+                            {pt('Active')}
                           </PartnerBadge>
                         ) : (
                           <PartnerBadge tone="err" dot>
-                            Revoked
+                            {pt('Revoked')}
                           </PartnerBadge>
                         )}
                       </td>
                       <td className="px-4 py-3 text-[var(--qb-text-secondary)]">
                         {m.assigned_service_id
-                          ? serviceNameMap.get(m.assigned_service_id) || 'Assigned service'
+                          ? serviceNameMap.get(m.assigned_service_id) || pt('Assigned service')
                           : m.facility_role === 'FACILITY_MANAGER'
-                            ? 'All facility services'
+                            ? isHi ? 'केंद्र की सभी सेवाएँ' : 'All facility services'
                             : '—'}
                       </td>
                       <td className="px-4 py-3 text-[var(--qb-text-secondary)] whitespace-nowrap">

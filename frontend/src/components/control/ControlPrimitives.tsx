@@ -1,5 +1,6 @@
 import type React from 'react'
 import { useEffect, useRef } from 'react'
+import { usePortalText } from '../../i18n'
 
 export const ACRONYMS: Record<string, string> = {
   rto: 'RTO',
@@ -205,11 +206,12 @@ export const CtrlBadge: React.FC<{
 }
 
 export const VerificationBadge: React.FC<{ status: string }> = ({ status }) => {
+  const { pt } = usePortalText()
   if (status === 'verified') {
     return (
       <CtrlBadge tone="ok">
         {CtrlIcon.check()}
-        <span>Verified source</span>
+        <span>{pt('Verified source')}</span>
       </CtrlBadge>
     )
   }
@@ -217,7 +219,7 @@ export const VerificationBadge: React.FC<{ status: string }> = ({ status }) => {
     return (
       <CtrlBadge tone="info">
         {CtrlIcon.info()}
-        <span>In review</span>
+        <span>{pt('In review')}</span>
       </CtrlBadge>
     )
   }
@@ -225,7 +227,7 @@ export const VerificationBadge: React.FC<{ status: string }> = ({ status }) => {
     return (
       <CtrlBadge tone="warn">
         {CtrlIcon.alert()}
-        <span>Needs re-review</span>
+        <span>{pt('Needs re-review')}</span>
       </CtrlBadge>
     )
   }
@@ -233,14 +235,14 @@ export const VerificationBadge: React.FC<{ status: string }> = ({ status }) => {
     return (
       <CtrlBadge tone="err">
         {CtrlIcon.x('w-3 h-3')}
-        <span>Rejected</span>
+        <span>{pt('Rejected')}</span>
       </CtrlBadge>
     )
   }
   return (
     <CtrlBadge tone="neutral">
       {CtrlIcon.info()}
-      <span>Unverified</span>
+      <span>{pt('Unverified')}</span>
     </CtrlBadge>
   )
 }
@@ -249,11 +251,12 @@ export const PublicationBadge: React.FC<{ status: string; isArchived?: boolean }
   status,
   isArchived,
 }) => {
+  const { pt } = usePortalText()
   if (isArchived || status === 'archived') {
     return (
       <CtrlBadge tone="neutral">
         {CtrlIcon.lock()}
-        <span>Archived</span>
+        <span>{pt('Archived')}</span>
       </CtrlBadge>
     )
   }
@@ -261,41 +264,43 @@ export const PublicationBadge: React.FC<{ status: string; isArchived?: boolean }
     return (
       <CtrlBadge tone="ok">
         {CtrlIcon.globe('w-3 h-3')}
-        <span>Published</span>
+        <span>{pt('Published')}</span>
       </CtrlBadge>
     )
   }
   return (
     <CtrlBadge tone="info">
       {CtrlIcon.fileText('w-3 h-3')}
-      <span>Draft</span>
+      <span>{pt('Draft')}</span>
     </CtrlBadge>
   )
 }
 
 export const PartnershipBadge: React.FC<{ status: string }> = ({ status }) => {
+  const { pt } = usePortalText()
   if (status === 'active_partner') {
     return (
       <CtrlBadge tone="accent">
         {CtrlIcon.check()}
-        <span>Active partner</span>
+        <span>{pt('Active partner')}</span>
       </CtrlBadge>
     )
   }
   return (
     <CtrlBadge tone="neutral">
       {CtrlIcon.lock()}
-      <span>{formatLabel(status || 'unpartnered')}</span>
+      <span>{pt(formatLabel(status || 'unpartnered'))}</span>
     </CtrlBadge>
   )
 }
 
 export const ProvenanceBadgeCtrl: React.FC<{ status: string }> = ({ status }) => {
+  const { pt } = usePortalText()
   if (status === 'simulated') {
     return (
       <CtrlBadge tone="warn">
         {CtrlIcon.alert()}
-        <span>Simulated (dev)</span>
+        <span>{pt('Simulated (dev)')}</span>
       </CtrlBadge>
     )
   }
@@ -303,7 +308,7 @@ export const ProvenanceBadgeCtrl: React.FC<{ status: string }> = ({ status }) =>
     return (
       <CtrlBadge tone="ok">
         {CtrlIcon.check()}
-        <span>Verified source</span>
+        <span>{pt('Verified source')}</span>
       </CtrlBadge>
     )
   }
@@ -311,11 +316,11 @@ export const ProvenanceBadgeCtrl: React.FC<{ status: string }> = ({ status }) =>
     return (
       <CtrlBadge tone="info">
         {CtrlIcon.fileText('w-3 h-3')}
-        <span>Maintained</span>
+        <span>{pt('Maintained')}</span>
       </CtrlBadge>
     )
   }
-  return <CtrlBadge tone="neutral">Unverified</CtrlBadge>
+  return <CtrlBadge tone="neutral">{pt('Unverified')}</CtrlBadge>
 }
 
 /* Shared button & input class constants matching the refined localhost:8766 blueprint */
@@ -346,48 +351,57 @@ export const Panel: React.FC<{ children: React.ReactNode; className?: string }> 
 export const SectionLoading: React.FC<{ label?: string; rows?: number }> = ({
   label = 'Loading…',
   rows = 3,
-}) => (
-  <div role="status" aria-live="polite" className="p-4 space-y-3">
-    <span className="sr-only">{label}</span>
-    {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="h-9 rounded-md bg-[var(--qb-surface-subtle)]" />
-    ))}
-  </div>
-)
+}) => {
+  const { pt } = usePortalText()
+  return (
+    <div role="status" aria-live="polite" className="p-4 space-y-3">
+      <span className="sr-only">{pt(label)}</span>
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="h-9 rounded-md bg-[var(--qb-surface-subtle)]" />
+      ))}
+    </div>
+  )
+}
 
 export const SectionError: React.FC<{
   title: string
   message: string
   onRetry?: () => void
-}> = ({ title, message, onRetry }) => (
-  <div role="alert" className="p-6 text-center space-y-2.5">
-    <div className="inline-flex">
-      <CtrlBadge tone="err">
-        {CtrlIcon.alert()}
-        <span>Unavailable</span>
-      </CtrlBadge>
+}> = ({ title, message, onRetry }) => {
+  const { pt } = usePortalText()
+  return (
+    <div role="alert" className="p-6 text-center space-y-2.5">
+      <div className="inline-flex">
+        <CtrlBadge tone="err">
+          {CtrlIcon.alert()}
+          <span>{pt('Unavailable')}</span>
+        </CtrlBadge>
+      </div>
+      <h3 className="font-display text-base font-semibold text-[var(--qb-text)]">{pt(title)}</h3>
+      <p className="text-[13px] text-[var(--qb-text-secondary)] max-w-md mx-auto">{message}</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className={ctrlBtnPrimary}>
+          {pt('Retry')}
+        </button>
+      )}
     </div>
-    <h3 className="font-display text-base font-semibold text-[var(--qb-text)]">{title}</h3>
-    <p className="text-[13px] text-[var(--qb-text-secondary)] max-w-md mx-auto">{message}</p>
-    {onRetry && (
-      <button type="button" onClick={onRetry} className={ctrlBtnPrimary}>
-        Retry
-      </button>
-    )}
-  </div>
-)
+  )
+}
 
 export const SectionEmpty: React.FC<{
   title: string
   description: string
   action?: React.ReactNode
-}> = ({ title, description, action }) => (
-  <div className="py-10 px-4 text-center space-y-2.5">
-    <h3 className="font-display text-base font-semibold text-[var(--qb-text)]">{title}</h3>
-    <p className="text-[13px] text-[var(--qb-text-secondary)] max-w-md mx-auto">{description}</p>
-    {action && <div className="pt-1 flex justify-center gap-2">{action}</div>}
-  </div>
-)
+}> = ({ title, description, action }) => {
+  const { pt } = usePortalText()
+  return (
+    <div className="py-10 px-4 text-center space-y-2.5">
+      <h3 className="font-display text-base font-semibold text-[var(--qb-text)]">{pt(title)}</h3>
+      <p className="text-[13px] text-[var(--qb-text-secondary)] max-w-md mx-auto">{pt(description)}</p>
+      {action && <div className="pt-1 flex justify-center gap-2">{action}</div>}
+    </div>
+  )
+}
 
 /**
  * Accessible slide-over drawer with Escape dismissal, Tab focus trap, and focus return.
@@ -449,6 +463,7 @@ export const ControlDrawer: React.FC<{
     }
   }, [isOpen])
 
+  const { pt } = usePortalText()
   if (!isOpen) return null
 
   return (
@@ -470,7 +485,7 @@ export const ControlDrawer: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close drawer"
+            aria-label={pt('Close drawer')}
             className="w-8 h-8 rounded-md border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
           >
             {CtrlIcon.x('w-4 h-4')}
@@ -479,7 +494,7 @@ export const ControlDrawer: React.FC<{
         <div className="p-5 overflow-y-auto flex-1 space-y-4">{children}</div>
         <div className="px-5 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/50 flex justify-end">
           <button type="button" onClick={onClose} className={ctrlBtn}>
-            Close
+            {pt('Close')}
           </button>
         </div>
       </div>

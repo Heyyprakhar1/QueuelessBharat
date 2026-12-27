@@ -11,6 +11,8 @@ import {
 import { useAppState } from '../context/AppStateContext'
 import { PartnerProvider, usePartner } from '../context/PartnerContext'
 import { useTheme } from '../context/ThemeContext'
+import { WORKSPACE_COPY, useLanguage } from '../i18n'
+import type { Language, WorkspaceCopy } from '../i18n'
 
 const SIDEBAR_STORAGE_KEY = 'qb_partner_sidebar_collapsed'
 
@@ -19,33 +21,34 @@ interface BreadcrumbMeta {
   label: string
 }
 
-function getBreadcrumb(pathname: string): BreadcrumbMeta {
-  if (pathname === '/partner') return { group: 'Operations', label: 'Overview' }
+function getBreadcrumb(pathname: string, wc: WorkspaceCopy): BreadcrumbMeta {
+  const { groups, nav } = wc.partner
+  if (pathname === '/partner') return { group: groups.operations, label: nav.overview }
   if (pathname.startsWith('/partner/queue') || pathname.startsWith('/partner/desk')) {
-    return { group: 'Operations', label: 'Live Queue' }
+    return { group: groups.operations, label: nav.liveQueue }
   }
   if (pathname.startsWith('/partner/walk-in')) {
-    return { group: 'Operations', label: 'Walk-in Registration' }
+    return { group: groups.operations, label: wc.partner.pages.walkInTitle }
   }
   if (pathname.startsWith('/partner/counters')) {
-    return { group: 'Facility', label: 'Counters' }
+    return { group: groups.facility, label: nav.counters }
   }
   if (pathname.startsWith('/partner/services')) {
-    return { group: 'Facility', label: 'Services' }
+    return { group: groups.facility, label: nav.services }
   }
   if (pathname.startsWith('/partner/staff')) {
-    return { group: 'Facility', label: 'Staff' }
+    return { group: groups.facility, label: nav.staff }
   }
   if (pathname.startsWith('/partner/reports')) {
-    return { group: 'Insights', label: 'Reports' }
+    return { group: groups.insights, label: nav.reports }
   }
   if (pathname.startsWith('/partner/displays')) {
-    return { group: 'Configuration', label: 'Displays' }
+    return { group: groups.configuration, label: nav.displays }
   }
   if (pathname.startsWith('/partner/settings')) {
-    return { group: 'Configuration', label: 'Settings' }
+    return { group: groups.configuration, label: nav.settings }
   }
-  return { group: 'Operations', label: 'Partner Portal' }
+  return { group: groups.operations, label: wc.partner.portalName }
 }
 
 const PartnerShellInner: React.FC = () => {
@@ -62,6 +65,8 @@ const PartnerShellInner: React.FC = () => {
     retryAfterSeconds,
   } = usePartner()
   const { theme, toggleTheme } = useTheme()
+  const { language, setLanguage } = useLanguage()
+  const wc = WORKSPACE_COPY[language]
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -107,7 +112,7 @@ const PartnerShellInner: React.FC = () => {
       <div className="min-h-screen bg-[var(--qb-bg)] text-[var(--qb-text)] flex flex-col transition-colors">
         <div className="qb-brand-rule" aria-hidden="true" />
         <a href="#main-content" className="skip-to-main">
-          Skip to main content
+          {wc.common.skipToMain}
         </a>
         <header className="sticky top-0 z-20 h-[52px] px-4 sm:px-6 bg-[var(--qb-bg)]/95 backdrop-blur-md border-b border-[var(--qb-border)] flex items-center justify-between gap-3">
           <Link
@@ -120,7 +125,7 @@ const PartnerShellInner: React.FC = () => {
                 QueuelessBharat
               </span>
               <span className="font-mono-num text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--qb-surface)] border border-[var(--qb-border)] text-[var(--qb-text-muted)] shrink-0">
-                Partner
+                {wc.partner.badge}
               </span>
             </span>
           </Link>
@@ -130,8 +135,21 @@ const PartnerShellInner: React.FC = () => {
               to="/"
               className="inline-flex items-center px-2.5 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] transition-colors"
             >
-              Citizen Portal
+              {wc.common.citizenPortal}
             </Link>
+            <label htmlFor="language-select" className="sr-only">
+              {wc.common.chooseLanguage}
+            </label>
+            <select
+              id="language-select"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as Language)}
+              aria-label={wc.common.chooseLanguage}
+              className="h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] px-2 text-xs font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            >
+              <option value="en">EN</option>
+              <option value="hi">हिं</option>
+            </select>
             {currentUser ? (
               <button
                 id="btn-logout"
@@ -142,7 +160,7 @@ const PartnerShellInner: React.FC = () => {
                 }}
                 className="inline-flex items-center px-3 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text)] text-xs font-medium cursor-pointer transition-colors"
               >
-                Sign out
+                {wc.common.signOut}
               </button>
             ) : (
               <button
@@ -151,14 +169,14 @@ const PartnerShellInner: React.FC = () => {
                 onClick={() => openAuthModal('citizen')}
                 className="inline-flex items-center px-3 h-8 rounded-[7px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-xs font-semibold cursor-pointer transition-colors"
               >
-                Sign in
+                {wc.common.signIn}
               </button>
             )}
             <button
               id="btn-theme-toggle"
               type="button"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? wc.common.lightMode : wc.common.darkMode}
               className="w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer transition-colors"
             >
               {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
@@ -176,7 +194,7 @@ const PartnerShellInner: React.FC = () => {
   }
 
   const pathname = location.pathname
-  const crumb = getBreadcrumb(pathname)
+  const crumb = getBreadcrumb(pathname, wc)
   const isOverview = pathname === '/partner'
   const isQueue = pathname.startsWith('/partner/queue') || pathname.startsWith('/partner/desk')
   const isWalkIn = pathname.startsWith('/partner/walk-in')
@@ -239,7 +257,7 @@ const PartnerShellInner: React.FC = () => {
       <div className="qb-brand-rule shrink-0" aria-hidden="true" />
       <div className="flex flex-1 min-w-0">
         <a href="#main-content" className="skip-to-main">
-          Skip to main workspace
+          {wc.common.skipToWorkspace}
         </a>
 
         {mobileOpen && (
@@ -251,7 +269,7 @@ const PartnerShellInner: React.FC = () => {
         )}
 
         <aside
-          aria-label="Partner Portal sidebar"
+          aria-label={wc.partner.sidebarLabel}
           className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-[var(--ctrl-sidebar-bg)] border-r border-[var(--qb-border)] flex flex-col shrink-0 transition-[width,transform] duration-200 ${
             collapsed ? 'lg:w-[60px]' : 'lg:w-[248px]'
           } w-[248px] ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
@@ -273,14 +291,14 @@ const PartnerShellInner: React.FC = () => {
                   QueuelessBharat
                 </span>
                 <span className="font-mono-num text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--qb-surface)] border border-[var(--qb-border)] text-[var(--qb-text-muted)] shrink-0">
-                  Partner
+                  {wc.partner.badge}
                 </span>
               </span>
             </Link>
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation menu"
+              aria-label={wc.common.closeMenu}
               className="lg:hidden w-8 h-8 rounded-md grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer"
             >
               {PartnerIcon.x()}
@@ -288,7 +306,7 @@ const PartnerShellInner: React.FC = () => {
           </div>
 
           <nav
-            aria-label="Partner Portal navigation"
+            aria-label={wc.partner.navLabel}
             className={`flex-1 p-2.5 space-y-5 ${
               collapsed ? 'lg:overflow-visible overflow-y-auto' : 'overflow-y-auto'
             }`}
@@ -299,11 +317,11 @@ const PartnerShellInner: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Operations
+                {wc.partner.groups.operations}
               </div>
-              {navLink('/partner', 'Overview', PartnerIcon.overview(), isOverview)}
-              {navLink('/partner/queue', 'Live Queue', PartnerIcon.queue(), isQueue)}
-              {navLink('/partner/walk-in', 'Walk-in', PartnerIcon.walkIn(), isWalkIn)}
+              {navLink('/partner', wc.partner.nav.overview, PartnerIcon.overview(), isOverview)}
+              {navLink('/partner/queue', wc.partner.nav.liveQueue, PartnerIcon.queue(), isQueue)}
+              {navLink('/partner/walk-in', wc.partner.nav.walkIn, PartnerIcon.walkIn(), isWalkIn)}
             </div>
 
             <div className="space-y-1">
@@ -312,13 +330,13 @@ const PartnerShellInner: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Facility
+                {wc.partner.groups.facility}
               </div>
-              {navLink('/partner/counters', 'Counters', PartnerIcon.counters(), isCounters)}
+              {navLink('/partner/counters', wc.partner.nav.counters, PartnerIcon.counters(), isCounters)}
               {canManageFacility && (
                 <>
-                  {navLink('/partner/services', 'Services', PartnerIcon.services(), isServices)}
-                  {navLink('/partner/staff', 'Staff', PartnerIcon.staff(), isStaff)}
+                  {navLink('/partner/services', wc.partner.nav.services, PartnerIcon.services(), isServices)}
+                  {navLink('/partner/staff', wc.partner.nav.staff, PartnerIcon.staff(), isStaff)}
                 </>
               )}
             </div>
@@ -330,9 +348,9 @@ const PartnerShellInner: React.FC = () => {
                     collapsed ? 'lg:hidden' : ''
                   }`}
                 >
-                  Insights
+                  {wc.partner.groups.insights}
                 </div>
-                {navLink('/partner/reports', 'Reports', PartnerIcon.reports(), isReports)}
+                {navLink('/partner/reports', wc.partner.nav.reports, PartnerIcon.reports(), isReports)}
               </div>
             )}
 
@@ -343,10 +361,10 @@ const PartnerShellInner: React.FC = () => {
                     collapsed ? 'lg:hidden' : ''
                   }`}
                 >
-                  Configuration
+                  {wc.partner.groups.configuration}
                 </div>
-                {navLink('/partner/displays', 'Displays', PartnerIcon.tv(), isDisplays)}
-                {navLink('/partner/settings', 'Settings', PartnerIcon.settings(), isSettings)}
+                {navLink('/partner/displays', wc.partner.nav.displays, PartnerIcon.tv(), isDisplays)}
+                {navLink('/partner/settings', wc.partner.nav.settings, PartnerIcon.settings(), isSettings)}
               </div>
             )}
 
@@ -357,9 +375,9 @@ const PartnerShellInner: React.FC = () => {
                     collapsed ? 'lg:hidden' : ''
                   }`}
                 >
-                  Platform
+                  {wc.partner.groups.platform}
                 </div>
-                {navLink('/control', 'Control Center', PartnerIcon.shield(), false)}
+                {navLink('/control', wc.partner.nav.controlCenter, PartnerIcon.shield(), false)}
               </div>
             )}
           </nav>
@@ -379,7 +397,7 @@ const PartnerShellInner: React.FC = () => {
                     id="auth-user-badge"
                     className="text-[12.5px] font-semibold text-[var(--qb-text)] truncate"
                   >
-                    {currentUser.full_name?.trim() || 'Operator'}
+                    {currentUser.full_name?.trim() || wc.partner.roles.defaultName}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
@@ -395,7 +413,11 @@ const PartnerShellInner: React.FC = () => {
                     className="text-[11px] font-medium text-[var(--qb-accent-soft-ink)] bg-[var(--qb-accent-soft)] px-1.5 py-[1px] rounded truncate"
                     title={`Scoped role: ${displayRoleBadge}`}
                   >
-                    {formatRoleLabel(displayRoleBadge)}
+                    {displayRoleBadge === 'ADMIN'
+                      ? wc.partner.roles.admin
+                      : displayRoleBadge === 'FACILITY_MANAGER'
+                        ? wc.partner.roles.manager
+                        : wc.partner.roles.operator || formatRoleLabel(displayRoleBadge)}
                   </span>
                 </div>
               </div>
@@ -409,11 +431,11 @@ const PartnerShellInner: React.FC = () => {
                 await handleLogout()
                 navigate('/')
               }}
-              aria-label="Sign out"
+              aria-label={wc.common.signOut}
               className="w-full h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             >
               {PartnerIcon.logout()}
-              <span className={collapsed ? 'lg:hidden' : ''}>Sign out</span>
+              <span className={collapsed ? 'lg:hidden' : ''}>{wc.common.signOut}</span>
             </button>
           </div>
         </aside>
@@ -424,7 +446,7 @@ const PartnerShellInner: React.FC = () => {
               <button
                 type="button"
                 id="btn-partner-mobile-menu"
-                aria-label="Open navigation menu"
+                aria-label={wc.common.openMenu}
                 onClick={() => setMobileOpen(true)}
                 className="lg:hidden w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer shrink-0"
               >
@@ -433,7 +455,7 @@ const PartnerShellInner: React.FC = () => {
               <button
                 type="button"
                 id="btn-partner-collapse"
-                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={collapsed ? wc.common.expandSidebar : wc.common.collapseSidebar}
                 onClick={toggleCollapsed}
                 className="hidden lg:grid w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer shrink-0"
               >
@@ -441,14 +463,14 @@ const PartnerShellInner: React.FC = () => {
               </button>
 
               <nav
-                aria-label="Breadcrumb"
+                aria-label={wc.common.breadcrumbLabel}
                 className="flex items-center gap-1.5 text-[13px] text-[var(--qb-text-muted)] min-w-0 whitespace-nowrap overflow-hidden"
               >
                 <Link
                   to="/partner"
                   className="hover:text-[var(--qb-text)] rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                 >
-                  Partner Portal
+                  {wc.partner.portalName}
                 </Link>
                 <span aria-hidden="true" className="opacity-45">
                   /
@@ -469,7 +491,7 @@ const PartnerShellInner: React.FC = () => {
               {facilityOptions.length > 1 && (
                 <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
                   <label htmlFor="partner-facility-select" className="sr-only">
-                    Active facility context
+                    {wc.common.activeFacility}
                   </label>
                   <select
                     id="partner-facility-select"
@@ -480,7 +502,7 @@ const PartnerShellInner: React.FC = () => {
                     {facilityOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.name} ({opt.city})
-                        {opt.dataProvenance === 'simulated' ? ' [Sim]' : ''}
+                        {opt.dataProvenance === 'simulated' ? ` [${wc.common.simBadge}]` : ''}
                       </option>
                     ))}
                   </select>
@@ -493,19 +515,33 @@ const PartnerShellInner: React.FC = () => {
                 retrySeconds={retryAfterSeconds}
               />
 
+              <label htmlFor="language-select" className="sr-only">
+                {wc.common.chooseLanguage}
+              </label>
+              <select
+                id="language-select"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as Language)}
+                aria-label={wc.common.chooseLanguage}
+                className="h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] px-2 text-xs font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                <option value="en">EN</option>
+                <option value="hi">हिं</option>
+              </select>
+
               <Link
                 id="tab-view-citizen"
                 to="/"
                 className="hidden sm:inline-flex items-center px-2.5 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] transition-colors"
               >
-                Citizen Portal
+                {wc.common.citizenPortal}
               </Link>
 
               <button
                 id="btn-theme-toggle"
                 type="button"
                 onClick={toggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-label={theme === 'dark' ? wc.common.lightMode : wc.common.darkMode}
                 className="w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer transition-colors"
               >
                 {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
@@ -520,8 +556,8 @@ const PartnerShellInner: React.FC = () => {
             >
               <span className="shrink-0">{PartnerIcon.alert('w-4 h-4')}</span>
               <span>
-                <span className="font-semibold">Development-only simulated fixture:</span> Isolated
-                from real operational partnerships and live public queues.
+                <span className="font-semibold">{wc.partner.simulatedWarningTitle}</span>{' '}
+                {wc.partner.simulatedWarningBody}
               </span>
             </div>
           )}

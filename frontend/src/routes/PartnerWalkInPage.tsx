@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -19,6 +20,9 @@ import type { FacilityServiceSummaryItem } from '../types/operations'
 import type { QueueSession, QueueStatusResponse } from '../types/queue'
 
 export const PartnerWalkInPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { selectedFacilityId, selectedMembership, summary, isUnassigned, refreshSummary } =
     usePartner()
 
@@ -140,10 +144,9 @@ export const PartnerWalkInPage: React.FC = () => {
         role="status"
         className="p-5 rounded-[10px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)] space-y-1"
       >
-        <h1 className="text-[15px] font-semibold">No Service Desk Assigned</h1>
+        <h1 className="text-[15px] font-semibold">{pt('No Service Desk Assigned')}</h1>
         <p className="text-[13px]">
-          An active facility membership or assigned service is required before registering
-          walk-in participants.
+          {pt('An active facility membership or assigned service is required before registering walk-in participants.')}
         </p>
       </div>
     )
@@ -160,11 +163,10 @@ export const PartnerWalkInPage: React.FC = () => {
     <div className="space-y-5 max-w-3xl">
       <div>
         <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-          Walk-in Registration
+          {wc.walkInTitle}
         </h1>
         <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-          Issue a stable digital queue token for participants without a smartphone. Tokens are
-          issued strictly through the backend queue service.
+          {wc.walkInSubtitle}
         </p>
       </div>
 
@@ -172,9 +174,8 @@ export const PartnerWalkInPage: React.FC = () => {
       <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0">{PartnerIcon.shield('w-4 h-4')}</span>
         <span>
-          <span className="font-semibold">Data minimization:</span> Do not enter phone numbers,
-          Aadhaar, PAN, medical details, or identity document numbers. Only an optional short desk
-          label is accepted.
+          <span className="font-semibold">{pt('Data minimization:')}</span>{' '}
+          {pt('Do not enter phone numbers, Aadhaar, PAN, medical details, or identity document numbers. Only an optional short desk label is accepted.')}
         </span>
       </div>
 
@@ -183,14 +184,14 @@ export const PartnerWalkInPage: React.FC = () => {
           <div className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <PartnerBadge tone="ok" dot>
-                Token issued
+                {pt('Token issued')}
               </PartnerBadge>
               <button
                 type="button"
                 onClick={() => setIssued(null)}
                 className="text-xs font-medium text-[var(--qb-text-muted)] hover:text-[var(--qb-text)] cursor-pointer"
               >
-                Register another
+                {pt('Register another')}
               </button>
             </div>
 
@@ -213,34 +214,34 @@ export const PartnerWalkInPage: React.FC = () => {
 
             <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--qb-border)] text-[12px]">
               <div>
-                <dt className="text-[var(--qb-text-muted)]">Status</dt>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Status')}</dt>
                 <dd className="font-semibold text-[var(--qb-text)] mt-0.5">
-                  {issued.session.status === 'WAITING' ? 'Waiting' : issued.session.status}
+                  {issued.session.status === 'WAITING' ? pt('Waiting') : issued.session.status}
                 </dd>
               </div>
               <div>
-                <dt className="text-[var(--qb-text-muted)]">Waiting ahead</dt>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Waiting ahead')}</dt>
                 <dd className="font-mono-num font-semibold text-[var(--qb-text)] mt-0.5">
                   {issued.statusSnapshot
                     ? Math.max(0, issued.statusSnapshot.queue_state.waiting_count - 1)
-                    : 'Unavailable'}
+                    : pt('Unavailable')}
                 </dd>
               </div>
               <div>
-                <dt className="text-[var(--qb-text-muted)]">Estimated wait</dt>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Estimated wait')}</dt>
                 <dd className="font-mono-num font-semibold text-[var(--qb-text)] mt-0.5">
                   {canShowWaitEstimate && issued.statusSnapshot
-                    ? `${Math.round(issued.statusSnapshot.estimated_wait.lower_minutes!)}–${Math.round(issued.statusSnapshot.estimated_wait.upper_minutes!)} min`
+                    ? `${Math.round(issued.statusSnapshot.estimated_wait.lower_minutes!)}–${Math.round(issued.statusSnapshot.estimated_wait.upper_minutes!)} ${isHi ? 'मिनट' : 'min'}`
                     : issued.hadStaffedCapacity
-                      ? 'Unavailable'
-                      : 'Unavailable (no staffed counter)'}
+                      ? pt('Unavailable')
+                      : pt('Unavailable (no staffed counter)')}
                 </dd>
               </div>
             </dl>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Link to="/partner/queue" className={partnerBtn}>
-                Open Live Queue
+                {pt('Open Live Queue')}
               </Link>
             </div>
           </div>
@@ -250,13 +251,15 @@ export const PartnerWalkInPage: React.FC = () => {
       <PartnerPanel>
         <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-            Assisted check-in form
+            {pt('Assisted check-in form')}
           </h2>
           {selectedService && (
             <div className="inline-flex items-center gap-1.5">
               <AvailabilityStateBadge status={selectedService.availability_status} />
               <PartnerBadge tone={hasUsableCapacity ? 'ok' : 'warn'}>
-                {selectedService.counters_active} active · {staffedCounters} staffed
+                {isHi
+                  ? `${selectedService.counters_active} सक्रिय · ${staffedCounters} स्टाफ़युक्त`
+                  : `${selectedService.counters_active} active · ${staffedCounters} staffed`}
               </PartnerBadge>
             </div>
           )}
@@ -264,24 +267,24 @@ export const PartnerWalkInPage: React.FC = () => {
 
         {loading ? (
           <div className="p-6 text-[13px] text-[var(--qb-text-muted)]">
-            Loading authorized services…
+            {pt('Loading authorized services…')}
           </div>
         ) : error ? (
           <div className="p-5 text-[13px] text-[var(--qb-err-ink)] flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
             <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
-              Retry
+              {pt('Retry')}
             </button>
           </div>
         ) : services.length === 0 ? (
           <div className="p-6 text-[13px] text-[var(--qb-text-muted)]">
-            No services are currently authorized for walk-in registration in this facility.
+            {pt('No services are currently authorized for walk-in registration in this facility.')}
           </div>
         ) : (
           <form onSubmit={(e) => void handleIssueToken(e)} className="p-5 space-y-4">
             <div className="space-y-1">
               <label htmlFor="walkin-service-select" className="block text-[12.5px] font-semibold">
-                Service *
+                {pt('Service *')}
               </label>
               <select
                 id="walkin-service-select"
@@ -310,8 +313,8 @@ export const PartnerWalkInPage: React.FC = () => {
                 role="status"
                 className="p-3 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px]"
               >
-                <span className="font-semibold">Unknown availability:</span> This service has no
-                explicit availability state set (typical for legacy simulated fixtures).
+                <span className="font-semibold">{pt('Unknown availability:')}</span>{' '}
+                {pt('This service has no explicit availability state set (typical for legacy simulated fixtures).')}
               </div>
             )}
 
@@ -320,7 +323,7 @@ export const PartnerWalkInPage: React.FC = () => {
                 role="alert"
                 className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px]"
               >
-                <span className="font-semibold">New admission blocked:</span>{' '}
+                <span className="font-semibold">{pt('New admission blocked:')}</span>{' '}
                 {isServicePausedOrClosed
                   ? `This service is marked '${selectedService.availability_status.replace(/_/g, ' ')}'. Resume availability before issuing new walk-in tokens.`
                   : `Facility partnership status is '${summary?.facility.partnership_status || 'unpartnered'}'. Live queue admission requires an active operational partnership.`}
@@ -334,7 +337,7 @@ export const PartnerWalkInPage: React.FC = () => {
                 className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px] space-y-1"
               >
                 <div className="font-semibold">
-                  No usable staffed counter capacity right now
+                  {pt('No usable staffed counter capacity right now')}
                 </div>
                 <p>
                   {activeCounters === 0
@@ -349,7 +352,7 @@ export const PartnerWalkInPage: React.FC = () => {
 
             <div className="space-y-1">
               <label htmlFor="walkin-label-input" className="block text-[12.5px] font-semibold">
-                Short participant label (optional)
+                {pt('Short participant label (optional)')}
               </label>
               <input
                 id="walkin-label-input"
@@ -360,11 +363,11 @@ export const PartnerWalkInPage: React.FC = () => {
                   setParticipantLabel(e.target.value)
                   setIntentKey(null)
                 }}
-                placeholder="e.g. Walk-in desk guest (no phone/ID numbers)"
+                placeholder={pt('e.g. Walk-in desk guest (no phone/ID numbers)')}
                 className={partnerInput}
               />
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                Leave blank to register as &ldquo;Walk-in Participant&rdquo;.
+                {pt('Leave blank to register as “Walk-in Participant”.')}
               </p>
             </div>
 
@@ -384,7 +387,7 @@ export const PartnerWalkInPage: React.FC = () => {
                 disabled={submitting || !selectedService || isAdmissionBlocked}
                 className={partnerBtnPrimaryLg}
               >
-                {submitting ? 'Issuing token…' : 'Issue walk-in token'}
+                {submitting ? pt('Issuing token…') : pt('Issue walk-in token')}
               </button>
             </div>
           </form>

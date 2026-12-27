@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { fetchAdminFacilities, reviewAdminFacility } from '../api/adminDirectory'
@@ -25,6 +26,9 @@ import type { AdminFacility } from '../types/adminDirectory'
 import type { VerificationStatus } from '../types/directory'
 
 export const ControlReviewsPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].control.pages
   const [searchParams, setSearchParams] = useSearchParams()
   const { notify } = useControlToast()
   const devSimulationEnabled = isDevSimulationAllowed()
@@ -136,11 +140,10 @@ export const ControlReviewsPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-            Verification Queue
+            {wc.reviewsTitle}
           </h1>
           <p className="text-[13px] text-[var(--qb-text-muted)] mt-1">
-            Confirm published metadata accuracy against cited sources. Verification never activates
-            partnerships.
+            {wc.reviewsSubtitle}
           </p>
         </div>
 
@@ -161,7 +164,7 @@ export const ControlReviewsPage: React.FC = () => {
                   : 'text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)]'
               }`}
             >
-              Real queue
+              {pt('Real queue')}
             </button>
             <button
               type="button"
@@ -174,7 +177,7 @@ export const ControlReviewsPage: React.FC = () => {
                   : 'text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)]'
               }`}
             >
-              Simulated fixtures (dev)
+              {pt('Simulated fixtures (dev)')}
             </button>
           </div>
         )}
@@ -187,9 +190,10 @@ export const ControlReviewsPage: React.FC = () => {
         >
           <span className="mt-0.5 shrink-0">{CtrlIcon.alert('w-4 h-4')}</span>
           <span>
-            <strong>Development-only preview:</strong> Viewing simulated fixtures isolated from
-            real operational metrics. Simulated records cannot be marked as verified real-world
-            listings or enabled for live queues.
+            <strong>{pt('Development-only preview:')}</strong>{' '}
+            {isHi
+              ? 'वास्तविक आँकड़ों से अलग रखे गए सिम्युलेटेड रिकॉर्ड देखे जा रहे हैं। इन्हें सत्यापित वास्तविक सूची या लाइव कतार में नहीं बदला जा सकता।'
+              : 'Viewing simulated fixtures isolated from real operational metrics. Simulated records cannot be marked as verified real-world listings or enabled for live queues.'}
           </span>
         </div>
       )}

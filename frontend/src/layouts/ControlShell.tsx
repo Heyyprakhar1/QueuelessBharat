@@ -7,6 +7,8 @@ import { CtrlIcon } from '../components/control/ControlPrimitives'
 import { useAppState } from '../context/AppStateContext'
 import { ControlToastProvider } from '../context/ControlToastContext'
 import { useTheme } from '../context/ThemeContext'
+import { WORKSPACE_COPY, useLanguage } from '../i18n'
+import type { Language, WorkspaceCopy } from '../i18n'
 
 const SIDEBAR_STORAGE_KEY = 'qb_control_sidebar_collapsed'
 
@@ -15,44 +17,45 @@ interface BreadcrumbMeta {
   label: string
 }
 
-function getBreadcrumb(pathname: string): BreadcrumbMeta {
+function getBreadcrumb(pathname: string, wc: WorkspaceCopy): BreadcrumbMeta {
+  const { groups, nav } = wc.control
   if (pathname === '/control' || pathname === '/control/overview') {
-    return { group: 'Operations', label: 'Overview' }
+    return { group: groups.operations, label: nav.overview }
   }
   if (pathname.startsWith('/control/partnerships')) {
-    return { group: 'Operations', label: 'Partnerships' }
+    return { group: groups.operations, label: nav.partnerships }
   }
   if (pathname.startsWith('/control/analytics')) {
-    return { group: 'Operations', label: 'Analytics' }
+    return { group: groups.operations, label: nav.analytics }
   }
   if (pathname === '/control/directory/facilities/new') {
-    return { group: 'Directory', label: 'Create Facility' }
+    return { group: groups.directory, label: nav.createFacility }
   }
   if (pathname.startsWith('/control/directory/facilities/')) {
-    return { group: 'Directory', label: 'Facility Detail' }
+    return { group: groups.directory, label: nav.facilityDetail }
   }
   if (pathname.startsWith('/control/directory/facilities')) {
-    return { group: 'Directory', label: 'Facilities' }
+    return { group: groups.directory, label: nav.facilities }
   }
   if (pathname.startsWith('/control/directory/reviews')) {
-    return { group: 'Directory', label: 'Verification Queue' }
+    return { group: groups.directory, label: nav.reviews }
   }
   if (pathname.startsWith('/control/directory/publication')) {
-    return { group: 'Directory', label: 'Publication' }
+    return { group: groups.directory, label: nav.publication }
   }
   if (pathname.startsWith('/control/directory/services')) {
-    return { group: 'Directory', label: 'Services' }
+    return { group: groups.directory, label: nav.services }
   }
   if (pathname.startsWith('/control/team')) {
-    return { group: 'Team', label: 'Staff' }
+    return { group: groups.team, label: nav.staff }
   }
   if (pathname.startsWith('/control/audit-logs')) {
-    return { group: 'Governance', label: 'Audit Logs' }
+    return { group: groups.governance, label: nav.auditLogs }
   }
   if (pathname.startsWith('/control/system-health')) {
-    return { group: 'Governance', label: 'System Health' }
+    return { group: groups.governance, label: nav.systemHealth }
   }
-  return { group: 'Operations', label: 'Control Center' }
+  return { group: groups.operations, label: wc.control.portalName }
 }
 
 /**
@@ -62,6 +65,8 @@ function getBreadcrumb(pathname: string): BreadcrumbMeta {
 export const ControlShell: React.FC = () => {
   const { currentUser, handleLogout } = useAppState()
   const { theme, toggleTheme } = useTheme()
+  const { language, setLanguage } = useLanguage()
+  const wc = WORKSPACE_COPY[language]
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -122,7 +127,7 @@ export const ControlShell: React.FC = () => {
   const isAudit = pathname.startsWith('/control/audit-logs')
   const isHealth = pathname.startsWith('/control/system-health')
 
-  const crumb = getBreadcrumb(pathname)
+  const crumb = getBreadcrumb(pathname, wc)
   const isAdmin = currentUser?.role === 'ADMIN'
 
   if (!isAdmin) {
@@ -130,7 +135,7 @@ export const ControlShell: React.FC = () => {
       <ControlToastProvider>
         <div className="min-h-screen bg-[var(--qb-bg)] text-[var(--qb-text)] flex flex-col transition-colors">
           <a href="#main-content" className="skip-to-main">
-            Skip to main content
+            {wc.common.skipToMain}
           </a>
           <header className="sticky top-0 z-20 h-[52px] px-4 sm:px-6 bg-[var(--qb-bg)]/92 backdrop-blur-md border-b border-[var(--qb-border)] flex items-center justify-between gap-3">
             <Link
@@ -143,7 +148,7 @@ export const ControlShell: React.FC = () => {
                   QueuelessBharat
                 </span>
                 <span className="font-mono-num text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--qb-surface)] border border-[var(--qb-border)] text-[var(--qb-text-muted)] shrink-0">
-                  Control
+                  {wc.control.badge}
                 </span>
               </span>
             </Link>
@@ -152,13 +157,26 @@ export const ControlShell: React.FC = () => {
                 to="/"
                 className="inline-flex items-center px-2.5 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] transition-colors"
               >
-                Citizen Portal
+                {wc.common.citizenPortal}
               </Link>
+              <label htmlFor="language-select" className="sr-only">
+                {wc.common.chooseLanguage}
+              </label>
+              <select
+                id="language-select"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as Language)}
+                aria-label={wc.common.chooseLanguage}
+                className="h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] px-2 text-xs font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                <option value="en">EN</option>
+                <option value="hi">हिं</option>
+              </select>
               <button
                 id="btn-theme-toggle"
                 type="button"
                 onClick={toggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-label={theme === 'dark' ? wc.common.lightMode : wc.common.darkMode}
                 className="w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer transition-colors"
               >
                 {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
@@ -232,7 +250,7 @@ export const ControlShell: React.FC = () => {
     <ControlToastProvider>
       <div className="min-h-screen bg-[var(--qb-bg)] text-[var(--qb-text)] flex transition-colors">
         <a href="#main-content" className="skip-to-main">
-          Skip to main workspace
+          {wc.common.skipToWorkspace}
         </a>
 
         {/* Mobile backdrop */}
@@ -246,7 +264,7 @@ export const ControlShell: React.FC = () => {
 
         {/* Sidebar (desktop collapsible + mobile off-canvas drawer) */}
         <aside
-          aria-label="Control Center sidebar"
+          aria-label={wc.control.sidebarLabel}
           className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-[var(--ctrl-sidebar-bg)] border-r border-[var(--qb-border)] flex flex-col shrink-0 transition-[width,transform] duration-200 ${
             collapsed ? 'lg:w-[60px]' : 'lg:w-[252px]'
           } w-[252px] ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
@@ -266,14 +284,14 @@ export const ControlShell: React.FC = () => {
                   QueuelessBharat
                 </span>
                 <span className="font-mono-num text-[10px] font-medium px-1.5 py-0.5 rounded bg-[var(--qb-surface)] border border-[var(--qb-border)] text-[var(--qb-text-muted)] shrink-0">
-                  Control
+                  {wc.control.badge}
                 </span>
               </span>
             </Link>
           </div>
 
           <nav
-            aria-label="Control Center navigation"
+            aria-label={wc.control.navLabel}
             className={`flex-1 p-2.5 space-y-5 ${
               collapsed ? 'lg:overflow-visible overflow-y-auto' : 'overflow-y-auto'
             }`}
@@ -284,11 +302,11 @@ export const ControlShell: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Operations
+                {wc.control.groups.operations}
               </div>
-              {navLink('/control', 'Overview', CtrlIcon.overview(), isOverview)}
-              {navLink('/control/partnerships', 'Partnerships', CtrlIcon.layers(), isPartnerships)}
-              {navLink('/control/analytics', 'Analytics', CtrlIcon.activity(), isAnalytics)}
+              {navLink('/control', wc.control.nav.overview, CtrlIcon.overview(), isOverview)}
+              {navLink('/control/partnerships', wc.control.nav.partnerships, CtrlIcon.layers(), isPartnerships)}
+              {navLink('/control/analytics', wc.control.nav.analytics, CtrlIcon.activity(), isAnalytics)}
             </div>
 
             <div className="space-y-1">
@@ -297,18 +315,18 @@ export const ControlShell: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Directory
+                {wc.control.groups.directory}
               </div>
-              {navLink('/control/directory/facilities', 'Facilities', CtrlIcon.building(), isFacilities)}
+              {navLink('/control/directory/facilities', wc.control.nav.facilities, CtrlIcon.building(), isFacilities)}
               {navLink(
                 '/control/directory/reviews',
-                'Verification Queue',
+                wc.control.nav.reviews,
                 CtrlIcon.checkSquare(),
                 isReviews,
                 isAdmin ? badges.workload : 0
               )}
-              {navLink('/control/directory/publication', 'Publication', CtrlIcon.globe(), isPublication)}
-              {navLink('/control/directory/services', 'Services', CtrlIcon.layers(), isServices)}
+              {navLink('/control/directory/publication', wc.control.nav.publication, CtrlIcon.globe(), isPublication)}
+              {navLink('/control/directory/services', wc.control.nav.services, CtrlIcon.layers(), isServices)}
             </div>
 
             <div className="space-y-1">
@@ -317,11 +335,11 @@ export const ControlShell: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Team
+                {wc.control.groups.team}
               </div>
               {navLink(
                 '/control/team',
-                'Staff',
+                wc.control.nav.staff,
                 CtrlIcon.users(),
                 isStaff,
                 isAdmin ? badges.pendingStaff : 0
@@ -334,10 +352,10 @@ export const ControlShell: React.FC = () => {
                   collapsed ? 'lg:hidden' : ''
                 }`}
               >
-                Governance
+                {wc.control.groups.governance}
               </div>
-              {navLink('/control/audit-logs', 'Audit Logs', CtrlIcon.fileText(), isAudit)}
-              {navLink('/control/system-health', 'System Health', CtrlIcon.activity(), isHealth)}
+              {navLink('/control/audit-logs', wc.control.nav.auditLogs, CtrlIcon.fileText(), isAudit)}
+              {navLink('/control/system-health', wc.control.nav.systemHealth, CtrlIcon.activity(), isHealth)}
             </div>
           </nav>
 
@@ -359,7 +377,7 @@ export const ControlShell: React.FC = () => {
                         id="auth-user-badge"
                         className="text-[12.5px] font-semibold text-[var(--qb-text)] truncate"
                       >
-                        {currentUser.full_name?.trim() || 'Administrator'}
+                        {currentUser.full_name?.trim() || wc.control.defaultAdminName}
                       </span>
                       <span
                         id="auth-role-badge"
@@ -381,11 +399,11 @@ export const ControlShell: React.FC = () => {
                     await handleLogout()
                     navigate('/')
                   }}
-                  aria-label="Sign out"
+                  aria-label={wc.common.signOut}
                   className="w-full h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                 >
                   {CtrlIcon.logout()}
-                  <span className={collapsed ? 'lg:hidden' : ''}>Sign out</span>
+                  <span className={collapsed ? 'lg:hidden' : ''}>{wc.common.signOut}</span>
                 </button>
               </>
             ) : (
@@ -393,7 +411,7 @@ export const ControlShell: React.FC = () => {
                 to="/auth"
                 className="w-full h-8 rounded-[7px] bg-[var(--qb-accent)] text-[var(--qb-accent-ink)] text-xs font-semibold flex items-center justify-center"
               >
-                Sign in
+                {wc.common.signIn}
               </Link>
             )}
           </div>
@@ -406,7 +424,7 @@ export const ControlShell: React.FC = () => {
               <button
                 type="button"
                 id="btn-control-mobile-menu"
-                aria-label="Open navigation menu"
+                aria-label={wc.common.openMenu}
                 onClick={() => setMobileOpen(true)}
                 className="lg:hidden w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
@@ -415,20 +433,20 @@ export const ControlShell: React.FC = () => {
               <button
                 type="button"
                 id="btn-control-collapse"
-                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={collapsed ? wc.common.expandSidebar : wc.common.collapseSidebar}
+                title={collapsed ? wc.common.expandSidebar : wc.common.collapseSidebar}
                 onClick={toggleCollapsed}
                 className="hidden lg:grid w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
                 {CtrlIcon.sidebar()}
               </button>
 
-              <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--qb-text-muted)] min-w-0 whitespace-nowrap overflow-hidden">
+              <nav aria-label={wc.common.breadcrumbLabel} className="flex items-center gap-1.5 text-[13px] text-[var(--qb-text-muted)] min-w-0 whitespace-nowrap overflow-hidden">
                 <Link
                   to="/control"
                   className="hover:text-[var(--qb-text)] rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                 >
-                  Control Center
+                  {wc.control.portalName}
                 </Link>
                 <span aria-hidden="true" className="opacity-45">/</span>
                 {!isOverview && (
@@ -442,17 +460,30 @@ export const ControlShell: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <label htmlFor="language-select" className="sr-only">
+                {wc.common.chooseLanguage}
+              </label>
+              <select
+                id="language-select"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as Language)}
+                aria-label={wc.common.chooseLanguage}
+                className="h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] px-2 text-xs font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                <option value="en">EN</option>
+                <option value="hi">हिं</option>
+              </select>
               <Link
                 to="/"
                 className="hidden sm:inline-flex items-center px-2.5 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
-                Citizen Portal
+                {wc.common.citizenPortal}
               </Link>
               <button
                 id="btn-theme-toggle"
                 type="button"
                 onClick={toggleTheme}
-                aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-label={theme === 'dark' ? wc.common.lightMode : wc.common.darkMode}
                 className="w-8 h-8 rounded-[7px] border border-[var(--qb-border)] bg-[var(--qb-surface)] grid place-items-center text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
                 {theme === 'dark' ? <SunIcon /> : <MoonIcon />}

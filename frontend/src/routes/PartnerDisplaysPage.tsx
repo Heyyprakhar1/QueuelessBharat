@@ -1,4 +1,5 @@
 import type React from 'react'
+import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import {
@@ -58,6 +59,9 @@ function statusBadge(status: DisplayTokenItem['status']) {
 }
 
 export const PartnerDisplaysPage: React.FC = () => {
+  const { language } = useLanguage()
+  const { pt, isHi } = usePortalText()
+  const wc = WORKSPACE_COPY[language].partner.pages
   const { selectedFacilityId, canManageFacility, scopeLoading } = usePartner()
 
   const [inventory, setInventory] = useState<DisplayTokenInventoryResponse | null>(null)
@@ -288,11 +292,10 @@ export const PartnerDisplaysPage: React.FC = () => {
           {PartnerIcon.lock('w-5 h-5')}
         </div>
         <h1 className="font-display text-[18px] font-semibold text-[var(--qb-text)]">
-          Manager Access Required
+          {pt('Manager Access Required')}
         </h1>
         <p className="text-[13px] text-[var(--qb-text-secondary)] leading-relaxed">
-          Public queue display credentials can only be issued, rotated, or revoked by authorized
-          Facility Managers and Platform Administrators.
+          {pt('Public queue display credentials can only be issued, rotated, or revoked by authorized Facility Managers and Platform Administrators.')}
         </p>
       </PartnerPanel>
     )
@@ -301,7 +304,7 @@ export const PartnerDisplaysPage: React.FC = () => {
   if (!selectedFacilityId) {
     return (
       <PartnerPanel className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-        Select an authorized facility to manage public display screens.
+        {pt('Select an authorized facility to manage public display screens.')}
       </PartnerPanel>
     )
   }
@@ -317,22 +320,23 @@ export const PartnerDisplaysPage: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-[20px] sm:text-[22px] font-semibold tracking-tight text-[var(--qb-text)]">
-              Public Queue Displays
+              {wc.displaysTitle}
             </h1>
             {inventory && (
               <>
                 <PartnerBadge tone={inventory.live_eligible ? 'ok' : 'warn'} dot>
-                  {inventory.live_eligible ? 'Live eligible' : 'Live blocked'}
+                  {inventory.live_eligible ? pt('Live eligible') : isHi ? 'लाइव अवरुद्ध' : 'Live blocked'}
                 </PartnerBadge>
                 {inventory.preview_environment_allowed && inventory.preview_eligible && (
-                  <PartnerBadge tone="warn">Preview available</PartnerBadge>
+                  <PartnerBadge tone="warn">{pt('Preview available')}</PartnerBadge>
                 )}
               </>
             )}
           </div>
           <p className="text-[12.5px] text-[var(--qb-text-secondary)]">
-            Manage dedicated, read-only display links for waiting-room TVs and kiosks. Display
-            credentials show only token codes and counter labels — never personal citizen data.
+            {isHi
+              ? 'प्रतीक्षा कक्ष TV और कियोस्क के लिए केवल पढ़ने योग्य डिस्प्ले लिंक प्रबंधित करें। इन लिंक पर केवल टोकन नंबर और काउंटर नाम दिखते हैं — कोई व्यक्तिगत नागरिक डेटा नहीं।'
+              : 'Manage dedicated, read-only display links for waiting-room TVs and kiosks. Display credentials show only token codes and counter labels — never personal citizen data.'}
           </p>
         </div>
 
@@ -343,7 +347,7 @@ export const PartnerDisplaysPage: React.FC = () => {
           className={partnerBtn}
         >
           {PartnerIcon.refresh('w-3.5 h-3.5')}
-          Refresh
+          {pt('Refresh')}
         </button>
       </div>
 
@@ -478,13 +482,15 @@ export const PartnerDisplaysPage: React.FC = () => {
         <PartnerPanel className="p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
-              Display Eligibility &amp; Quota
+              {pt('Display Eligibility & Quota')}
             </h2>
             <span
               data-testid="displays-quota"
               className="font-mono-num text-[12px] font-semibold text-[var(--qb-text-secondary)]"
             >
-              {inventory.active_count} / {inventory.max_active_tokens} active screens
+              {isHi
+                ? `${inventory.active_count} / ${inventory.max_active_tokens} सक्रिय स्क्रीन`
+                : `${inventory.active_count} / ${inventory.max_active_tokens} active screens`}
             </span>
           </div>
 
@@ -496,7 +502,7 @@ export const PartnerDisplaysPage: React.FC = () => {
             >
               <div className="font-semibold flex items-center gap-1.5">
                 {PartnerIcon.alert('w-4 h-4 shrink-0')}
-                Live public display is currently blocked
+                {isHi ? 'लाइव सार्वजनिक डिस्प्ले अभी अवरुद्ध है' : 'Live public display is currently blocked'}
               </div>
               <ul className="list-disc pl-5 space-y-0.5">
                 {inventory.live_blockers.map((b) => (
@@ -510,9 +516,9 @@ export const PartnerDisplaysPage: React.FC = () => {
             <div className="rounded-[8px] border border-[var(--qb-ok-line)] bg-[var(--qb-ok-bg)] px-3.5 py-2 text-[12px] text-[var(--qb-ok-ink)] flex items-center gap-2">
               {PartnerIcon.check('w-4 h-4 shrink-0')}
               <span>
-                This facility meets active partnership, publication, and directory eligibility
-                requirements for live public displays. Eligibility is revalidated on every screen
-                refresh.
+                {isHi
+                  ? 'यह केंद्र लाइव सार्वजनिक डिस्प्ले के लिए सक्रिय साझेदारी, प्रकाशन और निर्देशिका पात्रता शर्तों को पूरा करता है। हर रिफ्रेश पर पात्रता पुनः जाँची जाती है।'
+                  : 'This facility meets active partnership, publication, and directory eligibility requirements for live public displays. Eligibility is revalidated on every screen refresh.'}
               </span>
             </div>
           )}
@@ -524,11 +530,12 @@ export const PartnerDisplaysPage: React.FC = () => {
         <PartnerPanel className="p-4 sm:p-5 space-y-4">
           <div>
             <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
-              Create Screen Credential
+              {pt('Create Screen Credential')}
             </h2>
             <p className="text-[12px] text-[var(--qb-text-muted)]">
-              Issue a dedicated link for one lobby screen or kiosk. Default expiration is{' '}
-              {inventory.default_expiry_days} days (maximum {inventory.max_expiry_days} days).
+              {isHi
+                ? `एक लॉबी स्क्रीन या कियोस्क के लिए अलग लिंक बनाएँ। डिफ़ॉल्ट वैधता ${inventory.default_expiry_days} दिन (अधिकतम ${inventory.max_expiry_days} दिन)।`
+                : `Issue a dedicated link for one lobby screen or kiosk. Default expiration is ${inventory.default_expiry_days} days (maximum ${inventory.max_expiry_days} days).`}
             </p>
           </div>
 

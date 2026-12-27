@@ -157,7 +157,6 @@ export const Header: React.FC<HeaderProps> = ({ portalLabel }) => {
             >
               <option value="en">EN</option>
               <option value="hi">HI • हिन्दी</option>
-              <option value="mr">MR • मराठी</option>
             </select>
           </div>
 
