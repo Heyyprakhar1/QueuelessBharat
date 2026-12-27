@@ -185,7 +185,9 @@ test.describe('Operator Desk Visibility & Token Lifecycle Regression Suite', () 
     await expect(page.locator('#auth-role-badge')).toHaveText('OPERATOR')
 
     // Operator Desk displays assigned service
-    await expect(page.getByRole('strong')).toContainText('Admissions & Merit List Verification')
+    await expect(
+      page.locator('strong', { hasText: 'Admissions & Merit List Verification' })
+    ).toBeVisible()
 
     // Verify waiting tokens are visible in Operator Desk list (includes the newly issued citizen token)
     const waitingQueueList = page.locator('#operator-waiting-queue-list')
