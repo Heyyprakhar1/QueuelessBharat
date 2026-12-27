@@ -101,7 +101,10 @@ jobs:
       - name: Backend SAST (Bandit)
         run: |
           cd backend
-          uvx bandit -r app -ll -q
+          # Pinned Bandit release (PyPI 2026-02-25, requires-python >=3.10,
+          # wheel sha256: f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e).
+          # Transitive deps (PyYAML, stevedore, rich) are resolved by uvx at runtime.
+          uvx --python 3.12 bandit==1.9.4 -r app -ll -q
 
       - name: Setup Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -282,7 +285,7 @@ jobs:
           AUTH_SECRET_KEY: test-secret-key-at-least-32-characters-for-ci-tests!
           ALLOWED_ORIGINS: '["http://localhost:5173", "http://127.0.0.1:5173"]'
           # Functional browser E2E runs are isolated from rate-limit quotas so repeated
-          # logins across all 83 tests do not exhaust per-IP windows. Real Valkey HTTP 429
+          # logins across all 94 tests do not exhaust per-IP windows. Real Valkey HTTP 429
           # and 503 fail-closed enforcement is verified in the backend-tests job above.
           RATE_LIMIT_ENABLED: "false"
         run: |
@@ -387,7 +390,21 @@ jobs:
             exit 1
           fi
 
-      - name: Run Trivy Vulnerability Scanner on Backend Image
+      # No registry push/release/deploy job exists in this workflow (`load: true` is local only).
+      # Any future release/publish job MUST declare:
+      #   needs: [static-validation, security-scans, backend-tests, browser-e2e-tests, docker-build-and-scan]
+      # Full visibility pass: print ALL HIGH/CRITICAL findings (including unfixed) so nothing
+      # is silently hidden. Unfixed CVEs require explicit, documented, time-bound review.
+      - name: Report ALL HIGH/CRITICAL Backend Image Findings (including unfixed)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+            --format table \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            queless-backend:${{ steps.vars.outputs.short_sha }}
+
+      - name: Gate Fixable HIGH/CRITICAL Vulnerabilities on Backend Image
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
@@ -397,7 +414,16 @@ jobs:
             --exit-code 1 \
             queless-backend:${{ steps.vars.outputs.short_sha }}
 
-      - name: Run Trivy Vulnerability Scanner on Frontend Image
+      - name: Report ALL HIGH/CRITICAL Frontend Image Findings (including unfixed)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
+            --format table \
+            --severity HIGH,CRITICAL \
+            --exit-code 0 \
+            queless-frontend:${{ steps.vars.outputs.short_sha }}
+
+      - name: Gate Fixable HIGH/CRITICAL Vulnerabilities on Frontend Image
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image \
