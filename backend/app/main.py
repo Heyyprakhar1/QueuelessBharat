@@ -377,9 +377,10 @@ class SecurityHeadersMiddleware:
             and is_trusted_proxy(direct_ip, current_settings.TRUSTED_PROXIES)
             and forwarded_proto == "https"
         )
-        emit_hsts = current_settings.ENABLE_HSTS or (
-            current_settings.ENVIRONMENT in ("production", "staging")
-            and (scheme == "https" or is_trusted_https)
+        is_verified_https = scheme == "https" or is_trusted_https
+        emit_hsts = is_verified_https and (
+            current_settings.ENABLE_HSTS
+            or current_settings.ENVIRONMENT in ("production", "staging")
         )
         req_path = str(scope.get("path", ""))
         api_prefix = current_settings.API_V1_STR.rstrip("/")

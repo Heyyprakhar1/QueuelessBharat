@@ -460,9 +460,154 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Nginx Security Header Ownership & Anti-Duplication
+        run: |
+          set -euo pipefail
+          NET_NAME="ci-nginx-hdr-net"
+          trap 'docker rm -f ci-ngx-fe ci-ngx-be >/dev/null 2>&1 || true; docker network rm "${NET_NAME}" >/dev/null 2>&1 || true' EXIT
+          docker network create "${NET_NAME}" >/dev/null
+          docker run -d --rm --name ci-ngx-be --network "${NET_NAME}" --network-alias backend \
+            python:3.12-slim \
+            python -c "
+          import http.server, json
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def _send(self, code, body, no_store=False):
+                  self.send_response(code)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('X-Content-Type-Options', 'nosniff')
+                  self.send_header('X-Frame-Options', 'DENY')
+                  self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+                  self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+                  self.send_header('Content-Security-Policy', \"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none';\")
+                  if no_store:
+                      self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+                  raw = json.dumps(body).encode()
+                  self.send_header('Content-Length', str(len(raw)))
+                  self.end_headers()
+                  self.wfile.write(raw)
+              def do_GET(self):
+                  if self.path in ('/api/v1/health', '/health'):
+                      self._send(200, {'status': 'ok'})
+                  elif self.path == '/api/v1/auth/csrf':
+                      self._send(200, {'csrf_token': 'stub'}, no_store=True)
+                  elif self.path.startswith('/api/v1/display/board'):
+                      self._send(401, {'detail': 'Unauthorized'}, no_store=True)
+                  else:
+                      self._send(404, {'detail': 'Not Found'})
+          http.server.HTTPServer(('0.0.0.0', 8000), H).serve_forever()
+          " >/dev/null
+          docker run -d --rm --name ci-ngx-fe --network "${NET_NAME}" \
+            -p 127.0.0.1:18080:8080 \
+            queless-frontend:${{ steps.vars.outputs.short_sha }} >/dev/null
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1 \
+               && curl -fsS http://127.0.0.1:18080/api/v1/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          python3 scripts/verify_nginx_security_headers.py http://127.0.0.1:18080
+          # Confirm Nginx preserves exact 502/504 status with strict JSON API CSP/no-store when upstream is down.
+          docker stop ci-ngx-be >/dev/null
+          python3 -c "
+          import http.client
+          c = http.client.HTTPConnection('127.0.0.1', 18080, timeout=10)
+          c.request('GET', '/api/v1/health', headers={'X-Forwarded-Proto': 'https'})
+          r = c.getresponse(); r.read()
+          assert r.status in (502, 504), r.status
+          csps = [v for k, v in r.getheaders() if k.lower() == 'content-security-policy']
+          assert len(csps) == 1 and \"default-src 'none'\" in csps[0], csps
+          assert any(k.lower() == 'cache-control' and 'no-store' in v for k, v in r.getheaders())
+          assert not any(k.lower() == 'strict-transport-security' and v for k, v in r.getheaders())
+          print(f'NGINX_UPSTREAM_DOWN_{r.status}_SEMANTICS_OK')
+          "
+
+      - name: Verify Full-Stack Nginx + FastAPI + PG + Valkey Security Integration
+        run: |
+          set -euo pipefail
+          NET_NAME="ci-fullstack-sec-net"
+          trap 'docker rm -f ci-fs-fe ci-fs-be ci-fs-pg ci-fs-vk >/dev/null 2>&1 || true; docker network rm "${NET_NAME}" >/dev/null 2>&1 || true' EXIT
+          docker network create "${NET_NAME}" >/dev/null
+          PG_PW="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          AUTH_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          docker run -d --rm --name ci-fs-pg --network "${NET_NAME}" \
+            -e POSTGRES_DB=queless_test -e POSTGRES_USER=queless_user -e POSTGRES_PASSWORD="${PG_PW}" \
+            postgres:16-alpine >/dev/null
+          docker run -d --rm --name ci-fs-vk --network "${NET_NAME}" valkey/valkey:8.1-alpine >/dev/null
+          for i in $(seq 1 40); do
+            if docker exec ci-fs-pg pg_isready -U queless_user -d queless_test >/dev/null 2>&1 \
+               && docker exec ci-fs-vk valkey-cli ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          docker run -d --rm --name ci-fs-be --network "${NET_NAME}" --network-alias backend \
+            -e ENVIRONMENT=development \
+            -e RUN_MIGRATIONS=true \
+            -e SEED_DATA=false \
+            -e POSTGRES_SERVER=ci-fs-pg \
+            -e POSTGRES_PORT=5432 \
+            -e POSTGRES_DB=queless_test \
+            -e POSTGRES_USER=queless_user \
+            -e POSTGRES_PASSWORD="${PG_PW}" \
+            -e AUTH_SECRET_KEY="${AUTH_KEY}" \
+            -e ALLOWED_ORIGINS='["http://127.0.0.1:18081"]' \
+            -e AUTH_COOKIE_SECURE=false \
+            -e TRUST_PROXY_HEADERS=false \
+            -e RATE_LIMIT_ENABLED=true \
+            -e RATE_LIMIT_BACKEND=valkey \
+            -e VALKEY_URL=valkey://ci-fs-vk:6379/0 \
+            -e RATE_LIMIT_FAIL_CLOSED_PUBLIC=true \
+            queless-backend:${{ steps.vars.outputs.short_sha }} >/dev/null
+          docker run -d --rm --name ci-fs-fe --network "${NET_NAME}" \
+            -p 127.0.0.1:18081:8080 \
+            queless-frontend:${{ steps.vars.outputs.short_sha }} >/dev/null
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18081/healthz >/dev/null 2>&1 \
+               && curl -fsS http://127.0.0.1:18081/api/v1/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          python3 scripts/verify_nginx_security_headers.py http://127.0.0.1:18081
+          python3 -c "
+          import http.client, json, subprocess
+          def post_login(xfp_ip):
+              c = http.client.HTTPConnection('127.0.0.1', 18081, timeout=10)
+              body = json.dumps({'email': 'ci-rl@example.org', 'password': 'WrongPassword!123'}).encode()
+              c.request('POST', '/api/v1/auth/login', body=body, headers={'Content-Type': 'application/json', 'X-Forwarded-For': xfp_ip, 'X-Forwarded-Proto': 'https'})
+              r = c.getresponse(); r.read()
+              return r.status, [(k.lower(), v) for k, v in r.getheaders()]
+          got_429 = False
+          for i in range(15):
+              st, hdrs = post_login(f'198.51.100.{i + 1}')
+              assert not any(k == 'strict-transport-security' and v for k, v in hdrs)
+              if st == 429:
+                  assert any(k == 'retry-after' for k, v in hdrs)
+                  assert any(k == 'cache-control' and 'no-store' in v for k, v in hdrs)
+                  got_429 = True
+                  break
+          assert got_429, 'Expected HTTP 429 under Valkey rate limiting'
+          subprocess.run(['docker', 'pause', 'ci-fs-vk'], check=True)
+          try:
+              c = http.client.HTTPConnection('127.0.0.1', 18081, timeout=10)
+              c.request('GET', '/api/v1/display/board', headers={'X-Display-Token': 'invalid', 'X-Forwarded-Proto': 'https'})
+              r = c.getresponse(); r.read()
+              hdrs = [(k.lower(), v) for k, v in r.getheaders()]
+              assert r.status == 503, f'Expected 503 when Valkey paused, got {r.status}'
+              csps = [v for k, v in hdrs if k == 'content-security-policy']
+              assert len(csps) == 1 and \"default-src 'none'\" in csps[0], csps
+              assert any(k == 'cache-control' and 'no-store' in v for k, v in hdrs)
+              assert not any(k == 'strict-transport-security' and v for k, v in hdrs)
+          finally:
+              subprocess.run(['docker', 'unpause', 'ci-fs-vk'], check=True)
+          print('FULLSTACK_SECURITY_INTEGRATION_OK')
+          "
+
       # No registry push/release/deploy job exists in this workflow (`load: true` is local only).
       # Any future release/publish job MUST declare:
-      #   needs: [static-validation, security-scans, backend-tests, browser-e2e-tests, docker-build-and-scan]
+      #   needs: [static-validation, security-gate, backend-tests, browser-e2e-tests, docker-build-and-scan]
       # Full visibility pass: print ALL HIGH/CRITICAL findings (including unfixed) so nothing
       # is silently hidden. Unfixed CVEs require explicit, documented, time-bound review.
       - name: Report ALL HIGH/CRITICAL Backend Image Findings (including unfixed)

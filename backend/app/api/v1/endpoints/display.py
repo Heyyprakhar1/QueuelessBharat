@@ -131,7 +131,11 @@ async def rotate_facility_display_token(
     current_user: Annotated[User, Depends(get_current_operator)],
     data: DisplayTokenRotateRequest | None = None,
 ) -> DisplayTokenSecretResponse:
-    """Atomically revoke an active display credential and issue a replacement ONCE."""
+    """Atomically revoke an active display credential and issue a replacement ONCE.
+
+    Rotation creates a new credential with a distinct ``credential.id``; callers must
+    pass the returned replacement ID to revoke the newly issued screen credential.
+    """
     await AccessScopeService(db).require_facility_manager(current_user, facility_id)
     await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     _apply_no_store(response)
@@ -156,7 +160,11 @@ async def revoke_facility_display_token(
     current_user: Annotated[User, Depends(get_current_operator)],
     data: DisplayTokenRevokeRequest | None = None,
 ) -> DisplayTokenItemResponse:
-    """Revoke a facility display credential immediately."""
+    """Revoke a facility display credential immediately.
+
+    Idempotent on already-revoked or pre-rotation IDs: revoking an old rotated ID does
+    not revoke its replacement credential.
+    """
     await AccessScopeService(db).require_facility_manager(current_user, facility_id)
     await enforce_authenticated_rate_limit(current_user.id, rate_limit_operations_mutation)
     _apply_no_store(response)

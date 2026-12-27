@@ -29,6 +29,7 @@ Never present seeded values as live, real-time, or actual queue measurements.
 """
 
 import asyncio
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1771,9 +1772,12 @@ async def seed() -> None:
         admin_stmt = select(User).where(User.email == "admin@queless.gov.in")
         admin = (await session.execute(admin_stmt)).scalars().first()
         if not admin:
+            admin_seed_password = (os.getenv("SEED_ADMIN_PASSWORD") or "").strip() or (
+                "queuelessbharat"
+            )
             admin = User(
                 email="admin@queless.gov.in",
-                hashed_password=get_password_hash("queuelessbharat"),
+                hashed_password=get_password_hash(admin_seed_password),
                 full_name="System Administrator",
                 role=UserRole.ADMIN,
                 is_active=True,

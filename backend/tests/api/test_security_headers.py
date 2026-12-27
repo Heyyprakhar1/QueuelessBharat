@@ -45,13 +45,20 @@ async def test_hsts_absent_in_development_http(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_hsts_emitted_when_explicitly_enabled(monkeypatch):
-    """HSTS is emitted when ENABLE_HSTS is explicitly configured True."""
+    """ENABLE_HSTS only emits HSTS over verified HTTPS, never over unverified plain HTTP."""
     settings = get_settings()
     monkeypatch.setattr(settings, "ENABLE_HSTS", True)
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", False)
 
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/health")
+    async with AsyncClient(transport=transport, base_url="http://test") as http_client:
+        plain_resp = await http_client.get("/health")
+        assert "Strict-Transport-Security" not in plain_resp.headers
+        spoof_resp = await http_client.get("/health", headers={"X-Forwarded-Proto": "https"})
+        assert "Strict-Transport-Security" not in spoof_resp.headers
+
+    async with AsyncClient(transport=transport, base_url="https://test") as https_client:
+        response = await https_client.get("/health")
         hsts = response.headers.get("Strict-Transport-Security")
         assert hsts is not None
         assert "max-age=31536000" in hsts
