@@ -77,7 +77,7 @@ def temp_pg_url():
 
 
 def test_phase_2d_fresh_upgrade_and_constraints(temp_pg_url: str) -> None:
-    res = _run_alembic(temp_pg_url, "upgrade", "head")
+    res = _run_alembic(temp_pg_url, "upgrade", PHASE_2D_REV)
     assert res.returncode == 0, res.stderr
 
     engine = create_engine(temp_pg_url)

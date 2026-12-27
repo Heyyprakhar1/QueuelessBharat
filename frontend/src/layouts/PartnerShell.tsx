@@ -36,6 +36,12 @@ function getBreadcrumb(pathname: string): BreadcrumbMeta {
   if (pathname.startsWith('/partner/staff')) {
     return { group: 'Facility', label: 'Staff' }
   }
+  if (pathname.startsWith('/partner/reports')) {
+    return { group: 'Insights', label: 'Reports' }
+  }
+  if (pathname.startsWith('/partner/displays')) {
+    return { group: 'Configuration', label: 'Displays' }
+  }
   if (pathname.startsWith('/partner/settings')) {
     return { group: 'Configuration', label: 'Settings' }
   }
@@ -177,6 +183,8 @@ const PartnerShellInner: React.FC = () => {
   const isCounters = pathname.startsWith('/partner/counters')
   const isServices = pathname.startsWith('/partner/services')
   const isStaff = pathname.startsWith('/partner/staff')
+  const isReports = pathname.startsWith('/partner/reports')
+  const isDisplays = pathname.startsWith('/partner/displays')
   const isSettings = pathname.startsWith('/partner/settings')
 
   const initials = (currentUser?.full_name || currentUser?.email || 'OP')
@@ -322,8 +330,22 @@ const PartnerShellInner: React.FC = () => {
                     collapsed ? 'lg:hidden' : ''
                   }`}
                 >
+                  Insights
+                </div>
+                {navLink('/partner/reports', 'Reports', PartnerIcon.reports(), isReports)}
+              </div>
+            )}
+
+            {canManageFacility && (
+              <div className="space-y-1">
+                <div
+                  className={`px-2.5 pb-1 text-[10.5px] font-semibold tracking-[0.03em] text-[var(--qb-text-muted)] ${
+                    collapsed ? 'lg:hidden' : ''
+                  }`}
+                >
                   Configuration
                 </div>
+                {navLink('/partner/displays', 'Displays', PartnerIcon.tv(), isDisplays)}
                 {navLink('/partner/settings', 'Settings', PartnerIcon.settings(), isSettings)}
               </div>
             )}
@@ -443,9 +465,9 @@ const PartnerShellInner: React.FC = () => {
               </nav>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
               {facilityOptions.length > 1 && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
                   <label htmlFor="partner-facility-select" className="sr-only">
                     Active facility context
                   </label>
@@ -453,7 +475,7 @@ const PartnerShellInner: React.FC = () => {
                     id="partner-facility-select"
                     value={selectedFacilityId}
                     onChange={(e) => setSelectedFacilityId(e.target.value)}
-                    className={`${partnerSelect} h-8 max-w-[220px]`}
+                    className={`${partnerSelect} h-8 w-full sm:w-auto sm:max-w-[220px] min-w-0`}
                   >
                     {facilityOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>

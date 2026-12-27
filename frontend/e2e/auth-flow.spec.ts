@@ -1149,9 +1149,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     const inFlightCitizenReq = page.evaluate(async () => {
       const mod = await import('/src/api/auth.ts')
       return mod
-        .authenticatedFetch(
-          `${window.location.origin.includes('5173') ? 'http://localhost:8001' : ''}/api/v1/services/00000000-0000-0000-0000-000000000777/queue-status`
-        )
+        .authenticatedFetch('/api/v1/services/00000000-0000-0000-0000-000000000777/queue-status')
         .then((r) => r.status)
     })
     await citizenPollStarted

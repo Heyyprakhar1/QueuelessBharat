@@ -427,6 +427,27 @@ export const PartnerIcon = {
       <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
     </svg>
   ),
+  reports: (cls?: string) => (
+    <svg {...iconProps(cls)}>
+      <path d="M4 19h16" />
+      <rect x="6" y="10" width="3" height="6" rx="0.5" />
+      <rect x="11" y="6" width="3" height="10" rx="0.5" />
+      <rect x="16" y="12" width="3" height="4" rx="0.5" />
+    </svg>
+  ),
+  download: (cls?: string) => (
+    <svg {...iconProps(cls)}>
+      <path d="M12 4v11" />
+      <polyline points="8 11 12 15 16 11" />
+      <path d="M4 19h16" />
+    </svg>
+  ),
+  info: (cls?: string) => (
+    <svg {...iconProps(cls)}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4M12 8h.01" />
+    </svg>
+  ),
   menu: (cls?: string) => (
     <svg {...iconProps(cls)}>
       <line x1="3" y1="6" x2="21" y2="6" />
@@ -490,6 +511,20 @@ export const PartnerIcon = {
   shield: (cls?: string) => (
     <svg {...iconProps(cls)}>
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+    </svg>
+  ),
+  copy: (cls?: string) => (
+    <svg {...iconProps(cls)}>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  ),
+  tv: (cls?: string) => (
+    <svg {...iconProps(cls)}>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <line x1="8" y1="21" x2="16" y2="21" />
+      <line x1="12" y1="17" x2="12" y2="21" />
+      <path d="M7 10h4M13 10h4M7 13h6" />
     </svg>
   ),
 }

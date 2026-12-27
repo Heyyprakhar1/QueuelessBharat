@@ -79,6 +79,7 @@ async def clean_database(request: pytest.FixtureRequest) -> AsyncGenerator[None,
         await session.execute(
             text(
                 "TRUNCATE TABLE directory_audit_logs, partnership_applications, "
+                "facility_display_tokens, "
                 "counter_assignments, facility_memberships, "
                 "auth_refresh_tokens, auth_sessions, queue_idempotency_keys, "
                 "daily_token_sequences, users, user_identities, locations, services, "

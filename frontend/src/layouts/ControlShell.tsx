@@ -22,6 +22,9 @@ function getBreadcrumb(pathname: string): BreadcrumbMeta {
   if (pathname.startsWith('/control/partnerships')) {
     return { group: 'Operations', label: 'Partnerships' }
   }
+  if (pathname.startsWith('/control/analytics')) {
+    return { group: 'Operations', label: 'Analytics' }
+  }
   if (pathname === '/control/directory/facilities/new') {
     return { group: 'Directory', label: 'Create Facility' }
   }
@@ -110,6 +113,7 @@ export const ControlShell: React.FC = () => {
   const pathname = location.pathname
   const isOverview = pathname === '/control' || pathname === '/control/overview'
   const isPartnerships = pathname.startsWith('/control/partnerships')
+  const isAnalytics = pathname.startsWith('/control/analytics')
   const isFacilities = pathname.startsWith('/control/directory/facilities')
   const isReviews = pathname.startsWith('/control/directory/reviews')
   const isPublication = pathname.startsWith('/control/directory/publication')
@@ -284,6 +288,7 @@ export const ControlShell: React.FC = () => {
               </div>
               {navLink('/control', 'Overview', CtrlIcon.overview(), isOverview)}
               {navLink('/control/partnerships', 'Partnerships', CtrlIcon.layers(), isPartnerships)}
+              {navLink('/control/analytics', 'Analytics', CtrlIcon.activity(), isAnalytics)}
             </div>
 
             <div className="space-y-1">

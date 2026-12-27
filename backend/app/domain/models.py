@@ -500,6 +500,23 @@ class QueueSession(Base):
         ),
         Index("ix_queue_sessions_service_status", "service_id", "status"),
         Index(
+            "ix_queue_sessions_service_completed_at",
+            "service_id",
+            "completed_at",
+            postgresql_where=text("completed_at IS NOT NULL"),
+        ),
+        Index("ix_queue_sessions_service_checked_in_at", "service_id", "checked_in_at"),
+        Index(
+            "ix_queue_sessions_completed_at",
+            "completed_at",
+            postgresql_where=text("completed_at IS NOT NULL"),
+        ),
+        Index(
+            "ix_queue_sessions_issued_date",
+            "issued_date",
+            postgresql_where=text("issued_date IS NOT NULL"),
+        ),
+        Index(
             "uq_queue_sessions_service_date_token",
             "service_id",
             "issued_date",
@@ -587,6 +604,7 @@ class QueueEvent(Base):
         ),
         Index("ix_queue_events_session_time", "queue_session_id", "event_time"),
         Index("ix_queue_events_service_time", "service_id", "event_time"),
+        Index("ix_queue_events_service_type_time", "service_id", "event_type", "event_time"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -764,7 +782,7 @@ class DirectoryAuditLog(Base):
         CheckConstraint(
             "entity_type IN ('facility', 'service', 'facility_membership', "
             "'counter_assignment', 'counter', 'partnership_application', "
-            "'partnership_status', 'operational_settings')",
+            "'partnership_status', 'operational_settings', 'display_token')",
             name="chk_directory_audit_entity_type",
         ),
         Index("ix_directory_audit_entity_time", "entity_type", "entity_id", "created_at"),
@@ -946,3 +964,52 @@ class PartnershipApplication(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class FacilityDisplayToken(Base):
+    """Hashed, revocable, facility-scoped credential for read-only public queue displays."""
+
+    __tablename__ = "facility_display_tokens"
+    __table_args__ = (
+        CheckConstraint("mode IN ('live', 'preview')", name="chk_fdt_mode"),
+        CheckConstraint("char_length(btrim(label)) >= 1", name="chk_fdt_label_nonempty"),
+        CheckConstraint("char_length(token_hash) = 64", name="chk_fdt_token_hash_len"),
+        CheckConstraint("expires_at > created_at", name="chk_fdt_expiry_after_created"),
+        CheckConstraint(
+            "expires_at <= created_at + interval '30 days'",
+            name="chk_fdt_expiry_max_30d",
+        ),
+        UniqueConstraint("token_hash", name="uq_facility_display_tokens_hash"),
+        Index(
+            "ix_facility_display_tokens_location_active",
+            "location_id",
+            "revoked_at",
+            "expires_at",
+        ),
+        Index("ix_facility_display_tokens_expires_at", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("locations.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    allowed_service_ids: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    rotated_from_token_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("facility_display_tokens.id", ondelete="SET NULL"), nullable=True
+    )
+    revoked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

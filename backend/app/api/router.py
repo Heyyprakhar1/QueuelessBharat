@@ -6,12 +6,14 @@ from app.api.v1.endpoints import (
     auth,
     counters,
     directory,
+    display,
     health,
     locations,
     operations,
     partnerships,
     planner,
     queue,
+    reports,
     services,
     tenancy,
 )
@@ -30,6 +32,10 @@ api_router.include_router(counters.router, tags=["Counters"])
 api_router.include_router(tenancy.router, tags=["Facility Tenancy"])
 api_router.include_router(partnerships.router, tags=["Partner Onboarding (Admin)"])
 api_router.include_router(operations.router, tags=["Partner Operations"])
+api_router.include_router(reports.facility_reports_router, tags=["Operational Reports"])
+api_router.include_router(reports.admin_analytics_router, tags=["Platform Analytics (Admin)"])
+api_router.include_router(display.manage_router, tags=["Display Credentials"])
+api_router.include_router(display.public_router, tags=["Public Queue Display"])
 api_router.include_router(queue.router, tags=["Queue"])
 
 # Admin router alias for /admin/users

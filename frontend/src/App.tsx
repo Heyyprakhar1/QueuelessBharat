@@ -26,9 +26,13 @@ const PartnerCountersPage = lazy(() => import('./routes/PartnerCountersPage'))
 const PartnerServicesPage = lazy(() => import('./routes/PartnerServicesPage'))
 const PartnerStaffPage = lazy(() => import('./routes/PartnerStaffPage'))
 const PartnerSettingsPage = lazy(() => import('./routes/PartnerSettingsPage'))
+const PartnerReportsPage = lazy(() => import('./routes/PartnerReportsPage'))
+const PartnerDisplaysPage = lazy(() => import('./routes/PartnerDisplaysPage'))
+const DisplayBoardPage = lazy(() => import('./routes/DisplayBoardPage'))
 const PartnerDeskPage = lazy(() => import('./routes/PartnerDeskPage'))
 const ControlOverviewPage = lazy(() => import('./routes/ControlOverviewPage'))
 const ControlPartnershipsPage = lazy(() => import('./routes/ControlPartnershipsPage'))
+const ControlAnalyticsPage = lazy(() => import('./routes/ControlAnalyticsPage'))
 const ControlFacilitiesPage = lazy(() => import('./routes/ControlFacilitiesPage'))
 const ControlFacilityCreatePage = lazy(() => import('./routes/ControlFacilityCreatePage'))
 const ControlFacilityDetailPage = lazy(() => import('./routes/ControlFacilityDetailPage'))
@@ -74,6 +78,16 @@ export default function App() {
       <LegacyRedirectHandler />
 
       <Routes>
+        {/* Standalone Public Queue Display — zero portal navigation */}
+        <Route
+          path="display"
+          element={
+            <PortalSuspense>
+              <DisplayBoardPage />
+            </PortalSuspense>
+          }
+        />
+
         {/* Citizen Portal (Hybrid Civic Path + Refined Wayfinder) */}
         <Route element={<CitizenShell />}>
           <Route index element={<CitizenHomePage />} />
@@ -170,6 +184,26 @@ export default function App() {
             }
           />
           <Route
+            path="reports"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerReportsPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="displays"
+            element={
+              <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
+                <PortalSuspense>
+                  <PartnerDisplaysPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
             path="settings"
             element={
               <RequireRole allowedRoles={['OPERATOR', 'ADMIN']} scope="operator">
@@ -210,6 +244,16 @@ export default function App() {
               <RequireRole allowedRoles={['ADMIN']} scope="admin">
                 <PortalSuspense>
                   <ControlPartnershipsPage />
+                </PortalSuspense>
+              </RequireRole>
+            }
+          />
+          <Route
+            path="analytics"
+            element={
+              <RequireRole allowedRoles={['ADMIN']} scope="admin">
+                <PortalSuspense>
+                  <ControlAnalyticsPage />
                 </PortalSuspense>
               </RequireRole>
             }

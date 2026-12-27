@@ -132,6 +132,22 @@ class Settings(BaseSettings):
     RATE_LIMIT_VISIT_PLAN_WINDOW: int = 60
     RATE_LIMIT_OBSERVATION_MAX: int = 15
     RATE_LIMIT_OBSERVATION_WINDOW: int = 60
+    RATE_LIMIT_REPORTS_READ_MAX: int = 30
+    RATE_LIMIT_REPORTS_READ_WINDOW: int = 60
+    RATE_LIMIT_REPORTS_EXPORT_MAX: int = 10
+    RATE_LIMIT_REPORTS_EXPORT_WINDOW: int = 60
+    RATE_LIMIT_ADMIN_ANALYTICS_MAX: int = 30
+    RATE_LIMIT_ADMIN_ANALYTICS_WINDOW: int = 60
+    RATE_LIMIT_DISPLAY_IP_MAX: int = 240
+    RATE_LIMIT_DISPLAY_IP_WINDOW: int = 60
+    RATE_LIMIT_DISPLAY_INVALID_IP_MAX: int = 30
+    RATE_LIMIT_DISPLAY_INVALID_IP_WINDOW: int = 60
+    RATE_LIMIT_DISPLAY_TOKEN_MAX: int = 30
+    RATE_LIMIT_DISPLAY_TOKEN_WINDOW: int = 60
+
+    # Trusted application origin for generated public display URLs
+    # (never derived from arbitrary Host / X-Forwarded-Host headers)
+    DISPLAY_BASE_URL: str | None = None
 
     # Civic Directory (city-independent; no hardcoded pilot city)
     DIRECTORY_PUBLIC_CITIES: Annotated[list[str], BeforeValidator(_parse_string_list)] = []
@@ -259,6 +275,18 @@ class Settings(BaseSettings):
             self.RATE_LIMIT_VISIT_PLAN_WINDOW,
             self.RATE_LIMIT_OBSERVATION_MAX,
             self.RATE_LIMIT_OBSERVATION_WINDOW,
+            self.RATE_LIMIT_REPORTS_READ_MAX,
+            self.RATE_LIMIT_REPORTS_READ_WINDOW,
+            self.RATE_LIMIT_REPORTS_EXPORT_MAX,
+            self.RATE_LIMIT_REPORTS_EXPORT_WINDOW,
+            self.RATE_LIMIT_ADMIN_ANALYTICS_MAX,
+            self.RATE_LIMIT_ADMIN_ANALYTICS_WINDOW,
+            self.RATE_LIMIT_DISPLAY_IP_MAX,
+            self.RATE_LIMIT_DISPLAY_IP_WINDOW,
+            self.RATE_LIMIT_DISPLAY_INVALID_IP_MAX,
+            self.RATE_LIMIT_DISPLAY_INVALID_IP_WINDOW,
+            self.RATE_LIMIT_DISPLAY_TOKEN_MAX,
+            self.RATE_LIMIT_DISPLAY_TOKEN_WINDOW,
         )
         if any(val < 1 for val in rate_limit_values):
             raise ValueError("All rate limit counts and window seconds must be >= 1.")
@@ -286,6 +314,44 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TRUST_PROXY_HEADERS=True requires at least one entry in TRUSTED_PROXIES."
             )
+
+        # 2b. Validate optional DISPLAY_BASE_URL (clean origin only; HTTPS required in prod/staging)
+        if self.DISPLAY_BASE_URL is not None:
+            raw_display_url = self.DISPLAY_BASE_URL.strip()
+            if not raw_display_url:
+                self.DISPLAY_BASE_URL = None
+            else:
+                if "*" in raw_display_url:
+                    raise ValueError("DISPLAY_BASE_URL cannot contain wildcards.")
+                parsed_display = urlparse(raw_display_url)
+                if parsed_display.scheme not in {"http", "https"} or not parsed_display.netloc:
+                    raise ValueError(
+                        "DISPLAY_BASE_URL must be an explicit http:// or https:// origin."
+                    )
+                if (
+                    parsed_display.path not in ("", "/")
+                    or parsed_display.query
+                    or parsed_display.fragment
+                ):
+                    raise ValueError(
+                        "DISPLAY_BASE_URL must not contain path, query, or fragment components."
+                    )
+                if parsed_display.username or parsed_display.password:
+                    raise ValueError("DISPLAY_BASE_URL must not contain embedded credentials.")
+                if self.ENVIRONMENT in ("production", "staging"):
+                    if parsed_display.scheme != "https":
+                        raise ValueError(
+                            f"DISPLAY_BASE_URL must use https:// in {self.ENVIRONMENT} environment."
+                        )
+                    disp_host = (parsed_display.hostname or "").lower()
+                    if disp_host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or (
+                        disp_host.endswith(".local")
+                    ):
+                        raise ValueError(
+                            f"DISPLAY_BASE_URL cannot use localhost/loopback host in "
+                            f"{self.ENVIRONMENT} environment."
+                        )
+                self.DISPLAY_BASE_URL = f"{parsed_display.scheme}://{parsed_display.netloc}"
 
         # 3. Strict fail-closed validation in staging and production
         insecure_defaults = {

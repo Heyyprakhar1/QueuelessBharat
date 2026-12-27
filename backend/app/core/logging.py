@@ -43,6 +43,11 @@ _SENSITIVE_PATTERNS = [
         re.compile(r"ey[A-Za-z0-9-_=]{10,}\.ey[A-Za-z0-9-_=]{10,}\.[A-Za-z0-9-_.+/=]*"),
         "[REDACTED_JWT]",
     ),
+    # QueuelessBharat public queue display credentials (qbd_ prefix)
+    (
+        re.compile(r"qbd_[A-Za-z0-9_-]{8,}"),
+        "[REDACTED_DISPLAY_TOKEN]",
+    ),
     # Sensitive key-value pairs (password=xyz, secret=xyz, token=xyz)
     (
         re.compile(

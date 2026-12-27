@@ -761,6 +761,30 @@ def _resolve_scope_limits(
             settings.RATE_LIMIT_OBSERVATION_MAX,
             settings.RATE_LIMIT_OBSERVATION_WINDOW,
         ),
+        "reports_read": (
+            settings.RATE_LIMIT_REPORTS_READ_MAX,
+            settings.RATE_LIMIT_REPORTS_READ_WINDOW,
+        ),
+        "reports_export": (
+            settings.RATE_LIMIT_REPORTS_EXPORT_MAX,
+            settings.RATE_LIMIT_REPORTS_EXPORT_WINDOW,
+        ),
+        "admin_analytics": (
+            settings.RATE_LIMIT_ADMIN_ANALYTICS_MAX,
+            settings.RATE_LIMIT_ADMIN_ANALYTICS_WINDOW,
+        ),
+        "display_board_ip": (
+            settings.RATE_LIMIT_DISPLAY_IP_MAX,
+            settings.RATE_LIMIT_DISPLAY_IP_WINDOW,
+        ),
+        "display_board_invalid_ip": (
+            settings.RATE_LIMIT_DISPLAY_INVALID_IP_MAX,
+            settings.RATE_LIMIT_DISPLAY_INVALID_IP_WINDOW,
+        ),
+        "display_board_token": (
+            settings.RATE_LIMIT_DISPLAY_TOKEN_MAX,
+            settings.RATE_LIMIT_DISPLAY_TOKEN_WINDOW,
+        ),
     }
     return mapping.get(scope, (default_max, default_window))
 
@@ -1067,6 +1091,90 @@ rate_limit_operations_mutation = SlidingWindowRateLimiter(
     fail_closed=True,
     identity_mode="ip",
 )
+rate_limit_reports_read = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="reports_read",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_reports_export = SlidingWindowRateLimiter(
+    max_requests=10,
+    window_seconds=60,
+    scope="reports_export",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_admin_analytics = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="admin_analytics",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_display_board_ip = SlidingWindowRateLimiter(
+    max_requests=240,
+    window_seconds=60,
+    scope="display_board_ip",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_display_board_invalid_ip = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="display_board_invalid_ip",
+    fail_closed=True,
+    identity_mode="ip",
+)
+rate_limit_display_board_token = SlidingWindowRateLimiter(
+    max_requests=30,
+    window_seconds=60,
+    scope="display_board_token",
+    fail_closed=True,
+    identity_mode="ip",
+)
+
+
+async def enforce_display_board_rate_limit(
+    request: Request,
+    token_hash_prefix: str | None,
+) -> None:
+    """Enforces dedicated fail-closed per-IP and per-credential Valkey rate limits.
+
+    - Shared waiting-room NAT allowance: per-IP quota (default 240/60s) supports 10
+      simultaneous screens polling every 5s (120/min steady state) with 2x headroom.
+    - Per-credential quota (default 30/60s) keyed strictly by SHA-256 hash prefix
+      (never plaintext tokens stored in Valkey).
+    - Separate tighter invalid-credential IP bucket (`display_board_invalid_ip`,
+      default 30/60s) protects against malformed or brute-force probing without
+      disrupting valid screens behind the same NAT.
+    - Always fails closed (HTTP 503 with Retry-After) when Valkey is unavailable.
+    """
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    ip = resolve_client_ip(request)
+    await rate_limit_display_board_ip._enforce_key(f"display_board_ip:{ip}", settings)
+    if token_hash_prefix:
+        await rate_limit_display_board_token._enforce_key(
+            f"display_board_token:{token_hash_prefix}", settings
+        )
+    else:
+        await rate_limit_display_board_invalid_ip._enforce_key(
+            f"display_board_invalid_ip:{ip}", settings
+        )
+
+
+async def enforce_display_invalid_credential_rate_limit(request: Request) -> None:
+    """Consumes the tighter invalid-credential per-IP bucket on failed token lookups."""
+    settings = get_settings()
+    if not settings.RATE_LIMIT_ENABLED:
+        return
+    ip = resolve_client_ip(request)
+    await rate_limit_display_board_invalid_ip._enforce_key(
+        f"display_board_invalid_ip:{ip}", settings
+    )
+
 
 # Public & personalized read-only polling endpoints:
 # use bounded local fallback limiter on transient Valkey outage unless
