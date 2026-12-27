@@ -71,23 +71,39 @@ jobs:
           npm run build
 
   # ============================================================================
-  # 1b. Security Gates: SAST, SCA & Secret Scanning (L-09)
+  # 1b. Security Gates: Independent SAST, SCA & Full-History Secret Scanning
   # ============================================================================
-  security-scans:
-    name: SAST, SCA & Secret Scanning
+  # Each mandatory scanner runs independently so one failure cannot skip others.
+  secret-scan:
+    name: Secret Scanning (Gitleaks Full History)
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Checkout repository (full history for secret scan)
+      - name: Checkout repository (full history)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - name: Secret Scanning (Gitleaks)
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Ensure main and develop refs are fetched
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main +refs/heads/develop:refs/remotes/origin/develop
+          git show-ref --heads --remotes
+
+      - name: Scan full reachable Git history (redacted, no unredacted artifacts)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/repo:ro" \
+            zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
+            detect --source /repo --log-opts="--all --full-history" --redact --no-banner --exit-code 1
+
+  backend-sast:
+    name: Backend SAST (Bandit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup uv for Python SAST
         uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
@@ -98,13 +114,22 @@ jobs:
       - name: Setup Python 3.12
         run: uv python install 3.12
 
-      - name: Backend SAST (Bandit)
+      - name: Backend SAST (Bandit 1.9.4, Medium+)
         run: |
           cd backend
           # Pinned Bandit release (PyPI 2026-02-25, requires-python >=3.10,
           # wheel sha256: f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e).
           # Transitive deps (PyYAML, stevedore, rich) are resolved by uvx at runtime.
           uvx --python 3.12 bandit==1.9.4 -r app -ll -q
+
+  frontend-sca:
+    name: Frontend SCA (npm audit)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -113,10 +138,19 @@ jobs:
           cache: "npm"
           cache-dependency-path: "frontend/package-lock.json"
 
-      - name: Frontend SCA (npm audit)
+      - name: Frontend SCA (npm audit high+)
         run: |
           cd frontend
           npm audit --omit=dev --audit-level=high
+
+  trivy-fs-scan:
+    name: Filesystem Security Scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Filesystem Vulnerability, Secret & Misconfig Scan (Trivy)
         run: |
@@ -127,6 +161,39 @@ jobs:
             --exit-code 1 \
             --skip-dirs backend/.venv,frontend/node_modules,test-results,.git \
             /workspace
+
+  security-gate:
+    name: SAST, SCA & Secret Scanning
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [secret-scan, backend-sast, frontend-sca, trivy-fs-scan]
+    permissions:
+      contents: read
+    steps:
+      - name: Verify all mandatory security scanners succeeded
+        env:
+          SECRET_SCAN: ${{ needs.secret-scan.result }}
+          BACKEND_SAST: ${{ needs.backend-sast.result }}
+          FRONTEND_SCA: ${{ needs.frontend-sca.result }}
+          TRIVY_FS: ${{ needs.trivy-fs-scan.result }}
+        run: |
+          echo "secret-scan=${SECRET_SCAN}"
+          echo "backend-sast=${BACKEND_SAST}"
+          echo "frontend-sca=${FRONTEND_SCA}"
+          echo "trivy-fs-scan=${TRIVY_FS}"
+          for pair in \
+            "secret-scan:${SECRET_SCAN}" \
+            "backend-sast:${BACKEND_SAST}" \
+            "frontend-sca:${FRONTEND_SCA}" \
+            "trivy-fs-scan:${TRIVY_FS}"; do
+            name="${pair%%:*}"
+            status="${pair#*:}"
+            if [ "${status}" != "success" ]; then
+              echo "::error::Mandatory security scanner '${name}' did not succeed (result=${status})."
+              exit 1
+            fi
+          done
+          echo "All mandatory security scanners succeeded."
 
   # ============================================================================
   # 2. Backend Automated Test Suite & Database Migration Validation

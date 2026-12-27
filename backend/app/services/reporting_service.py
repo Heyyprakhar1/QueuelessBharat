@@ -3298,6 +3298,10 @@ class ReportingService:
             svcs_by_tz[tz.resolved_name][1].extend(sids)
         return svcs_by_tz
 
+    _ALLOWED_TZ_COLS = frozenset({"qs.checked_in_at", "qs.completed_at"})
+    _ALLOWED_SVC_COLS = frozenset({"qs.service_id"})
+    _ALLOWED_TZ_PREFIXES = frozenset({"leg", "cmp", "fleg", "fcmp", "tz"})
+
     def _build_tz_or_predicate(
         self,
         svcs_by_tz: dict[str, tuple[ResolvedDateWindow, list[uuid.UUID]]],
@@ -3305,6 +3309,12 @@ class ReportingService:
         svc_col: str = "qs.service_id",
         prefix: str = "tz",
     ) -> tuple[str, dict[str, Any], list[Any]]:
+        if col_name not in self._ALLOWED_TZ_COLS:
+            raise ValueError(f"Disallowed timestamp column: {col_name}")
+        if svc_col not in self._ALLOWED_SVC_COLS:
+            raise ValueError(f"Disallowed service column: {svc_col}")
+        if prefix not in self._ALLOWED_TZ_PREFIXES:
+            raise ValueError(f"Disallowed parameter prefix: {prefix}")
         clauses: list[str] = []
         params: dict[str, Any] = {}
         bindparams: list[Any] = []
@@ -3380,13 +3390,14 @@ class ReportingService:
             legacy_no_issued = int(
                 (
                     await self.session.execute(
+                        # leg_where built from allowlisted identifiers and bound SQLAlchemy params.
                         text(
                             f"""
                             SELECT COUNT(*)
                             FROM queue_sessions qs
                             WHERE qs.issued_date IS NULL
                               AND ({leg_where})
-                            """
+                            """  # nosec B608
                         ).bindparams(*leg_bps),
                         leg_params,
                     )
@@ -3401,6 +3412,7 @@ class ReportingService:
             bindparams.append(bindparam("all_sids"))
             cr = (
                 await self.session.execute(
+                    # where_or built from allowlisted identifiers and bound SQLAlchemy params.
                     text(
                         f"""
                         WITH completed AS (
@@ -3502,7 +3514,7 @@ class ReportingService:
                             COUNT(*) FILTER (WHERE NOT dur_missing AND dur_s < 0)
                                 AS dur_excl_neg
                         FROM base
-                        """
+                        """  # nosec B608
                     ).bindparams(*bindparams),
                     params,
                 )
@@ -3870,6 +3882,7 @@ class ReportingService:
             )
             for r in (
                 await self.session.execute(
+                    # leg_where built from allowlisted identifiers and bound SQLAlchemy params.
                     text(
                         f"""
                         SELECT s.location_id, COUNT(*) AS cnt
@@ -3878,7 +3891,7 @@ class ReportingService:
                         WHERE qs.issued_date IS NULL
                           AND ({leg_where})
                         GROUP BY s.location_id
-                        """
+                        """  # nosec B608
                     ).bindparams(*leg_bps),
                     leg_params,
                 )
@@ -3893,6 +3906,7 @@ class ReportingService:
             cmp_bps.append(bindparam("page_sids"))
             for r in (
                 await self.session.execute(
+                    # cmp_where built from allowlisted identifiers and bound SQLAlchemy params.
                     text(
                         f"""
                         WITH completed AS (
@@ -3999,7 +4013,7 @@ class ReportingService:
                                 AS dur_excl_neg
                         FROM base
                         GROUP BY location_id
-                        """
+                        """  # nosec B608
                     ).bindparams(*cmp_bps),
                     cmp_params,
                 )

@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     PROJECT_NAME: str = "QueuelessBharat"
     API_V1_STR: str = "/api/v1"
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"
     PORT: int = 8000
     LOG_LEVEL: str = "INFO"
 
@@ -416,7 +416,8 @@ class Settings(BaseSettings):
                             f"DISPLAY_BASE_URL must use https:// in {self.ENVIRONMENT} environment."
                         )
                     disp_host = (parsed_display.hostname or "").lower()
-                    if disp_host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or (
+                    # Denylist rejecting unspecified/loopback host, not a listener bind.
+                    if disp_host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or (  # nosec B104
                         disp_host.endswith(".local")
                     ):
                         raise ValueError(
@@ -474,7 +475,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"ALLOWED_ORIGINS must not be empty in {self.ENVIRONMENT} environment."
                 )
-            disallowed_hosts = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+            # Denylist rejecting unspecified/loopback host, not a listener bind.
+            disallowed_hosts = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}  # nosec B104
             for origin in self.ALLOWED_ORIGINS:
                 origin_clean = origin.strip()
                 if not origin_clean or "*" in origin_clean:

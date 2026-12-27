@@ -241,7 +241,8 @@ def _resolve_display_origin_meta() -> tuple[str | None, str, str | None]:
         )
     parsed = urlparse(base)
     host = (parsed.hostname or "").lower()
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):
+    # Denylist classifying unspecified/loopback host as local_only, not a listener bind.
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local"):  # nosec B104
         return (
             base,
             "local_only",
