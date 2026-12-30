@@ -492,6 +492,9 @@ test.describe('QB-013-R2 — Precise Route Matching, Typed Fixtures & Complete R
   test('6. Internal workflow matrix verifies exact destination URL & route-specific landmarks across 390, 768, 1440 + guest zoom approx', async ({
     page,
   }) => {
+    // 43 full page.goto() navigations (4 citizen x 3 + 1 zoom + 10 staff x 3) + drawer check
+    // exceed the default 30s single-test timeout under unbundled Vite dev server on CI.
+    test.setTimeout(90_000)
     const pageErrors: string[] = []
     page.on('pageerror', (err) => pageErrors.push(err.message))
 

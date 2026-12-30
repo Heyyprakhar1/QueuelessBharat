@@ -165,7 +165,7 @@ test.describe('Smart Visit Planner E2E Suite', () => {
     await expect(plannerSection.getByText(/Document Readiness Checklist/)).toBeVisible()
     await expect(plannerSection.getByText('Official Verified Source')).toBeVisible()
     await expect(plannerSection.getByText(/Sarathi Parivahan/i).first()).toBeVisible()
-    await expect(plannerSection.getByText('Last Verified: 2026-10-12')).toBeVisible()
+    await expect(plannerSection.getByText('Last Verified: 12 Oct 2026')).toBeVisible()
     await expect(
       plannerSection.getByText('Completing this checklist does not guarantee approval or service.')
     ).toBeVisible()
