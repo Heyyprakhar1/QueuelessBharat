@@ -171,6 +171,7 @@ export const PartnerProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [operatorReadVersion, setOperatorReadVersion] = useState(0)
 
   const scopeSeqRef = useRef(0)
+  const scopeInFlightRef = useRef<string | null>(null)
   const summarySeqRef = useRef(0)
   const summaryInFlightFacilityRef = useRef<string | null>(null)
   const summaryAbortRef = useRef<AbortController | null>(null)
@@ -268,6 +269,7 @@ export const PartnerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (!currentUserId || !isStaff) {
       abortSummaryRequest()
       scopeSeqRef.current += 1
+      scopeInFlightRef.current = null
       summaryRef.current = null
       lastUpdatedAtRef.current = null
       retryUntilRef.current = null
@@ -291,7 +293,12 @@ export const PartnerProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setScopeLoading(false)
       return
     }
+    const scopeKey = `${currentUserId}:${currentUserRole}`
+    if (scopeInFlightRef.current === scopeKey) {
+      return
+    }
     const seq = ++scopeSeqRef.current
+    scopeInFlightRef.current = scopeKey
     setScopeLoading(true)
     setScopeError(null)
     setScopeErrorKind('none')
@@ -415,9 +422,12 @@ export const PartnerProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setScopeError(err)
       setScope(null)
     } finally {
-      if (seq === scopeSeqRef.current) setScopeLoading(false)
+      if (seq === scopeSeqRef.current) {
+        scopeInFlightRef.current = null
+        setScopeLoading(false)
+      }
     }
-  }, [currentUserId, isStaff, abortSummaryRequest, reportOperatorReadRateLimit])
+  }, [currentUserId, currentUserRole, isStaff, abortSummaryRequest, reportOperatorReadRateLimit])
 
   useEffect(() => {
     if (authStatus === 'restoring') return

@@ -1,6 +1,6 @@
 import type React from 'react'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { fetchAdminFacilities, reviewAdminFacility } from '../api/adminDirectory'
 import { isDevSimulationAllowed } from '../api/directory'
@@ -101,7 +101,15 @@ export const ControlReviewsPage: React.FC = () => {
     return () => controller.abort()
   }, [loadQueue])
 
+  const prevSelectedIdRef = useRef<string | null>(null)
   useEffect(() => {
+    const nextId = selected?.id ?? null
+    if (!nextId) {
+      prevSelectedIdRef.current = null
+      return
+    }
+    if (prevSelectedIdRef.current === nextId) return
+    prevSelectedIdRef.current = nextId
     if (selected) {
       setDecision(selected.verification_status as VerificationStatus)
       setSrcTitle(selected.source_title || '')
