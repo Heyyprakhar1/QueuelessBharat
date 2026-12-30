@@ -698,7 +698,12 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
   test('R/U: LiveQueueWorkspace preserves 3s active / 15s idle cadence and never replays mutations', async ({
     page,
   }) => {
-    await page.clock.install()
+    let fakeNowMs = Date.now()
+    await page.clock.install({ time: fakeNowMs })
+    const advanceClock = async (ms: number) => {
+      fakeNowMs += ms
+      await page.clock.runFor(ms)
+    }
     let waiting = 1
     const counts = await setupMockedPartnerApp(page, {
       deskHandler: async (route, svcId) => {
@@ -706,7 +711,10 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify(
-            makeDeskResponse(svcId, { waitingCount: waiting, nowIso: new Date().toISOString() })
+            makeDeskResponse(svcId, {
+              waitingCount: waiting,
+              nowIso: new Date(fakeNowMs).toISOString(),
+            })
           ),
         })
       },
@@ -714,7 +722,7 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
 
     await page.goto('/partner/queue')
     await expect.poll(() => counts.desk).toBe(1)
-    await page.clock.runFor(500)
+    await advanceClock(500)
     // Initial desk load = 1 (active flip must NOT trigger duplicate immediate fetch).
     expect(counts.desk).toBe(1)
 
@@ -724,7 +732,7 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
     for (let tick = 1; tick <= 10; tick += 1) {
       const beforeTick = counts.desk
       const respPromise = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
-      await page.clock.runFor(3000)
+      await advanceClock(3000)
       await respPromise
       expect(counts.desk).toBeGreaterThanOrEqual(beforeTick + 1)
     }
@@ -732,21 +740,22 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
     expect(counts.desk).toBeLessThanOrEqual(12)
 
     // Attempt Call Next -> backend returns 429 -> must NOT auto-replay mutation.
+    await expect(page.locator('#btn-operator-call-next')).toBeEnabled()
     await page.click('#btn-operator-call-next')
-    await page.clock.runFor(500)
+    await advanceClock(500)
     expect(counts.mutations).toBe(1)
-    await page.clock.runFor(12000)
+    await advanceClock(12000)
     expect(counts.mutations).toBe(1)
 
     // Switch to idle queue after cooldown and verify ~15s cadence.
     waiting = 0
     const switchResp = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
-    await page.clock.runFor(3000)
+    await advanceClock(3000)
     await switchResp
     const idleStart = counts.desk
     for (let tick = 1; tick <= 4; tick += 1) {
       const respPromise = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
-      await page.clock.runFor(15000)
+      await advanceClock(15000)
       await respPromise
     }
     const idleDelta = counts.desk - idleStart
