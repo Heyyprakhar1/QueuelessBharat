@@ -11,6 +11,7 @@ import { CitizenAuthPage } from './routes/CitizenAuthPage'
 import { CitizenDiscoverPage } from './routes/CitizenDiscoverPage'
 import { CitizenHelpPage } from './routes/CitizenHelpPage'
 import { CitizenHomePage } from './routes/CitizenHomePage'
+import { CitizenPrivacyPage } from './routes/CitizenPrivacyPage'
 import { CitizenTokensPage } from './routes/CitizenTokensPage'
 import { FacilityDetailPage } from './routes/FacilityDetailPage'
 import { NotFoundPage } from './routes/NotFoundPage'
@@ -104,6 +105,7 @@ export default function App() {
           <Route path="facilities/:slug/services/:serviceId" element={<ServiceDetailPage />} />
           <Route path="tokens" element={<CitizenTokensPage />} />
           <Route path="help" element={<CitizenHelpPage />} />
+          <Route path="privacy" element={<CitizenPrivacyPage />} />
           <Route path="auth" element={<CitizenAuthPage />} />
           {devSimulationEnabled && (
             <Route

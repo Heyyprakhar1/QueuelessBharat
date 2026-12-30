@@ -21,6 +21,8 @@ import {
   subscribeAuthState,
 } from '../api/auth'
 import { ApiError } from '../api/client'
+import { useOptionalLanguage } from '../i18n/LanguageContext'
+import { type ErrorContextKind, localizeError } from '../i18n/messages'
 import {
   callNextParticipant,
   cancelQueueSession,
@@ -28,6 +30,7 @@ import {
   completeService,
   fetchCities,
   fetchLocations,
+  fetchMyQueueSessions,
   fetchOperatorDesk,
   fetchQueueStatus,
   fetchServices,
@@ -39,6 +42,7 @@ import {
 import type { User } from '../types/auth'
 import type {
   Location,
+  MyQueueSessionItem,
   OperatorDeskResponse,
   QueueStatusResponse,
   Service,
@@ -103,13 +107,26 @@ interface AppStateContextValue {
   citizenEmail: string
   setCitizenEmail: (email: string) => void
   activeSessionId: string
+  mySessions: MyQueueSessionItem[]
+  mySessionsTotal: number
+  mySessionsHasMore: boolean
+  mySessionsLoading: boolean
+  mySessionsLoadingMore: boolean
+  mySessionsError: string | null
+  mySessionsLastSyncedAt: Date | null
   userStatus: UserQueueStatusResponse | null
+  userStatusLastSyncedAt: Date | null
+  userStatusIsStale: boolean
+  isBrowserOnline: boolean
   citizenLoading: boolean
   citizenError: string | null
   sessionNotice: string | null
   clearSessionNotice: () => void
-  handleJoinQueue: () => Promise<void>
-  handleCancelTicket: () => Promise<void>
+  selectActiveSession: (sessionId: string) => void
+  loadMySessions: () => Promise<void>
+  loadMoreMySessions: () => Promise<void>
+  handleJoinQueue: (targetServiceId?: string) => Promise<boolean>
+  handleCancelTicket: (targetSessionId?: string) => Promise<void>
   handleDismissTicket: () => void
   loadUserStatus: (sessionId: string) => Promise<void>
 
@@ -143,7 +160,16 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authPassword, setAuthPassword] = useState<string>('')
   const [authFullName, setAuthFullName] = useState<string>('')
   const [authLoading, setAuthLoading] = useState<boolean>(false)
-  const [authError, setAuthError] = useState<string | null>(null)
+  const [authErrorState, setAuthErrorState] = useState<{
+    error: unknown
+    context: ErrorContextKind
+  } | null>(null)
+  const setAuthError = useCallback(
+    (err: unknown, context: ErrorContextKind = 'general') => {
+      setAuthErrorState(err === null ? null : { error: err, context })
+    },
+    []
+  )
   const [googleClientId, setGoogleClientId] = useState<string | null>(
     () => import.meta.env.VITE_GOOGLE_CLIENT_ID || null
   )
@@ -162,7 +188,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [selectedCity, setSelectedCity] = useState<string>('Pune')
   const [facilities, setFacilities] = useState<Location[]>([])
   const [facilitiesLoading, setFacilitiesLoading] = useState<boolean>(false)
-  const [facilitiesError, setFacilitiesError] = useState<string | null>(null)
+  const [facilitiesError, setFacilitiesError] = useState<unknown>(null)
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('')
   const [facilityServices, setFacilityServices] = useState<Service[]>([])
   const [services, setServices] = useState<Service[]>([])
@@ -171,13 +197,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Queue status monitor
   const [demoQueueStatus, setDemoQueueStatus] = useState<QueueStatusResponse | null>(null)
   const [demoQueueLoading, setDemoQueueLoading] = useState<boolean>(false)
-  const [demoQueueError, setDemoQueueError] = useState<string | null>(null)
+  const [demoQueueError, setDemoQueueError] = useState<unknown>(null)
   const latestQueueServiceIdRef = useRef<string>('')
   const latestCityRequestRef = useRef<string>('')
   const userStatusSeqRef = useRef<number>(0)
+  const mySessionsSeqRef = useRef<number>(0)
   const deskSeqRef = useRef<number>(0)
 
-  // Active ticket state
+  // Active ticket state (backend GET /api/v1/queue/me/sessions is authoritative)
   const [activeSessionId, setActiveSessionId] = useState<string>(() => {
     try {
       return localStorage.getItem('queless_active_session_id') || ''
@@ -185,10 +212,37 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return ''
     }
   })
+  const [mySessions, setMySessions] = useState<MyQueueSessionItem[]>([])
+  const [mySessionsTotal, setMySessionsTotal] = useState<number>(0)
+  const [mySessionsHasMore, setMySessionsHasMore] = useState<boolean>(false)
+  const [mySessionsLoading, setMySessionsLoading] = useState<boolean>(false)
+  const [mySessionsLoadingMore, setMySessionsLoadingMore] = useState<boolean>(false)
+  const [mySessionsError, setMySessionsError] = useState<unknown>(null)
+  const [mySessionsLastSyncedAt, setMySessionsLastSyncedAt] = useState<Date | null>(null)
   const [userStatus, setUserStatus] = useState<UserQueueStatusResponse | null>(null)
+  const [userStatusLastSyncedAt, setUserStatusLastSyncedAt] = useState<Date | null>(null)
+  const [userStatusIsStale, setUserStatusIsStale] = useState<boolean>(false)
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
   const [citizenLoading, setCitizenLoading] = useState<boolean>(false)
-  const [citizenError, setCitizenError] = useState<string | null>(null)
+  const [citizenError, setCitizenError] = useState<unknown>(null)
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
+
+  // Track browser online/offline transitions
+  useEffect(() => {
+    const onOnline = () => setIsBrowserOnline(true)
+    const onOffline = () => {
+      setIsBrowserOnline(false)
+      setUserStatusIsStale(true)
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
 
   // Operator desk state
   const [deskData, setDeskData] = useState<OperatorDeskResponse | null>(null)
@@ -237,24 +291,74 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           if (nextUser.email) setCitizenEmail(nextUser.email)
           if (nextUser.role === 'ADMIN' || nextUser.role === 'OPERATOR') {
             localStorage.removeItem('queless_active_session_id')
+            userStatusSeqRef.current += 1
+            mySessionsSeqRef.current += 1
             setActiveSessionId('')
+            setMySessions([])
+            setMySessionsTotal(0)
+            setMySessionsHasMore(false)
+            setMySessionsError(null)
+            setMySessionsLastSyncedAt(null)
             setUserStatus(null)
+            setUserStatusLastSyncedAt(null)
+            setUserStatusIsStale(false)
             if (window.location.pathname === '/') {
               navigate(nextUser.role === 'ADMIN' ? '/control' : '/partner', { replace: true })
             }
+          } else if (prev !== null && prev.id !== nextUser.id) {
+            // Citizen account switch: clear previous account's cached queue state immediately
+            localStorage.removeItem('queless_active_session_id')
+            userStatusSeqRef.current += 1
+            mySessionsSeqRef.current += 1
+            setActiveSessionId('')
+            setMySessions([])
+            setMySessionsTotal(0)
+            setMySessionsHasMore(false)
+            setMySessionsError(null)
+            setMySessionsLastSyncedAt(null)
+            setUserStatus(null)
+            setUserStatusLastSyncedAt(null)
+            setUserStatusIsStale(false)
+            setCitizenError(null)
+            setSessionNotice(null)
           }
         }
       } else {
         setDeskData(null)
         if (snapshot.status === 'expired') {
+          userStatusSeqRef.current += 1
+          mySessionsSeqRef.current += 1
+          try {
+            localStorage.removeItem('queless_active_session_id')
+          } catch {
+            // Ignore storage errors
+          }
+          setActiveSessionId('')
+          setMySessions([])
+          setMySessionsTotal(0)
+          setMySessionsHasMore(false)
+          setMySessionsError(null)
+          setMySessionsLastSyncedAt(null)
+          setUserStatus(null)
+          setUserStatusLastSyncedAt(null)
+          setUserStatusIsStale(false)
           setRouteAccessNotice('Your session has expired. Please sign in again to continue.')
           if (window.location.pathname !== '/') {
             navigate('/', { replace: true })
           }
         } else if (snapshot.status === 'unauthenticated' && prev !== null) {
+          userStatusSeqRef.current += 1
+          mySessionsSeqRef.current += 1
           setRouteAccessNotice(null)
           setActiveSessionId('')
+          setMySessions([])
+          setMySessionsTotal(0)
+          setMySessionsHasMore(false)
+          setMySessionsError(null)
+          setMySessionsLastSyncedAt(null)
           setUserStatus(null)
+          setUserStatusLastSyncedAt(null)
+          setUserStatusIsStale(false)
           setCitizenName('')
           setCitizenEmail('')
           localStorage.removeItem('queless_active_session_id')
@@ -339,7 +443,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     } catch (err) {
       if (latestCityRequestRef.current !== city) return
-      setFacilitiesError(err instanceof Error ? err.message : 'Failed to load facilities')
+      setFacilitiesError(err)
       setFacilities([])
       setSelectedFacilityId('')
       setFacilityServices([])
@@ -378,7 +482,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       } catch (err) {
         if (cancelled) return
-        setDemoQueueError(err instanceof Error ? err.message : 'Failed to load services')
+        setDemoQueueError(err)
         setFacilityServices([])
         setSelectedServiceId('')
         setDemoQueueStatus(null)
@@ -443,7 +547,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     } catch (err) {
       if (latestQueueServiceIdRef.current === serviceId) {
-        setDemoQueueError(err instanceof Error ? err.message : 'Failed to fetch queue status')
+        setDemoQueueError(err)
         setDemoQueueStatus(null)
       }
     } finally {
@@ -464,14 +568,133 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => clearInterval(interval)
   }, [isDiscoveryRoute, selectedServiceId, selectedFacilityHasService, loadDemoQueueStatus])
 
+  const selectActiveSession = useCallback((sessionId: string) => {
+    // Reject any in-flight status fetch for the previously selected token and clear
+    // its snapshot immediately so previous-session data never renders under the new token.
+    userStatusSeqRef.current += 1
+    setActiveSessionId(sessionId)
+    setUserStatus(null)
+    setUserStatusLastSyncedAt(null)
+    setUserStatusIsStale(false)
+    setCitizenError(null)
+    setSessionNotice(null)
+    try {
+      if (sessionId) localStorage.setItem('queless_active_session_id', sessionId)
+      else localStorage.removeItem('queless_active_session_id')
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
+
+  // Authoritative server-backed active session listing (no polling fan-out)
+  const loadMySessions = useCallback(async () => {
+    if (authStatus !== 'authenticated' || !currentUser || currentUser.role !== 'CITIZEN') {
+      return
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setUserStatusIsStale(true)
+      return
+    }
+    const reqSeq = ++mySessionsSeqRef.current
+    setMySessionsLoading(true)
+    try {
+      const resp = await fetchMyQueueSessions({ limit: 20, offset: 0 })
+      if (reqSeq !== mySessionsSeqRef.current) return
+      setMySessions(resp.items)
+      setMySessionsTotal(resp.total)
+      setMySessionsHasMore(resp.has_more)
+      setMySessionsError(null)
+      setMySessionsLastSyncedAt(new Date())
+
+      if (resp.items.length > 0) {
+        setActiveSessionId((prev) => {
+          const stillActive = prev && resp.items.some((item) => item.session.id === prev)
+          // Preserve a terminal ticket currently shown on screen; only auto-switch when empty
+          if (stillActive || prev) return prev
+          const nextId = resp.items[0].session.id
+          try {
+            localStorage.setItem('queless_active_session_id', nextId)
+          } catch {
+            // Ignore storage errors
+          }
+          return nextId
+        })
+      }
+    } catch (err: unknown) {
+      if (reqSeq !== mySessionsSeqRef.current) return
+      if (err instanceof ApiError && err.status === 401) return
+      setMySessionsError(err)
+      setUserStatusIsStale(true)
+    } finally {
+      if (reqSeq === mySessionsSeqRef.current) {
+        setMySessionsLoading(false)
+      }
+    }
+  }, [authStatus, currentUser])
+
+  const loadMoreMySessions = useCallback(async () => {
+    if (authStatus !== 'authenticated' || !currentUser || currentUser.role !== 'CITIZEN') {
+      return
+    }
+    if (!mySessionsHasMore || mySessionsLoadingMore) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setUserStatusIsStale(true)
+      return
+    }
+    const reqSeq = mySessionsSeqRef.current
+    setMySessionsLoadingMore(true)
+    try {
+      const resp = await fetchMyQueueSessions({ limit: 20, offset: mySessions.length })
+      if (reqSeq !== mySessionsSeqRef.current) return
+      setMySessions((prev) => {
+        const seen = new Set(prev.map((it) => it.session.id))
+        const next = [...prev]
+        for (const item of resp.items) {
+          if (!seen.has(item.session.id)) {
+            seen.add(item.session.id)
+            next.push(item)
+          }
+        }
+        return next
+      })
+      setMySessionsTotal(resp.total)
+      setMySessionsHasMore(resp.has_more)
+      setMySessionsError(null)
+      setMySessionsLastSyncedAt(new Date())
+    } catch (err: unknown) {
+      if (reqSeq !== mySessionsSeqRef.current) return
+      if (err instanceof ApiError && err.status === 401) return
+      setMySessionsError(err)
+      setUserStatusIsStale(true)
+    } finally {
+      setMySessionsLoadingMore(false)
+    }
+  }, [authStatus, currentUser, mySessionsHasMore, mySessionsLoadingMore, mySessions.length])
+
+  // Restore server-backed active sessions on Citizen /, /tokens (skips /simulation & staff routes)
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !currentUser || currentUser.role !== 'CITIZEN') {
+      return
+    }
+    const shouldLoad = pathname === '/' || pathname === '/tokens'
+    if (!shouldLoad) return
+    void loadMySessions()
+  }, [authStatus, currentUser, pathname, loadMySessions])
+
   // Citizen ticket status loading & 5s polling (monotonic seq prevents stale overwrites)
   const loadUserStatus = useCallback(async (sessionId: string) => {
     if (!sessionId) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setUserStatusIsStale(true)
+      return
+    }
     const reqSeq = ++userStatusSeqRef.current
     try {
       const status = await fetchUserQueueStatus(sessionId)
       if (reqSeq !== userStatusSeqRef.current) return
       setUserStatus(status)
+      setUserStatusLastSyncedAt(new Date())
+      setUserStatusIsStale(false)
       setCitizenError(null)
       setSessionNotice(null)
     } catch (err: unknown) {
@@ -480,11 +703,26 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         localStorage.removeItem('queless_active_session_id')
         setActiveSessionId('')
         setUserStatus(null)
+        setUserStatusLastSyncedAt(null)
+        setUserStatusIsStale(false)
         setSessionNotice(
           'Your previous queue session is no longer active. You can issue a new digital token.'
         )
         setCitizenError(null)
+      } else if (err instanceof ApiError && err.status === 403) {
+        try {
+          if (localStorage.getItem('queless_active_session_id') === sessionId) {
+            localStorage.removeItem('queless_active_session_id')
+          }
+        } catch {
+          // Ignore storage errors
+        }
+        setUserStatus(null)
+        setUserStatusLastSyncedAt(null)
+        setUserStatusIsStale(true)
+        setCitizenError(err.message || 'You are not authorized to view this queue session')
       } else {
+        setUserStatusIsStale(true)
         setCitizenError(err instanceof Error ? err.message : 'Failed to fetch ticket status')
       }
     }
@@ -496,11 +734,20 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let timerId: ReturnType<typeof setInterval> | null = null
 
     const pollTicket = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setUserStatusIsStale(true)
+        return
+      }
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return
+      }
       const reqSeq = ++userStatusSeqRef.current
       try {
         const status = await fetchUserQueueStatus(activeSessionId)
         if (cancelled || reqSeq !== userStatusSeqRef.current) return
         setUserStatus(status)
+        setUserStatusLastSyncedAt(new Date())
+        setUserStatusIsStale(false)
         setCitizenError(null)
         if (
           status.session.status === 'COMPLETED' ||
@@ -511,6 +758,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             clearInterval(timerId)
             timerId = null
           }
+          if (currentUser?.role === 'CITIZEN' && pathname === '/tokens') {
+            void loadMySessions()
+          }
         }
       } catch (err: unknown) {
         if (cancelled || reqSeq !== userStatusSeqRef.current) return
@@ -518,6 +768,8 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           localStorage.removeItem('queless_active_session_id')
           setActiveSessionId('')
           setUserStatus(null)
+          setUserStatusLastSyncedAt(null)
+          setUserStatusIsStale(false)
           setSessionNotice(
             'Your previous queue session is no longer active. You can issue a new digital token.'
           )
@@ -527,24 +779,53 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             timerId = null
           }
         } else if (err instanceof ApiError && err.status === 403) {
+          try {
+            if (localStorage.getItem('queless_active_session_id') === activeSessionId) {
+              localStorage.removeItem('queless_active_session_id')
+            }
+          } catch {
+            // Ignore storage errors
+          }
+          setUserStatus(null)
+          setUserStatusLastSyncedAt(null)
+          setUserStatusIsStale(true)
           setCitizenError(err.message || 'You are not authorized to view this queue session')
           if (timerId) {
             clearInterval(timerId)
             timerId = null
           }
         } else {
+          setUserStatusIsStale(true)
           setCitizenError(err instanceof Error ? err.message : 'Failed to fetch ticket status')
+        }
+      }
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void pollTicket()
+      }
+    }
+    const onOnlineRefresh = () => {
+      if (!cancelled) {
+        void pollTicket()
+        if (currentUser?.role === 'CITIZEN' && pathname === '/tokens') {
+          void loadMySessions()
         }
       }
     }
 
     void pollTicket()
     timerId = setInterval(pollTicket, 5000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('online', onOnlineRefresh)
     return () => {
       cancelled = true
       if (timerId) clearInterval(timerId)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('online', onOnlineRefresh)
     }
-  }, [activeSessionId, authStatus])
+  }, [activeSessionId, authStatus, currentUser?.role, pathname, loadMySessions])
 
   // Operator desk loader & 5s polling (monotonic seq prevents stale poll overwrites)
   const loadOperatorDesk = useCallback(
@@ -612,12 +893,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         }
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Login failed')
+        setAuthError(err, 'auth_login')
       } finally {
         setAuthLoading(false)
       }
     },
-    [authEmail, authPassword, navigate, pathname]
+    [authEmail, authPassword, navigate, pathname, setAuthError]
   )
 
   const handleGoogleSignIn = useCallback(
@@ -632,12 +913,12 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCitizenEmail(resp.user.email)
         setRouteAccessNotice(null)
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Google sign-in failed')
+        setAuthError(err, 'auth_login')
       } finally {
         setAuthLoading(false)
       }
     },
-    []
+    [setAuthError]
   )
 
   const handleRegisterSubmit = useCallback(
@@ -659,23 +940,32 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setCitizenEmail(resp.user.email)
         setRouteAccessNotice(null)
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Registration failed')
+        setAuthError(err, 'auth_register')
       } finally {
         setAuthLoading(false)
       }
     },
-    [authEmail, authPassword, authFullName]
+    [authEmail, authPassword, authFullName, setAuthError]
   )
 
   const handleLogout = useCallback(async () => {
     await logout()
+    userStatusSeqRef.current += 1
+    mySessionsSeqRef.current += 1
     setCurrentUser(null)
     setRouteAccessNotice(null)
     setDeskData(null)
     setCitizenError(null)
     setOperatorMessage(null)
     setActiveSessionId('')
+    setMySessions([])
+    setMySessionsTotal(0)
+    setMySessionsHasMore(false)
+    setMySessionsError(null)
+    setMySessionsLastSyncedAt(null)
     setUserStatus(null)
+    setUserStatusLastSyncedAt(null)
+    setUserStatusIsStale(false)
     setCitizenName('')
     setCitizenEmail('')
     setSessionNotice(null)
@@ -686,8 +976,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [pathname, navigate])
 
   // Queue ticket actions
-  const handleJoinQueue = useCallback(async () => {
-    if (!selectedServiceId) return
+  const handleJoinQueue = useCallback(async (targetServiceId?: string): Promise<boolean> => {
+    const serviceId = targetServiceId || selectedServiceId
+    if (!serviceId) return false
     setCitizenLoading(true)
     setCitizenError(null)
     setOperatorMessage(null)
@@ -697,26 +988,34 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setShowAuthModal(true)
         setAuthTab('citizen')
         setCitizenError('Please sign in with Google to issue your personal digital queue token.')
-        return
+        return false
       }
       const participantName = currentUser.full_name || citizenName.trim() || undefined
       const idempotencyKey = getIntentKey(
         'checkin',
-        `${selectedServiceId}|${participantName || ''}`
+        `${serviceId}|${participantName || ''}`
       )
-      const session = await checkInQueue(selectedServiceId, participantName, idempotencyKey)
+      const session = await checkInQueue(serviceId, participantName, idempotencyKey)
       clearIntentKey('checkin')
+      setSelectedServiceId(serviceId)
+      userStatusSeqRef.current += 1
+      setUserStatus(null)
       setActiveSessionId(session.id)
       localStorage.setItem('queless_active_session_id', session.id)
       await loadUserStatus(session.id)
-      if (isDiscoveryRoute) {
-        await loadDemoQueueStatus(selectedServiceId)
+      if (currentUser.role === 'CITIZEN') {
+        void loadMySessions()
       }
+      if (isDiscoveryRoute) {
+        await loadDemoQueueStatus(serviceId)
+      }
+      return true
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         clearIntentKey('checkin')
       }
       setCitizenError(err instanceof Error ? err.message : 'Failed to join queue')
+      return false
     } finally {
       setCitizenLoading(false)
     }
@@ -727,47 +1026,74 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     getIntentKey,
     clearIntentKey,
     loadUserStatus,
+    loadMySessions,
     isDiscoveryRoute,
     loadDemoQueueStatus,
   ])
 
-  const handleCancelTicket = useCallback(async () => {
-    if (!activeSessionId) return
-    setCitizenLoading(true)
-    const idempotencyKey = getIntentKey('cancel', activeSessionId)
-    try {
-      await cancelQueueSession(activeSessionId, 'Citizen cancelled via web portal', idempotencyKey)
-      clearIntentKey('cancel')
-      await loadUserStatus(activeSessionId)
-      if (isDiscoveryRoute && selectedServiceId) {
-        await loadDemoQueueStatus(selectedServiceId)
-      }
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+  const handleCancelTicket = useCallback(
+    async (targetSessionId?: string) => {
+      const targetId = targetSessionId || activeSessionId
+      if (!targetId) return
+      setCitizenLoading(true)
+      const idempotencyKey = getIntentKey('cancel', targetId)
+      try {
+        await cancelQueueSession(targetId, 'Citizen cancelled via web portal', idempotencyKey)
         clearIntentKey('cancel')
-        await loadUserStatus(activeSessionId)
+        if (targetId === activeSessionId) {
+          await loadUserStatus(targetId)
+        }
+        if (currentUser?.role === 'CITIZEN') {
+          await loadMySessions()
+        }
+        if (isDiscoveryRoute && selectedServiceId) {
+          await loadDemoQueueStatus(selectedServiceId)
+        }
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+          clearIntentKey('cancel')
+          if (targetId === activeSessionId) {
+            await loadUserStatus(targetId)
+          }
+          if (currentUser?.role === 'CITIZEN') {
+            await loadMySessions()
+          }
+        }
+        setCitizenError(err instanceof Error ? err.message : 'Failed to cancel session')
+      } finally {
+        setCitizenLoading(false)
       }
-      setCitizenError(err instanceof Error ? err.message : 'Failed to cancel session')
-    } finally {
-      setCitizenLoading(false)
-    }
-  }, [
-    activeSessionId,
-    getIntentKey,
-    clearIntentKey,
-    loadUserStatus,
-    isDiscoveryRoute,
-    selectedServiceId,
-    loadDemoQueueStatus,
-  ])
+    },
+    [
+      activeSessionId,
+      currentUser?.role,
+      getIntentKey,
+      clearIntentKey,
+      loadUserStatus,
+      loadMySessions,
+      isDiscoveryRoute,
+      selectedServiceId,
+      loadDemoQueueStatus,
+    ]
+  )
 
   const handleDismissTicket = useCallback(() => {
-    setActiveSessionId('')
-    setUserStatus(null)
-    localStorage.removeItem('queless_active_session_id')
+    userStatusSeqRef.current += 1
+    const remaining = mySessions.find((item) => item.session.id !== activeSessionId)
+    if (remaining) {
+      setActiveSessionId(remaining.session.id)
+      localStorage.setItem('queless_active_session_id', remaining.session.id)
+      setUserStatus(null)
+    } else {
+      setActiveSessionId('')
+      setUserStatus(null)
+      setUserStatusLastSyncedAt(null)
+      setUserStatusIsStale(false)
+      localStorage.removeItem('queless_active_session_id')
+    }
     setOperatorMessage(null)
     setSessionNotice(null)
-  }, [])
+  }, [mySessions, activeSessionId])
 
   const handleOperatorCallNext = useCallback(async () => {
     if (currentUser?.role !== 'OPERATOR' && currentUser?.role !== 'ADMIN') return
@@ -983,6 +1309,38 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ]
   )
 
+  const activeLang = useOptionalLanguage()?.language ?? 'en'
+  const isHi = activeLang === 'hi'
+  const locErr = (err: unknown, context: ErrorContextKind = 'general') =>
+    err === null || err === undefined ? null : localizeError(err, activeLang, { context })
+  const localizedAuthError = authErrorState
+    ? localizeError(authErrorState.error, activeLang, { context: authErrorState.context })
+    : null
+  const locSessionNotice = (msg: string | null): string | null => {
+    if (!msg) return null
+    if (!isHi) return msg
+    const map: Record<string, string> = {
+      'Your session has expired. Please sign in again to continue.':
+        'आपका सत्र समाप्त हो गया है। कृपया जारी रखने के लिए दोबारा साइन इन करें।',
+    }
+    return map[msg] ?? localizeError(msg, activeLang, { fallback: msg })
+  }
+  const locOperatorMsg = (msg: string | null): string | null => {
+    if (!msg) return null
+    if (!isHi) return msg
+    const map: Record<string, string> = {
+      'Participant moved into service at counter.': 'आगंतुक की सेवा काउंटर पर शुरू कर दी गई।',
+      'Service marked completed. Observation recorded for wait estimator.':
+        'सेवा पूरी हो गई। प्रतीक्षा अनुमान के लिए समय दर्ज कर लिया गया।',
+    }
+    if (map[msg]) return map[msg]
+    if (msg.startsWith('Action failed:')) {
+      const rest = msg.slice('Action failed:'.length).trim()
+      return `यह कार्रवाई पूरी नहीं हो सकी: ${localizeError(rest, activeLang)}`
+    }
+    return localizeError(msg, activeLang, { fallback: msg })
+  }
+
   const value: AppStateContextValue = {
     currentUser,
     authStatus,
@@ -992,7 +1350,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     authPassword,
     authFullName,
     authLoading,
-    authError,
+    authError: localizedAuthError,
     googleClientId,
     openAuthModal,
     closeAuthModal,
@@ -1005,14 +1363,14 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     handleGoogleSignIn,
     handleRegisterSubmit,
     handleLogout,
-    routeAccessNotice,
+    routeAccessNotice: locSessionNotice(routeAccessNotice),
     setRouteAccessNotice,
     cities,
     selectedCity,
     handleSelectCity,
     facilities,
     facilitiesLoading,
-    facilitiesError,
+    facilitiesError: locErr(facilitiesError),
     selectedFacilityId,
     handleSelectFacility,
     facilityServices,
@@ -1025,24 +1383,37 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     loadGlobalCatalog,
     demoQueueStatus,
     demoQueueLoading,
-    demoQueueError,
+    demoQueueError: locErr(demoQueueError),
     loadDemoQueueStatus,
     citizenName,
     setCitizenName,
     citizenEmail,
     setCitizenEmail,
     activeSessionId,
+    mySessions,
+    mySessionsTotal,
+    mySessionsHasMore,
+    mySessionsLoading,
+    mySessionsLoadingMore,
+    mySessionsError: locErr(mySessionsError),
+    mySessionsLastSyncedAt,
     userStatus,
+    userStatusLastSyncedAt,
+    userStatusIsStale,
+    isBrowserOnline,
     citizenLoading,
-    citizenError,
-    sessionNotice,
+    citizenError: locErr(citizenError),
+    sessionNotice: locSessionNotice(sessionNotice),
     clearSessionNotice: () => setSessionNotice(null),
+    selectActiveSession,
+    loadMySessions,
+    loadMoreMySessions,
     handleJoinQueue,
     handleCancelTicket,
     handleDismissTicket,
     loadUserStatus,
     deskData,
-    operatorMessage,
+    operatorMessage: locOperatorMsg(operatorMessage),
     operatorIsError,
     loadOperatorDesk,
     handleOperatorCallNext,

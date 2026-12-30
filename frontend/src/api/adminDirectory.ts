@@ -13,7 +13,7 @@ import type {
   PaginatedResponse,
 } from '../types/adminDirectory'
 import { authenticatedFetch } from './auth'
-import { API_BASE_URL, ApiError } from './client'
+import { API_BASE_URL, ApiError, parseRetryAfterSeconds } from './client'
 
 async function parseJsonOrThrow<T>(response: Response, fallback: string): Promise<T> {
   if (!response.ok) {
@@ -30,7 +30,12 @@ async function parseJsonOrThrow<T>(response: Response, fallback: string): Promis
     } catch {
       // Ignore non-JSON error body
     }
-    throw new ApiError(response.status, detail || `${fallback} (HTTP ${response.status})`, detail)
+    throw new ApiError(
+      response.status,
+      detail || `${fallback} (HTTP ${response.status})`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
   return response.json() as Promise<T>
 }

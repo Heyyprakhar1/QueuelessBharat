@@ -7,7 +7,13 @@ import type {
   TokenResponse,
   User,
 } from '../types/auth'
-import { API_BASE_URL, type RequestOptions, fetchWithTimeout } from './client'
+import {
+  API_BASE_URL,
+  ApiError,
+  type RequestOptions,
+  fetchWithTimeout,
+  parseRetryAfterSeconds,
+} from './client'
 
 export type AuthSessionStatus =
   | 'restoring'
@@ -613,7 +619,13 @@ export async function login(credentials: LoginCredentials): Promise<TokenRespons
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Login failed: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Login failed: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   const data: TokenResponse = await response.json()
@@ -646,7 +658,13 @@ export async function register(data: RegisterData): Promise<TokenResponse> {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Registration failed: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Registration failed: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return login({ email: data.email, password: data.password })
@@ -682,7 +700,13 @@ export async function googleLogin(idToken: string): Promise<TokenResponse> {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Google sign-in failed: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Google sign-in failed: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   const data: TokenResponse = await response.json()
@@ -728,7 +752,13 @@ export async function getMe(): Promise<User> {
       clearInMemorySession('expired')
     }
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to fetch user: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Failed to fetch user: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   const user: User = await response.json()
@@ -783,7 +813,13 @@ export async function requestStaffAccount(data: StaffRegisterData): Promise<User
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Staff registration request failed: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Staff registration request failed: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return response.json()
@@ -798,7 +834,13 @@ export async function listUsers(isActive?: boolean): Promise<User[]> {
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to fetch users: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Failed to fetch users: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return response.json()
@@ -825,7 +867,13 @@ export async function activateUser(
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to activate user: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Failed to activate user: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return response.json()
@@ -844,7 +892,13 @@ export async function createPrivilegedUser(data: AdminCreateUserData): Promise<U
 
   if (!response.ok) {
     const errorBody = await response.json().catch(() => null)
-    throw new Error(errorBody?.detail || `Failed to provision user: HTTP ${response.status}`)
+    const detail = typeof errorBody?.detail === 'string' ? errorBody.detail : undefined
+    throw new ApiError(
+      response.status,
+      detail || `Failed to provision user: HTTP ${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return response.json()

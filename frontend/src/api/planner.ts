@@ -1,6 +1,6 @@
 import type { VisitPlanResponse } from '../types/planner'
 import { authenticatedFetch } from './auth'
-import { API_BASE_URL, ApiError } from './client'
+import { API_BASE_URL, ApiError, parseRetryAfterSeconds } from './client'
 
 /**
  * Fetches deterministic visit plan, arrival window, and document checklist for a service.
@@ -25,7 +25,12 @@ export async function fetchVisitPlan(serviceId: string): Promise<VisitPlanRespon
     } catch {
       // ignore json parse error
     }
-    throw new ApiError(response.status, errorDetail)
+    throw new ApiError(
+      response.status,
+      errorDetail,
+      errorDetail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
 
   return response.json()

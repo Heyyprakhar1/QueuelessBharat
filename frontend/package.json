@@ -7,10 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "test:i18n": "node scripts/check-i18n.fixtures.test.mjs",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json --noEmit",
+    "verify": "npm run lint && npm run check:i18n && npm run test:i18n && npm run typecheck:e2e && npm run build",
     "preview": "vite preview",
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.8"

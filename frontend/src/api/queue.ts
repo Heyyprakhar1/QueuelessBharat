@@ -1,5 +1,6 @@
 import type {
   Location,
+  MyActiveQueueSessionsResponse,
   OperatorDeskResponse,
   QueueSession,
   QueueStatusResponse,
@@ -30,7 +31,7 @@ export async function fetchCities(): Promise<string[]> {
     },
   })
   if (!response.ok) {
-    throw new Error(`Failed to fetch cities: HTTP ${response.status}`)
+    await throwQueueApiError(response, 'Failed to fetch cities')
   }
   return response.json()
 }
@@ -48,7 +49,7 @@ export async function fetchLocations(city?: string): Promise<Location[]> {
     },
   })
   if (!response.ok) {
-    throw new Error(`Failed to fetch locations: HTTP ${response.status}`)
+    await throwQueueApiError(response, 'Failed to fetch locations')
   }
   return response.json()
 }
@@ -66,7 +67,7 @@ export async function fetchServices(locationId?: string): Promise<Service[]> {
     },
   })
   if (!response.ok) {
-    throw new Error(`Failed to fetch services: HTTP ${response.status}`)
+    await throwQueueApiError(response, 'Failed to fetch services')
   }
   return response.json()
 }
@@ -84,7 +85,7 @@ export async function fetchQueueStatus(serviceId: string): Promise<QueueStatusRe
     }
   )
   if (!response.ok) {
-    throw new Error(`Failed to fetch queue status: HTTP ${response.status}`)
+    await throwQueueApiError(response, 'Failed to fetch queue status')
   }
   return response.json()
 }
@@ -116,6 +117,36 @@ export async function checkInQueue(
   })
   if (!response.ok) {
     await throwQueueApiError(response, 'Failed to check in')
+  }
+  return response.json()
+}
+
+/**
+ * Fetches active queue sessions strictly owned by the authenticated caller (bounded, no-store).
+ */
+export async function fetchMyQueueSessions(options?: {
+  includeRecentTerminal?: boolean
+  limit?: number
+  offset?: number
+  signal?: AbortSignal
+}): Promise<MyActiveQueueSessionsResponse> {
+  const params = new URLSearchParams()
+  if (options?.includeRecentTerminal) params.set('include_recent_terminal', 'true')
+  if (options?.limit != null) params.set('limit', String(options.limit))
+  if (options?.offset != null) params.set('offset', String(options.offset))
+  const qs = params.toString()
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/api/v1/queue/me/sessions${qs ? `?${qs}` : ''}`,
+    {
+      headers: {
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: options?.signal,
+    }
+  )
+  if (!response.ok) {
+    await throwQueueApiError(response, 'Failed to fetch active queue sessions')
   }
   return response.json()
 }
@@ -351,7 +382,10 @@ export async function cancelQueueSession(
 /**
  * Fetches the operator desk state (service info, active seated session, waiting queue).
  */
-export async function fetchOperatorDesk(serviceId?: string): Promise<OperatorDeskResponse> {
+export async function fetchOperatorDesk(
+  serviceId?: string,
+  signal?: AbortSignal
+): Promise<OperatorDeskResponse> {
   const url = serviceId
     ? `${API_BASE_URL}/api/v1/queue/services/${encodeURIComponent(serviceId)}/desk`
     : `${API_BASE_URL}/api/v1/queue/operator/desk`
@@ -359,6 +393,7 @@ export async function fetchOperatorDesk(serviceId?: string): Promise<OperatorDes
     headers: {
       Accept: 'application/json',
     },
+    signal,
   })
   if (!response.ok) {
     await throwQueueApiError(response, 'Failed to fetch operator desk')
@@ -379,10 +414,7 @@ export async function fetchWaitingSessions(serviceId: string): Promise<QueueSess
     }
   )
   if (!response.ok) {
-    const errorBody = await response.json().catch(() => null)
-    throw new Error(
-      errorBody?.detail || `Failed to fetch waiting sessions: HTTP ${response.status}`
-    )
+    await throwQueueApiError(response, 'Failed to fetch waiting sessions')
   }
   return response.json()
 }

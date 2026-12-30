@@ -137,6 +137,9 @@ export interface FacilityOperationalSummaryResponse {
   active_staff_count?: number | null
   attention_notices: AttentionNotice[]
   readiness_summary?: ReadinessSummary | null
+  public_app_base_url?: string | null
+  public_app_origin_status?: string
+  public_app_origin_warning?: string | null
   data_fetched_at: string
 }
 

@@ -1,5 +1,6 @@
 import type React from 'react'
 import { createContext, useCallback, useContext, useState } from 'react'
+import { useOptionalLanguage } from '../i18n'
 
 interface ToastItem {
   id: number
@@ -19,6 +20,8 @@ let nextToastId = 1
 
 export const ControlToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<ToastItem[]>([])
+  const langCtx = useOptionalLanguage()
+  const dismissLabel = langCtx?.language === 'hi' ? 'सूचना बंद करें' : 'Dismiss notification'
 
   const dismiss = useCallback((id: number) => {
     setItems((prev) => prev.filter((item) => item.id !== id))
@@ -56,7 +59,7 @@ export const ControlToastProvider: React.FC<{ children: React.ReactNode }> = ({ 
               <span className="leading-snug">{item.message}</span>
               <button
                 type="button"
-                aria-label="Dismiss notification"
+                aria-label={dismissLabel}
                 onClick={() => dismiss(item.id)}
                 className="opacity-75 hover:opacity-100 cursor-pointer text-base leading-none shrink-0"
               >

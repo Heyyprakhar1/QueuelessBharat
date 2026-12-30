@@ -6,7 +6,7 @@ import type {
   PaginatedResponse,
 } from '../types/directory'
 import { authenticatedFetch } from './auth'
-import { API_BASE_URL, ApiError } from './client'
+import { API_BASE_URL, ApiError, parseRetryAfterSeconds } from './client'
 
 /**
  * Explicitly opt-in simulation toggle strictly for development/test previews.
@@ -27,7 +27,12 @@ async function handleJson<T>(response: Response, fallbackMsg: string): Promise<T
     } catch {
       // ignore non-JSON error bodies
     }
-    throw new ApiError(response.status, detail || `${fallbackMsg} (HTTP ${response.status})`, detail)
+    throw new ApiError(
+      response.status,
+      detail || `${fallbackMsg} (HTTP ${response.status})`,
+      detail,
+      parseRetryAfterSeconds(response.headers.get('Retry-After'))
+    )
   }
   return response.json() as Promise<T>
 }

@@ -156,3 +156,27 @@ export interface OperatorDeskResponse {
   partnership_status?: string | null
   is_simulated_fixture?: boolean
 }
+
+export interface MyQueueSessionItem {
+  session: QueueSession
+  service_id: string
+  service_name: string
+  facility_id: string
+  facility_name: string
+  facility_slug?: string | null
+  facility_city: string
+  position?: number | null
+  people_ahead: number
+  active_counters: number
+  is_simulated: boolean
+  last_updated_at: string
+}
+
+export interface MyActiveQueueSessionsResponse {
+  items: MyQueueSessionItem[]
+  total: number
+  limit: number
+  offset: number
+  has_more: boolean
+  data_fetched_at: string
+}
