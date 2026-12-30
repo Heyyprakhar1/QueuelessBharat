@@ -369,7 +369,9 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                         ? isHi
                           ? 'डेटा अपडेट होने का समय उपलब्ध नहीं है; आगमन सुझाव अभी उपलब्ध नहीं है।'
                           : 'Data freshness timestamp is missing; arrival window recommendation is unavailable.'
-                        : isTelemetryStale && effectiveFreshnessSeconds !== null
+                        : plan.arrival_window.is_recommended &&
+                            isTelemetryStale &&
+                            effectiveFreshnessSeconds !== null
                           ? isHi
                             ? `नवीनतम डेटा ${freshnessAgeText} का होने के कारण आगमन सुझाव हटा दिया गया है।`
                             : `Arrival recommendation expired because the latest queue data is from ${freshnessAgeText}.`
