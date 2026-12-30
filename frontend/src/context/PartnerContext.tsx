@@ -59,30 +59,11 @@ export type ScopeErrorKind =
   | 'server'
   | 'network'
 
-export interface ExplicitFacilityParam {
-  present: boolean
-  id: string
-  malformed: boolean
-  errorCode: 'none' | 'empty' | 'conflict'
-  rawValues: string[]
-}
-
-export function parseExplicitFacilityParam(search: string): ExplicitFacilityParam {
-  const params = new URLSearchParams(search)
-  const rawValues = params.getAll('facility')
-  if (rawValues.length === 0) {
-    return { present: false, id: '', malformed: false, errorCode: 'none', rawValues: [] }
-  }
-  const trimmed = rawValues.map((v) => v.trim())
-  if (trimmed.some((v) => v.length === 0)) {
-    return { present: true, id: '', malformed: true, errorCode: 'empty', rawValues }
-  }
-  const unique = new Set(trimmed)
-  if (unique.size > 1) {
-    return { present: true, id: '', malformed: true, errorCode: 'conflict', rawValues }
-  }
-  return { present: true, id: [...unique][0], malformed: false, errorCode: 'none', rawValues }
-}
+import {
+  type ExplicitFacilityParam,
+  parseExplicitFacilityParam,
+} from '../utils/facilityParam'
+export { parseExplicitFacilityParam, type ExplicitFacilityParam }
 
 interface PartnerContextValue {
   scope: OperatorScopeResponse | null

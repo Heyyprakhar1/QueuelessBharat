@@ -10,6 +10,7 @@ import {
   setAdminServicePublication,
 } from '../api/adminDirectory'
 import { isDevSimulationAllowed } from '../api/directory'
+import { parseExplicitFacilityParam } from '../utils/facilityParam'
 import {
   CtrlBadge,
   CtrlIcon,
@@ -88,7 +89,7 @@ export const ControlServicesPage: React.FC = () => {
         .then((res) => {
           if (signal?.aborted) return
           setFacilities(res.items)
-          if (!searchParams.get('facility') && res.items.length > 0) {
+          if (!parseExplicitFacilityParam(window.location.search).present && res.items.length > 0) {
             setSearchParams({ facility: res.items[0].id }, { replace: true })
           }
         })
