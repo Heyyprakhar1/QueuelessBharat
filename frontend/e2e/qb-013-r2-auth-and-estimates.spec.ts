@@ -185,6 +185,12 @@ test.describe('QB-013-R2 — Auth Fallback Consistency & Estimate Freshness Trut
     await page.clock.install({ time: startMs })
     await mockBaseCatalog(page)
 
+    let fakeNowMs = startMs
+    const advanceClock = async (ms: number) => {
+      fakeNowMs += ms
+      await page.clock.runFor(ms)
+    }
+    let snapshotOriginMs = startMs
     let estPayload: Record<string, unknown> = {
       is_available: true,
       lower_minutes: 10,
@@ -197,8 +203,12 @@ test.describe('QB-013-R2 — Auth Fallback Consistency & Estimate Freshness Trut
     }
     let isSimulated = false
 
-    await page.route('**/api/v1/services/*/queue-status', (route) =>
-      route.fulfill({
+    await page.route('**/api/v1/services/*/queue-status', (route) => {
+      const effectiveFreshness =
+        typeof estPayload.freshness_seconds === 'number'
+          ? estPayload.freshness_seconds + Math.max(0, Math.floor((fakeNowMs - snapshotOriginMs) / 1000))
+          : estPayload.freshness_seconds
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -206,11 +216,14 @@ test.describe('QB-013-R2 — Auth Fallback Consistency & Estimate Freshness Trut
           people_ahead: 4,
           active_counters: 2,
           queue_state: { waiting_count: 4, in_service_count: 2, active_counters: 2 },
-          estimated_wait: estPayload,
+          estimated_wait: {
+            ...estPayload,
+            freshness_seconds: effectiveFreshness,
+          },
           is_simulated: isSimulated,
         }),
       })
-    )
+    })
     await page.route('**/api/v1/services/*/visit-plan', (route) =>
       route.fulfill({
         status: 200,
@@ -251,17 +264,19 @@ test.describe('QB-013-R2 — Auth Fallback Consistency & Estimate Freshness Trut
     )
 
     // 2. Advance controlled clock +20s -> 1795 + 20 = 1815s (> 1800s) transitions to Historical estimate!
-    await page.clock.runFor(20_000)
+    await advanceClock(20_000)
     await expect(waitCard).toContainText('Historical estimate')
     await expect(waitCard).not.toContainText('Estimate Available')
 
     // 3. Missing freshness timestamp on queue-status -> "Freshness unverified" (never assumed fresh)
+    snapshotOriginMs = fakeNowMs
     estPayload = { ...estPayload, freshness_seconds: null }
     await page.locator('#btn-check-queue').click()
     await expect(waitCard).toContainText('Freshness unverified')
     await expect(waitCard).not.toContainText('Estimate Available')
 
     // 4. Stale simulated (1801s) in Hindi -> "पिछला अनुमान" & "सिमुलेटेड अनुमान"
+    snapshotOriginMs = fakeNowMs
     estPayload = { ...estPayload, freshness_seconds: 1801 }
     isSimulated = true
     await page.locator('#language-select').selectOption('hi')
