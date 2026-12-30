@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type React from 'react'
 import {
   localizeEnum,
@@ -6,6 +7,10 @@ import {
   useLanguage,
 } from '../i18n'
 import type { Location, OperationalStatus, QueueStatusResponse, Service } from '../types/queue'
+import {
+  classifyEstimateState,
+  formatFreshnessAge,
+} from '../utils/estimatePresentation'
 import { Alert, Badge, Button, Card, EmptyState, FieldLabel, LoadingState, Select } from './ui'
 
 interface IndiaDemoExplorerProps {
@@ -138,6 +143,31 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
       : null
 
   const operationalStatus = demoQueueStatus?.operational_status
+
+  // Track elapsed wall-clock seconds since the current estimate snapshot arrived so an
+  // initially fresh estimate transitions cleanly to stale/historical while page stays open.
+  const [receivedAtMs, setReceivedAtMs] = useState<number>(() => Date.now())
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const ts = Date.now()
+    setReceivedAtMs(ts)
+    setNowMs(ts)
+  }, [demoQueueStatus])
+  useEffect(() => {
+    if (!demoQueueStatus?.estimated_wait?.is_available) return
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
+    return () => window.clearInterval(id)
+  }, [demoQueueStatus])
+
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - receivedAtMs) / 1000))
+  const estimatePresentation = classifyEstimateState(demoQueueStatus?.estimated_wait, {
+    isSimulated: demoQueueStatus?.is_simulated,
+    elapsedSeconds,
+  })
+  const freshnessAgeText = formatFreshnessAge(
+    estimatePresentation.effectiveFreshnessSeconds,
+    language
+  )
 
   return (
     <section aria-labelledby="service-discovery-heading" className="space-y-5">
@@ -422,11 +452,28 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
           {/* Header & Operational Status */}
           <div className="flex flex-col gap-2 border-b border-[var(--qb-border)] pb-4">
             <div className="flex flex-wrap items-center gap-2">
-              {demoQueueStatus.estimated_wait.is_available ? (
+              {estimatePresentation.state === 'fresh' && (
                 <Badge variant="success" size="xs" dot>
-                  {t('queue.estimateAvailable')}
+                  {isHi ? 'अनुमानित प्रतीक्षा समय' : 'Estimated waiting time'}
                 </Badge>
-              ) : (
+              )}
+              {(estimatePresentation.state === 'stale_historical' ||
+                estimatePresentation.state === 'simulated_stale') && (
+                <Badge variant="warning" size="xs" dot>
+                  {isHi ? 'पिछला अनुमान' : 'Historical estimate'}
+                </Badge>
+              )}
+              {estimatePresentation.state === 'simulated' && (
+                <Badge variant="warning" size="xs" dot>
+                  {isHi ? 'सिमुलेटेड अनुमान' : 'Simulated estimate'}
+                </Badge>
+              )}
+              {estimatePresentation.state === 'unverified_freshness' && (
+                <Badge variant="warning" size="xs" dot>
+                  {isHi ? 'डेटा समय अपुष्ट' : 'Freshness unverified'}
+                </Badge>
+              )}
+              {estimatePresentation.state === 'unavailable' && (
                 <Badge variant="warning" size="xs" dot>
                   {t('queue.estimateUnavailable')}
                 </Badge>
@@ -516,17 +563,23 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                 {demoQueueStatus.estimated_wait?.is_available ? (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {demoQueueStatus.is_simulated && (
+                      {estimatePresentation.isSimulated && (
                         <Badge variant="warning" size="xs">
                           {isHi ? 'सिमुलेटेड अनुमान' : 'Simulated estimate'}
                         </Badge>
                       )}
-                      {demoQueueStatus.estimated_wait.freshness_seconds != null &&
-                        demoQueueStatus.estimated_wait.freshness_seconds > 1800 && (
-                          <Badge variant="warning" size="xs">
-                            {isHi ? 'पुराना / ऐतिहासिक डेटा' : 'Stale / historical'}
-                          </Badge>
-                        )}
+                      {estimatePresentation.isHistoricalOrStale && (
+                        <Badge variant="warning" size="xs">
+                          {isHi
+                            ? `पिछला अनुमान (${freshnessAgeText})`
+                            : `Historical estimate (${freshnessAgeText})`}
+                        </Badge>
+                      )}
+                      {estimatePresentation.isFreshnessUnverified && (
+                        <Badge variant="warning" size="xs">
+                          {isHi ? 'डेटा समय अपुष्ट' : 'Freshness unverified'}
+                        </Badge>
+                      )}
                     </div>
                     <div className="text-2xl sm:text-3xl font-semibold text-[var(--qb-text)] tracking-tight tabular-nums">
                       {demoQueueStatus.estimated_wait.lower_minutes}&ndash;
@@ -562,14 +615,20 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                         </Badge>
                       )}
                     </div>
-                    {demoQueueStatus.estimated_wait.freshness_seconds != null &&
-                      demoQueueStatus.estimated_wait.freshness_seconds > 1800 && (
-                        <p className="text-[11px] leading-snug text-[var(--qb-warn-ink)]">
-                          {isHi
-                            ? 'नवीनतम डेटा 30 मिनट से पुराना है। यह केवल पिछला ऐतिहासिक अनुमान है; इसलिए स्मार्ट विज़िट प्लानर आगमन सुझाव नहीं दिखा रहा।'
-                            : 'Latest session telemetry is over 30 minutes old. This reflects historical throughput only, so Smart Visit Planner pauses arrival recommendations.'}
-                        </p>
-                      )}
+                    {estimatePresentation.isHistoricalOrStale && (
+                      <p className="text-[11px] leading-snug text-[var(--qb-warn-ink)]">
+                        {isHi
+                          ? `नवीनतम डेटा ${freshnessAgeText} का है। यह केवल पिछला अनुमान है — वर्तमान प्रतीक्षा समय नहीं। इसलिए स्मार्ट विज़िट प्लानर आगमन सुझाव नहीं दिखा रहा।`
+                          : `Latest session data is from ${freshnessAgeText}. This is a historical estimate only — not a current live estimate. Smart Visit Planner pauses arrival recommendations.`}
+                      </p>
+                    )}
+                    {estimatePresentation.isFreshnessUnverified && (
+                      <p className="text-[11px] leading-snug text-[var(--qb-warn-ink)]">
+                        {isHi
+                          ? 'डेटा अपडेट होने का समय उपलब्ध नहीं है; इसे वर्तमान लाइव अनुमान नहीं माना गया है।'
+                          : 'Data freshness timestamp is missing; this estimate is not treated as a current live estimate.'}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div id="demo-unavailable-msg" className="space-y-1 py-0.5">

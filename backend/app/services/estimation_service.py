@@ -42,6 +42,9 @@ from app.schemas.service import ServiceResponse
 from app.services.directory_service import is_publicly_visible_in_restricted_env
 from app.services.provenance import is_fully_simulated_fixture
 
+# Authoritative telemetry freshness window shared with Smart Visit Planner & frontend.
+ESTIMATE_FRESHNESS_MAX_SECONDS = 1800
+
 _NON_WAITING_SESSION_SPECS: dict[
     QueueSessionStatus, tuple[QueueOperationalStatus, str, str, str]
 ] = {
@@ -135,7 +138,7 @@ class EstimationService:
         )
         active_counters_count = (await self.session.execute(active_counter_stmt)).scalar() or 0
 
-        window_cutoff = now - timedelta(seconds=1800)
+        window_cutoff = now - timedelta(seconds=ESTIMATE_FRESHNESS_MAX_SECONDS)
         recent_obs_stmt = (
             select(WaitObservation)
             .where(

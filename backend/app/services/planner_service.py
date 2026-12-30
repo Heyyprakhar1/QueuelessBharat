@@ -19,7 +19,10 @@ from app.schemas.planner import (
     VisitPlanResponse,
 )
 from app.services.directory_service import is_publicly_visible_in_restricted_env
-from app.services.estimation_service import EstimationService
+from app.services.estimation_service import (
+    ESTIMATE_FRESHNESS_MAX_SECONDS,
+    EstimationService,
+)
 from app.services.provenance import is_fully_simulated_fixture
 
 # Authoritative government verified and statutory document checklists
@@ -1004,8 +1007,8 @@ class PlannerService:
                 reason=est.reason or "Queue estimation is currently unavailable.",
             )
 
-        # 6. Check for stale data (> 1800 seconds / 30 minutes) or missing freshness timestamp
-        if freshness_sec is None or freshness_sec > 1800:
+        # 6. Check for stale data (> ESTIMATE_FRESHNESS_MAX_SECONDS) or missing freshness timestamp
+        if freshness_sec is None or freshness_sec > ESTIMATE_FRESHNESS_MAX_SECONDS:
             return ArrivalWindowRecommendation(
                 is_recommended=False,
                 confidence=None,

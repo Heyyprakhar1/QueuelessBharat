@@ -10,6 +10,7 @@ import {
   useLanguage,
 } from '../i18n'
 import type { VisitPlanResponse } from '../types/planner'
+import { ESTIMATE_FRESHNESS_MAX_SECONDS } from '../utils/estimatePresentation'
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState } from './ui'
 
 interface SmartVisitPlannerProps {
@@ -124,14 +125,15 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
     }
   }
 
+  const rawFreshness = plan?.arrival_window.data_freshness_seconds
+  const hasValidFreshness =
+    typeof rawFreshness === 'number' && Number.isFinite(rawFreshness) && rawFreshness >= 0
   const isTelemetryStale = Boolean(
-    (plan?.arrival_window.data_freshness_seconds !== null &&
-      plan?.arrival_window.data_freshness_seconds !== undefined &&
-      plan?.arrival_window.data_freshness_seconds > 1800) ||
+    (hasValidFreshness && rawFreshness > ESTIMATE_FRESHNESS_MAX_SECONDS) ||
       (plan?.arrival_window.reason?.toLowerCase().includes('stale') ?? false)
   )
   const isArrivalWindowRecommended = Boolean(
-    plan?.arrival_window.is_recommended && !isTelemetryStale
+    plan?.arrival_window.is_recommended && hasValidFreshness && !isTelemetryStale
   )
 
   return (
@@ -328,9 +330,13 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                 <Alert variant="warning" title={t('planner.arrivalWindowHeading')}>
                   <div className="space-y-1">
                     <p className="font-medium">
-                      {plan.arrival_window.reason
-                        ? localizeEstimateReason(plan.arrival_window.reason, language)
-                        : t('planner.staleDataNotice')}
+                      {!hasValidFreshness && !isTelemetryStale
+                        ? isHi
+                          ? 'डेटा अपडेट होने का समय उपलब्ध नहीं है; आगमन सुझाव अभी उपलब्ध नहीं है।'
+                          : 'Data freshness timestamp is missing; arrival window recommendation is unavailable.'
+                        : plan.arrival_window.reason
+                          ? localizeEstimateReason(plan.arrival_window.reason, language)
+                          : t('planner.staleDataNotice')}
                     </p>
                     <p className="text-xs opacity-90">
                       {isHi
