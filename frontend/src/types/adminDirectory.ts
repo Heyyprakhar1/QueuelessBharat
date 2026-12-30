@@ -158,6 +158,7 @@ export interface AdminVerificationReviewPayload {
   source_title?: string | null
   source_url?: string | null
   note?: string | null
+  expected_updated_at?: string | null
 }
 
 export interface AdminPublicationUpdatePayload {

@@ -771,6 +771,23 @@ class DirectoryService:
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
 
+        if data.expected_updated_at is not None and location.updated_at is not None:
+            current_ts = (
+                location.updated_at
+                if location.updated_at.tzinfo is not None
+                else location.updated_at.replace(tzinfo=UTC)
+            ).astimezone(UTC)
+            expected_ts = (
+                data.expected_updated_at
+                if data.expected_updated_at.tzinfo is not None
+                else data.expected_updated_at.replace(tzinfo=UTC)
+            ).astimezone(UTC)
+            if abs((current_ts - expected_ts).total_seconds()) > 0.001:
+                raise ConflictError(
+                    "This facility was updated by another reviewer. Refresh and review "
+                    "the latest details before saving."
+                )
+
         target_status = data.verification_status
         if target_status == VerificationStatus.VERIFIED:
             if location.data_provenance == DataProvenance.SIMULATED:
@@ -793,6 +810,8 @@ class DirectoryService:
 
         prev_status = location.verification_status
         location.verification_status = target_status.value
+        # Advance updated_at explicitly so concurrent reviewers reliably receive HTTP 409.
+        location.updated_at = datetime.now(UTC)
         # Explicitly NEVER alter partnership_status here.
         await self._record_audit(
             actor_user_id=actor_user_id,

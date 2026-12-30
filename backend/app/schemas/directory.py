@@ -206,6 +206,13 @@ class AdminVerificationReviewRequest(BaseModel):
     source_title: str | None = Field(default=None, max_length=255)
     source_url: str | None = Field(default=None, max_length=500)
     note: str | None = Field(default=None, max_length=1000)
+    expected_updated_at: datetime | None = Field(
+        default=None,
+        description=(
+            "Optional optimistic concurrency token matching the facility's updated_at timestamp. "
+            "If supplied and mismatched, the server rejects the review with HTTP 409 Conflict."
+        ),
+    )
 
     _check_source_url = field_validator("source_url")(_validate_http_url)
 
