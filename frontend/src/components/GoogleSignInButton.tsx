@@ -90,7 +90,11 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
           if (response?.credential) {
             void onSuccess(response.credential)
           } else {
-            onError('Google authentication did not return a valid credential.')
+            onError(
+              isHi
+                ? 'Google साइन इन से सही जानकारी नहीं मिली।'
+                : 'Google authentication did not return a valid credential.'
+            )
           }
         },
         auto_select: false,
@@ -152,7 +156,11 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
           loadingText={t('authModal.verifyingGoogle')}
           onClick={() => {
             if (!clientId) {
-              onError('Google OAuth Client ID is not configured. Please set GOOGLE_CLIENT_ID in backend or frontend.')
+              onError(
+                isHi
+                  ? 'Google साइन इन अभी उपलब्ध नहीं है। कृपया ईमेल से साइन इन करें।'
+                  : 'Google sign-in is not available right now. Please sign in with email instead.'
+              )
               return
             }
             if (window.google?.accounts?.id) {

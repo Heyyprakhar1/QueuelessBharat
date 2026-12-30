@@ -96,7 +96,7 @@ export const en: TranslationDictionary = {
     authRequiredHeading: 'Citizen Sign-In Required',
     authRequiredDesc:
       'To issue a digital queue token and reserve your place in line, please sign in with your account. Sign-in does not verify citizenship or government identity.',
-    continueWithGoogle: 'Continue with Google to Issue Token',
+    continueWithGoogle: 'Sign in to continue',
     verifiedCitizenLabel: 'Signed-in user:',
     citizenRole: 'CITIZEN',
     selectServiceLabel: 'Select Civic Service Window',
@@ -105,7 +105,7 @@ export const en: TranslationDictionary = {
     participantNamePlaceholder: 'Citizen Full Name',
     issueDigitalTokenBtn: 'Issue Digital Token',
     issuingDigitalToken: 'Issuing Digital Token...',
-    assignedIdentityNote: 'Token will be assigned under your verified Google identity.',
+    assignedIdentityNote: 'Token will be assigned under your signed-in account.',
     ref: 'Ref: {id}',
     statusWaiting: 'WAITING IN LINE',
     statusInService: 'NOW AT COUNTER (IN SERVICE)',

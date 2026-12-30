@@ -96,7 +96,7 @@ export const hi: TranslationDictionary = {
     authRequiredHeading: 'नागरिक साइन इन आवश्यक',
     authRequiredDesc:
       'डिजिटल टोकन लेने और अपनी बारी सुरक्षित करने के लिए कृपया अपने खाते से साइन इन करें। यह नकली बुकिंग रोकने में मदद करता है।',
-    continueWithGoogle: 'टोकन लेने के लिए Google से जारी रखें',
+    continueWithGoogle: 'आगे बढ़ने के लिए साइन इन करें',
     verifiedCitizenLabel: 'साइन इन उपयोगकर्ता:',
     citizenRole: 'नागरिक',
     selectServiceLabel: 'सेवा काउंटर चुनें',

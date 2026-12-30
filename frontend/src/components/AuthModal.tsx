@@ -98,7 +98,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setStaffRequestSuccess(t('authModal.staffRequestSuccess'))
       setAuthPassword('')
     } catch (err) {
-      setStaffRequestError(err instanceof Error ? err.message : 'Failed to submit staff request')
+      setStaffRequestError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'स्टाफ़ खाता अनुरोध नहीं भेजा जा सका।'
+            : 'Failed to submit staff request'
+      )
     } finally {
       setStaffRequestLoading(false)
     }
@@ -240,7 +246,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {/* TAB 1: GOOGLE CITIZEN IDENTITY VERIFICATION */}
+        {/* TAB 1: CITIZEN SIGN-IN (Google + consistent Email fallback) */}
         {activeTab === 'citizen' && (
           <div className="space-y-4">
             <div className="p-3.5 rounded-lg bg-[var(--qb-accent-soft)] border border-[var(--qb-border)] text-xs space-y-1">
@@ -262,8 +268,95 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
 
-            <div className="pt-1 text-center text-[11px] text-[var(--qb-text-muted)]">
-              {t('authModal.openIdScopeNote')}
+            <div className="flex items-center gap-3 text-xs text-[var(--qb-text-muted)]">
+              <span className="flex-1 h-px bg-[var(--qb-border)]" aria-hidden="true" />
+              <span>{isHi ? 'या ईमेल से साइन इन करें' : 'Or sign in with email'}</span>
+              <span className="flex-1 h-px bg-[var(--qb-border)]" aria-hidden="true" />
+            </div>
+
+            <form
+              id="form-citizen-email-login"
+              onSubmit={onSubmitStaffLogin}
+              className="space-y-3"
+            >
+              <div>
+                <label htmlFor="input-citizen-login-email" className={modalLabelCls}>
+                  {t('authModal.emailAddressLabel')}
+                </label>
+                <input
+                  id="input-citizen-login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className={modalInputCls}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="input-citizen-login-password" className={modalLabelCls}>
+                  {t('authModal.passwordLabel')}
+                </label>
+                <div className="relative">
+                  <input
+                    id="input-citizen-login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={`${modalInputCls} pr-16`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword
+                        ? isHi
+                          ? 'पासवर्ड छिपाएँ'
+                          : 'Hide password'
+                        : isHi
+                          ? 'पासवर्ड दिखाएँ'
+                          : 'Show password'
+                    }
+                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  >
+                    {showPassword ? (isHi ? 'छिपाएँ' : 'Hide') : isHi ? 'दिखाएँ' : 'Show'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                id="btn-citizen-email-login"
+                type="submit"
+                disabled={authLoading}
+                aria-busy={authLoading || undefined}
+                className={modalPrimaryBtnCls}
+              >
+                {authLoading
+                  ? t('authModal.signingIn')
+                  : isHi
+                    ? 'ईमेल से साइन इन करें'
+                    : 'Sign in with email'}
+              </button>
+            </form>
+
+            <div className="flex flex-col items-center gap-1 pt-1 text-center text-[11px] text-[var(--qb-text-muted)]">
+              <button
+                id="btn-switch-citizen-register"
+                type="button"
+                onClick={() => {
+                  clearAllAuthErrors()
+                  onTabChange('register')
+                }}
+                className="text-xs font-medium text-[var(--qb-accent)] hover:underline underline-offset-2 cursor-pointer rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              >
+                {isHi ? 'नया नागरिक खाता बनाएँ' : 'New here? Create a citizen account'} &rarr;
+              </button>
+              <span>{t('authModal.openIdScopeNote')}</span>
             </div>
           </div>
         )}
