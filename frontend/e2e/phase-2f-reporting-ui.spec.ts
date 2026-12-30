@@ -282,7 +282,7 @@ test.describe('Phase 2F.3 — Operational Intelligence UI', () => {
 
     // Switch through tabs (Hourly, Services, Counters)
     await page.getByTestId('tab-report-hourly').click()
-    await expect(page.getByText('Hourly Operational Activity')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Hourly Operational Activity' })).toBeVisible()
     await page.getByTestId('tab-report-services').click()
     await expect(page.getByTestId('services-breakdown-table')).toContainText('General OPD Desk')
     await page.getByTestId('tab-report-counters').click()

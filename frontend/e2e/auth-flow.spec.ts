@@ -159,7 +159,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // 1. Verify signed-out Token Desk state
     await expect(page.locator('#token-desk-signed-out')).toBeVisible()
-    await expect(page.getByText('Verified Citizen Access Required')).toBeVisible()
+    await expect(page.getByText('Citizen Sign-In Required')).toBeVisible()
     await expect(page.locator('#btn-desk-signin')).toBeVisible()
 
     // 2. Open citizen access modal
