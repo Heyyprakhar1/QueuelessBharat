@@ -60,6 +60,12 @@ jobs:
           cd frontend
           npm run lint
 
+      - name: Frontend - Localization Audit & Scanner Fixtures
+        run: |
+          cd frontend
+          npm run check:i18n
+          npm run test:i18n
+
       - name: Frontend - TypeScript Validation
         run: |
           cd frontend

@@ -98,9 +98,12 @@ Citizens & Staff (Browser)
    cd QueuelessBharat
    ```
 
-2. Create a local environment configuration from the template:
+2. Create a local environment configuration from the template and set required secrets (`POSTGRES_PASSWORD` and `AUTH_SECRET_KEY`):
    ```bash
    cp .env.example .env
+   chmod 600 .env
+   # Generate and populate POSTGRES_PASSWORD (e.g., openssl rand -base64 32)
+   # and AUTH_SECRET_KEY (e.g., openssl rand -hex 32) inside .env
    ```
 
 3. Build and launch all services (frontend, backend, PostgreSQL):
@@ -114,11 +117,11 @@ Citizens & Staff (Browser)
    ```
 
 5. Access local endpoints:
-   - **Web Application:** [http://localhost:80](http://localhost:80)
-   - **Direct Backend API Docs (Swagger):** [http://localhost:8001/docs](http://localhost:8001/docs)
+   - **Web Application:** [http://localhost:80](http://localhost:80) (or [http://127.0.0.1:80](http://127.0.0.1:80))
+   - **Direct Backend API Docs (Swagger, non-production only):** [http://localhost:8000/docs](http://localhost:8000/docs)
    - **Proxied API Health Check:** [http://localhost:80/api/v1/health](http://localhost:80/api/v1/health)
 
-6. Stop local containers:
+6. Stop local containers (without deleting persistent database data):
    ```bash
    docker compose down
    ```
