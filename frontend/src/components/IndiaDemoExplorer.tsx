@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type React from 'react'
 import {
+  localizeDemoServiceDescription,
   localizeEnum,
   localizeEstimateReason,
   localizeOperationalMessage,
@@ -494,7 +495,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
             </h3>
             {selectedDemoService.description && (
               <p className="text-xs sm:text-sm text-[var(--qb-text-muted)]">
-                {selectedDemoService.description}
+                {localizeDemoServiceDescription(selectedDemoService.description, language)}
               </p>
             )}
             {operationalStatus?.message && (

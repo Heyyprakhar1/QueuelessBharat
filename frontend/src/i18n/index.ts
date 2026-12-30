@@ -8,6 +8,7 @@ export {
   normalizeLanguage,
 } from './LanguageContext'
 export {
+  localizeDemoServiceDescription,
   localizeEnum,
   localizeError,
   localizeEstimateReason,

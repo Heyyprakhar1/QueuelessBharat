@@ -427,6 +427,34 @@ export function formatLocaleDateTime(
   ).format(date)
 }
 
+const DEMO_SERVICE_DESCRIPTIONS_HI: Record<string, string> = {
+  'Document verification and academic admission seat clearance':
+    'दस्तावेज़ों की जाँच और प्रवेश के लिए सीट की पुष्टि',
+  'Semester fee collection and scholarship documentation clearance':
+    'सेमेस्टर शुल्क जमा करना और छात्रवृत्ति दस्तावेज़ों की जाँच',
+  'Civil registration certificate and municipal trade tax clearance':
+    'नागरिक पंजीकरण प्रमाण-पत्र और नगर व्यापार कर निपटारा',
+  'Renewal of existing permanent driving licence':
+    'मौजूदा स्थायी ड्राइविंग लाइसेंस का नवीनीकरण',
+  'Fresh application for learner licence test':
+    'लर्नर लाइसेंस परीक्षा के लिए नया आवेदन',
+  'Issuance and verification of civic vital records':
+    'जन्म/मृत्यु जैसे नागरिक अभिलेखों का सत्यापन और निर्गमन',
+}
+
+/**
+ * Localizes known application-controlled demo service descriptions in Hindi mode.
+ * Preserves English and any external/official descriptions verbatim.
+ */
+export function localizeDemoServiceDescription(
+  raw: string | null | undefined,
+  lang: Language
+): string {
+  if (!raw) return ''
+  if (lang !== 'hi') return raw
+  return DEMO_SERVICE_DESCRIPTIONS_HI[raw.trim()] || raw
+}
+
 function sanitizeText(raw: string): string {
   if (
     /traceback|sqlstate|sqlalchemy|psycopg|asyncpg|syntax error|constraint|exception:|stack trace/i.test(
