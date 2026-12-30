@@ -10,7 +10,10 @@ import {
   useLanguage,
 } from '../i18n'
 import type { VisitPlanResponse } from '../types/planner'
-import { ESTIMATE_FRESHNESS_MAX_SECONDS } from '../utils/estimatePresentation'
+import {
+  ESTIMATE_FRESHNESS_MAX_SECONDS,
+  formatFreshnessAge,
+} from '../utils/estimatePresentation'
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState } from './ui'
 
 interface SmartVisitPlannerProps {
@@ -31,6 +34,8 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
   const [plan, setPlan] = useState<VisitPlanResponse | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [errorObj, setErrorObj] = useState<unknown>(null)
+  const [receivedAtMs, setReceivedAtMs] = useState<number>(() => Date.now())
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
 
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
     if (!serviceId) return {}
@@ -62,12 +67,16 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
     fetchVisitPlan(serviceId)
       .then((data) => {
         if (isMounted) {
+          const ts = Date.now()
           setPlan(data)
+          setReceivedAtMs(ts)
+          setNowMs(ts)
           setLoading(false)
         }
       })
       .catch((err) => {
         if (isMounted) {
+          // Never reset receivedAtMs or revive an expired plan on failed refresh.
           setErrorObj(err)
           setLoading(false)
         }
@@ -125,16 +134,40 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
     }
   }
 
+  // Expire arrival recommendations automatically once effective freshness passes 1800s,
+  // including after background tab restoration or device sleep/wake.
+  useEffect(() => {
+    if (!plan?.arrival_window.is_recommended) return
+    const tick = () => setNowMs(Date.now())
+    const intervalId = window.setInterval(tick, 15_000)
+    const onVisible = () => {
+      if (!document.hidden) tick()
+    }
+    window.addEventListener('focus', tick)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', tick)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [plan])
+
   const rawFreshness = plan?.arrival_window.data_freshness_seconds
   const hasValidFreshness =
     typeof rawFreshness === 'number' && Number.isFinite(rawFreshness) && rawFreshness >= 0
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - receivedAtMs) / 1000))
+  const effectiveFreshnessSeconds = hasValidFreshness
+    ? Math.floor(rawFreshness) + elapsedSeconds
+    : null
   const isTelemetryStale = Boolean(
-    (hasValidFreshness && rawFreshness > ESTIMATE_FRESHNESS_MAX_SECONDS) ||
-      (plan?.arrival_window.reason?.toLowerCase().includes('stale') ?? false)
+    (effectiveFreshnessSeconds !== null &&
+      effectiveFreshnessSeconds > ESTIMATE_FRESHNESS_MAX_SECONDS) ||
+      (!hasValidFreshness && (plan?.arrival_window.reason?.toLowerCase().includes('stale') ?? false))
   )
   const isArrivalWindowRecommended = Boolean(
     plan?.arrival_window.is_recommended && hasValidFreshness && !isTelemetryStale
   )
+  const freshnessAgeText = formatFreshnessAge(effectiveFreshnessSeconds, language)
 
   return (
     <Card id="smart-visit-planner-section" padding="none" className="relative overflow-hidden">
@@ -226,7 +259,10 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                     setErrorObj(null)
                     fetchVisitPlan(serviceId)
                       .then((d) => {
+                        const ts = Date.now()
                         setPlan(d)
+                        setReceivedAtMs(ts)
+                        setNowMs(ts)
                         setLoading(false)
                       })
                       .catch((e) => {
@@ -288,11 +324,10 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                           : 'Bounded target window derived from recent counter throughput'}
                       </div>
                     </div>
-                    {plan.arrival_window.data_freshness_seconds !== null &&
-                      plan.arrival_window.data_freshness_seconds !== undefined && (
+                    {effectiveFreshnessSeconds !== null && (
                         <div className="text-left sm:text-right text-xs text-[var(--qb-text-muted)] tabular-nums shrink-0">
                           {t('planner.telemetryFreshness', {
-                            seconds: plan.arrival_window.data_freshness_seconds,
+                            seconds: effectiveFreshnessSeconds,
                           })}
                         </div>
                       )}
@@ -334,9 +369,13 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                         ? isHi
                           ? 'डेटा अपडेट होने का समय उपलब्ध नहीं है; आगमन सुझाव अभी उपलब्ध नहीं है।'
                           : 'Data freshness timestamp is missing; arrival window recommendation is unavailable.'
-                        : plan.arrival_window.reason
-                          ? localizeEstimateReason(plan.arrival_window.reason, language)
-                          : t('planner.staleDataNotice')}
+                        : isTelemetryStale && effectiveFreshnessSeconds !== null
+                          ? isHi
+                            ? `नवीनतम डेटा ${freshnessAgeText} का होने के कारण आगमन सुझाव हटा दिया गया है।`
+                            : `Arrival recommendation expired because the latest queue data is from ${freshnessAgeText}.`
+                          : plan.arrival_window.reason
+                            ? localizeEstimateReason(plan.arrival_window.reason, language)
+                            : t('planner.staleDataNotice')}
                     </p>
                     <p className="text-xs opacity-90">
                       {isHi
