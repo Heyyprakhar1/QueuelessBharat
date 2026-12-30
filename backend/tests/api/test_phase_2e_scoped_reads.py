@@ -473,6 +473,12 @@ async def test_partnership_activation_rejected_when_readiness_incomplete(
     ).status_code == 200
 
     # Directory verification never activates partnership
+    fac_b_current = (
+        await client.get(
+            f"/api/v1/admin/directory/facilities/{fac_b_id}",
+            headers={"Authorization": f"Bearer {adm_tok}"},
+        )
+    ).json()
     assert (
         await client.post(
             f"/api/v1/admin/directory/facilities/{fac_b_id}/review",
@@ -481,6 +487,7 @@ async def test_partnership_activation_rejected_when_readiness_incomplete(
                 "verification_status": "verified",
                 "source_title": "Test Directory Source",
                 "source_url": "https://example.org/test-source",
+                "expected_updated_at": fac_b_current["updated_at"],
             },
         )
     ).status_code == 200

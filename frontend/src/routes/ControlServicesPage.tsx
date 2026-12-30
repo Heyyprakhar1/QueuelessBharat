@@ -212,6 +212,7 @@ export const ControlServicesPage: React.FC = () => {
         verification_status: status,
         source_title: svc.source_title,
         source_url: svc.source_url,
+        expected_updated_at: svc.updated_at,
         note: isHi
           ? `कंट्रोल सेंटर सेवाओं से अपडेट (${status})`
           : `Updated via Control Center Services (${status})`,

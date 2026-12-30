@@ -1,7 +1,7 @@
 """City-independent Civic Directory service with provenance, visibility, and audit controls."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -771,22 +771,21 @@ class DirectoryService:
         if not location:
             raise ResourceNotFoundError("Facility", str(facility_id))
 
-        if data.expected_updated_at is not None and location.updated_at is not None:
-            current_ts = (
-                location.updated_at
-                if location.updated_at.tzinfo is not None
-                else location.updated_at.replace(tzinfo=UTC)
-            ).astimezone(UTC)
-            expected_ts = (
-                data.expected_updated_at
-                if data.expected_updated_at.tzinfo is not None
-                else data.expected_updated_at.replace(tzinfo=UTC)
-            ).astimezone(UTC)
-            if abs((current_ts - expected_ts).total_seconds()) > 0.001:
-                raise ConflictError(
-                    "This facility was updated by another reviewer. Refresh and review "
-                    "the latest details before saving."
-                )
+        if location.updated_at is None:
+            raise ConflictError(
+                "Facility version timestamp is unavailable. Refresh and retry review."
+            )
+        current_ts = (
+            location.updated_at
+            if location.updated_at.tzinfo is not None
+            else location.updated_at.replace(tzinfo=UTC)
+        ).astimezone(UTC)
+        expected_ts = data.expected_updated_at.astimezone(UTC)
+        if current_ts != expected_ts:
+            raise ConflictError(
+                "This facility was updated by another reviewer. Refresh and review "
+                "the latest details before saving."
+            )
 
         target_status = data.verification_status
         if target_status == VerificationStatus.VERIFIED:
@@ -810,8 +809,12 @@ class DirectoryService:
 
         prev_status = location.verification_status
         location.verification_status = target_status.value
-        # Advance updated_at explicitly so concurrent reviewers reliably receive HTTP 409.
-        location.updated_at = datetime.now(UTC)
+        # Advance updated_at strictly monotonically at UTC microsecond precision
+        # so rapid consecutive reviews never reuse the same optimistic version token.
+        next_ts = datetime.now(UTC)
+        if next_ts <= current_ts:
+            next_ts = current_ts + timedelta(microseconds=1)
+        location.updated_at = next_ts
         # Explicitly NEVER alter partnership_status here.
         await self._record_audit(
             actor_user_id=actor_user_id,
@@ -1030,6 +1033,22 @@ class DirectoryService:
         if not svc:
             raise ResourceNotFoundError("Service", str(service_id))
 
+        if svc.updated_at is None:
+            raise ConflictError(
+                "Service version timestamp is unavailable. Refresh and retry review."
+            )
+        current_ts = (
+            svc.updated_at
+            if svc.updated_at.tzinfo is not None
+            else svc.updated_at.replace(tzinfo=UTC)
+        ).astimezone(UTC)
+        expected_ts = data.expected_updated_at.astimezone(UTC)
+        if current_ts != expected_ts:
+            raise ConflictError(
+                "This service was updated by another reviewer. Refresh and review "
+                "the latest details before saving."
+            )
+
         target_status = data.verification_status
         if target_status == VerificationStatus.VERIFIED:
             if svc.data_provenance == DataProvenance.SIMULATED:
@@ -1052,6 +1071,10 @@ class DirectoryService:
 
         prev_status = svc.verification_status
         svc.verification_status = target_status.value
+        next_ts = datetime.now(UTC)
+        if next_ts <= current_ts:
+            next_ts = current_ts + timedelta(microseconds=1)
+        svc.updated_at = next_ts
         await self._record_audit(
             actor_user_id=actor_user_id,
             entity_type="service",

@@ -349,7 +349,10 @@ class TestCivicDirectoryPublicAndAdmin:
         # Cannot verify without source_title + source_url
         missing_src = await unauth_client.post(
             f"/api/v1/admin/directory/facilities/{fac['id']}/review",
-            json={"verification_status": "verified"},
+            json={
+                "verification_status": "verified",
+                "expected_updated_at": fac["updated_at"],
+            },
             headers=adm_headers,
         )
         assert missing_src.status_code == 400
@@ -371,6 +374,7 @@ class TestCivicDirectoryPublicAndAdmin:
                 "source_title": "Official Portal",
                 "source_url": "https://example.org/official-listing",
                 "note": "Checked official directory.",
+                "expected_updated_at": patch_resp.json()["updated_at"],
             },
             headers=adm_headers,
         )
@@ -454,6 +458,7 @@ class TestCivicDirectoryPublicAndAdmin:
                     "verification_status": "verified",
                     "source_title": "Fake Source",
                     "source_url": "https://example.org",
+                    "expected_updated_at": sim_fac["updated_at"],
                 },
                 headers=adm_headers,
             )
@@ -879,11 +884,16 @@ class TestAdminDirectorySummaryAndServices:
                 headers=adm_headers,
             )
         ).json()
-        await unauth_client.post(
-            f"/api/v1/admin/directory/facilities/{f_live['id']}/review",
-            json={"verification_status": "verified"},
-            headers=adm_headers,
-        )
+        assert (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{f_live['id']}/review",
+                json={
+                    "verification_status": "verified",
+                    "expected_updated_at": f_live["updated_at"],
+                },
+                headers=adm_headers,
+            )
+        ).status_code == 200
         await unauth_client.post(
             f"/api/v1/admin/directory/facilities/{f_live['id']}/publication",
             json={"publication_status": "published"},
@@ -923,11 +933,16 @@ class TestAdminDirectorySummaryAndServices:
                 headers=adm_headers,
             )
         ).json()
-        await unauth_client.post(
-            f"/api/v1/admin/directory/facilities/{f_other['id']}/review",
-            json={"verification_status": "in_review"},
-            headers=adm_headers,
-        )
+        assert (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{f_other['id']}/review",
+                json={
+                    "verification_status": "in_review",
+                    "expected_updated_at": f_other["updated_at"],
+                },
+                headers=adm_headers,
+            )
+        ).status_code == 200
         await unauth_client.post(
             f"/api/v1/admin/directory/facilities/{f_other['id']}/publication",
             json={"publication_status": "published"},
@@ -955,11 +970,16 @@ class TestAdminDirectorySummaryAndServices:
                 headers=adm_headers,
             )
         ).json()
-        await unauth_client.post(
-            f"/api/v1/admin/directory/facilities/{f_draft['id']}/review",
-            json={"verification_status": "needs_reverification"},
-            headers=adm_headers,
-        )
+        assert (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{f_draft['id']}/review",
+                json={
+                    "verification_status": "needs_reverification",
+                    "expected_updated_at": f_draft["updated_at"],
+                },
+                headers=adm_headers,
+            )
+        ).status_code == 200
 
         # 4. Archived + unverified
         f_arch = (
@@ -1181,11 +1201,17 @@ class TestAdminDirectorySummaryAndServices:
             )
         ).json()
         # Mutate simulated facility with an action whose changes JSON omits data_provenance.
-        await unauth_client.post(
-            f"/api/v1/admin/directory/facilities/{sim_fac['id']}/review",
-            json={"verification_status": "in_review", "note": "Dev inspection"},
-            headers=adm_headers,
-        )
+        assert (
+            await unauth_client.post(
+                f"/api/v1/admin/directory/facilities/{sim_fac['id']}/review",
+                json={
+                    "verification_status": "in_review",
+                    "note": "Dev inspection",
+                    "expected_updated_at": sim_fac["updated_at"],
+                },
+                headers=adm_headers,
+            )
+        ).status_code == 200
         # Create a service under simulated facility.
         sim_svc = (
             await unauth_client.post(

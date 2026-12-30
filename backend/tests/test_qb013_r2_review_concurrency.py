@@ -1,10 +1,11 @@
-"""QB-013-R2 regression tests for review optimistic concurrency and freshness constants."""
+"""QB-013-R3 strict review version contract unit tests."""
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 from app.domain.enums import DataProvenance, VerificationStatus
 from app.domain.exceptions import ConflictError
@@ -19,8 +20,8 @@ def _make_location(
 ) -> Location:
     return Location(
         id=uuid.uuid4(),
-        slug="test-r2-office",
-        name="Test R2 Civic Office",
+        slug="test-r3-office",
+        name="Test R3 Civic Office",
         category="government_office",
         address="1 Test Road",
         city="Pune",
@@ -55,10 +56,21 @@ def _mock_session_returning(loc: Location) -> AsyncMock:
     return session
 
 
+def test_review_request_requires_timezone_aware_version() -> None:
+    with pytest.raises(ValidationError):
+        AdminVerificationReviewRequest(verification_status=VerificationStatus.VERIFIED)  # type: ignore[call-arg]
+
+    with pytest.raises(ValidationError):
+        AdminVerificationReviewRequest(
+            verification_status=VerificationStatus.VERIFIED,
+            expected_updated_at=datetime(2026, 10, 1, 10, 0, 0),  # naive datetime rejected
+        )
+
+
 @pytest.mark.asyncio
-async def test_review_rejects_stale_expected_updated_at_with_conflict() -> None:
-    current_ts = datetime(2026, 10, 1, 10, 5, 0, tzinfo=UTC)
-    stale_ts = current_ts - timedelta(minutes=5)
+async def test_review_rejects_one_microsecond_stale_version_with_conflict() -> None:
+    current_ts = datetime(2026, 10, 1, 10, 5, 0, 123456, tzinfo=UTC)
+    stale_ts = current_ts - timedelta(microseconds=1)
     loc = _make_location(current_ts)
     session = _mock_session_returning(loc)
     svc = DirectoryService(session)
@@ -66,7 +78,7 @@ async def test_review_rejects_stale_expected_updated_at_with_conflict() -> None:
     req = AdminVerificationReviewRequest(
         verification_status=VerificationStatus.VERIFIED,
         expected_updated_at=stale_ts,
-        note="Stale concurrent attempt",
+        note="1us stale attempt",
     )
 
     with pytest.raises(ConflictError):
@@ -78,20 +90,20 @@ async def test_review_rejects_stale_expected_updated_at_with_conflict() -> None:
 
 
 @pytest.mark.asyncio
-async def test_review_succeeds_with_matching_expected_updated_at_and_advances_timestamp() -> None:
-    original_ts = datetime(2026, 10, 1, 10, 0, 0, tzinfo=UTC)
+async def test_review_accepts_equivalent_utc_offset_and_advances_monotonically() -> None:
+    original_ts = datetime(2026, 10, 1, 10, 0, 0, 500000, tzinfo=UTC)
+    ist_equivalent = original_ts.astimezone(timezone(timedelta(hours=5, minutes=30)))
     loc = _make_location(original_ts)
     session = _mock_session_returning(loc)
     svc = DirectoryService(session)
-    actor_id = uuid.uuid4()
 
     req = AdminVerificationReviewRequest(
         verification_status=VerificationStatus.VERIFIED,
-        expected_updated_at=original_ts,
-        note="Matched optimistic version",
+        expected_updated_at=ist_equivalent,
+        note="Equivalent IST offset",
     )
 
-    resp = await svc.admin_review_facility(loc.id, req, actor_user_id=actor_id)
+    resp = await svc.admin_review_facility(loc.id, req, actor_user_id=uuid.uuid4())
 
     assert resp.verification_status == VerificationStatus.VERIFIED.value
     assert loc.updated_at > original_ts

@@ -206,13 +206,21 @@ class AdminVerificationReviewRequest(BaseModel):
     source_title: str | None = Field(default=None, max_length=255)
     source_url: str | None = Field(default=None, max_length=500)
     note: str | None = Field(default=None, max_length=1000)
-    expected_updated_at: datetime | None = Field(
-        default=None,
+    expected_updated_at: datetime = Field(
+        ...,
         description=(
-            "Optional optimistic concurrency token matching the facility's updated_at timestamp. "
-            "If supplied and mismatched, the server rejects the review with HTTP 409 Conflict."
+            "Required timezone-aware optimistic concurrency token matching the facility's "
+            "current updated_at timestamp at exact microsecond precision. Missing, naive, "
+            "or invalid values return HTTP 422; stale versions return HTTP 409 Conflict."
         ),
     )
+
+    @field_validator("expected_updated_at")
+    @classmethod
+    def _require_tz_aware_version(cls, v: datetime) -> datetime:
+        if v.tzinfo is None or v.utcoffset() is None:
+            raise ValueError("expected_updated_at must include an explicit timezone offset.")
+        return v
 
     _check_source_url = field_validator("source_url")(_validate_http_url)
 
