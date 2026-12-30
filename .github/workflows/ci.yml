@@ -409,7 +409,33 @@ jobs:
 
       - name: Validate Docker Compose specification
         run: |
-          docker compose config
+          set -euo pipefail
+          set +x
+
+          # Positive check: valid ephemeral CSPRNG credentials scoped strictly to this step
+          # (never echoed, never written to disk, and isolated from any local .env file).
+          AUTH_SECRET_KEY="$(openssl rand -hex 32)" \
+            POSTGRES_PASSWORD="ci-ephemeral-$(openssl rand -hex 16)" \
+            docker compose --env-file /dev/null config --quiet
+          echo "PASS: docker compose config --quiet succeeded with ephemeral credentials"
+
+          # Negative checks: confirm both credentials remain strictly mandatory and non-empty.
+          assert_compose_fails() {
+            local label="$1"
+            shift
+            if env "$@" docker compose --env-file /dev/null config --quiet >/dev/null 2>&1; then
+              echo "FAIL: Expected docker compose validation to reject: ${label}" >&2
+              exit 1
+            fi
+            echo "PASS: Rejected invalid config (${label})"
+          }
+
+          DUMMY_SECRET="$(openssl rand -hex 32)"
+          DUMMY_PW="ci-ephemeral-$(openssl rand -hex 16)"
+          assert_compose_fails "missing AUTH_SECRET_KEY" -u AUTH_SECRET_KEY POSTGRES_PASSWORD="${DUMMY_PW}"
+          assert_compose_fails "empty AUTH_SECRET_KEY" AUTH_SECRET_KEY="" POSTGRES_PASSWORD="${DUMMY_PW}"
+          assert_compose_fails "missing POSTGRES_PASSWORD" -u POSTGRES_PASSWORD AUTH_SECRET_KEY="${DUMMY_SECRET}"
+          assert_compose_fails "empty POSTGRES_PASSWORD" AUTH_SECRET_KEY="${DUMMY_SECRET}" POSTGRES_PASSWORD=""
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
