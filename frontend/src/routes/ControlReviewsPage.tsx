@@ -26,6 +26,7 @@ import {
   SectionLoading,
   VerificationBadge,
 } from '../components/control/ControlPrimitives'
+import { Dialog } from '../components/ui'
 import { useControlToast } from '../context/ControlToastContext'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import type { AdminFacility } from '../types/adminDirectory'
@@ -98,9 +99,29 @@ export const ControlReviewsPage: React.FC = () => {
   const [conflictDetected, setConflictDetected] = useState(false)
   const [formExpectedUpdatedAt, setFormExpectedUpdatedAt] = useState<string | null>(null)
   const [formOwnerId, setFormOwnerId] = useState<string | null>(null)
+  const [reloadingLatest, setReloadingLatest] = useState(false)
+  const [confirmSnapshot, setConfirmSnapshot] = useState<{
+    facilityId: string
+    facilityName: string
+    city: string
+    state: string
+    dataProvenance: string
+    currentStatus: string
+    nextStatus: VerificationStatus
+    sourceTitle: string
+    sourceUrl: string
+    note: string
+    expectedUpdatedAt: string
+    isSimulatedScope: boolean
+    selectionGen: number
+  } | null>(null)
 
   const queueSeqRef = useRef(0)
   const directSeqRef = useRef(0)
+  const recoverySeqRef = useRef(0)
+  const recoveryAbortRef = useRef<AbortController | null>(null)
+  const selectionGenRef = useRef(0)
+  const mountedRef = useRef(true)
   const savingRef = useRef(false)
   const dirtyRef = useRef(false)
   const initializedForIdRef = useRef<string | null>(null)
@@ -108,10 +129,25 @@ export const ControlReviewsPage: React.FC = () => {
   const activeTargetIdRef = useRef<string>('')
   activeScopeRef.current = isSimulatedScope
 
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      selectionGenRef.current += 1
+      recoverySeqRef.current += 1
+      recoveryAbortRef.current?.abort()
+    }
+  }, [])
+
   const resetFormForFacility = useCallback((fac: AdminFacility | null) => {
     dirtyRef.current = false
+    setConfirmSnapshot(null)
     setConflictDetected(false)
     setSaveError(null)
+    setReloadingLatest(false)
+    recoverySeqRef.current += 1
+    recoveryAbortRef.current?.abort()
+    recoveryAbortRef.current = null
     if (!fac) {
       initializedForIdRef.current = null
       setFormOwnerId(null)
@@ -357,6 +393,21 @@ export const ControlReviewsPage: React.FC = () => {
 
   activeTargetIdRef.current = selectionState === 'resolved' && selected ? selected.id : ''
 
+  // Track selection generation so delayed A responses cannot overwrite A -> B -> A state.
+  const prevTargetKeyRef = useRef<string>('')
+  useEffect(() => {
+    const key = `${isSimulatedScope ? 'sim' : 'real'}:${selectionState === 'resolved' && selected ? selected.id : ''}`
+    if (prevTargetKeyRef.current !== key) {
+      prevTargetKeyRef.current = key
+      selectionGenRef.current += 1
+      recoverySeqRef.current += 1
+      recoveryAbortRef.current?.abort()
+      recoveryAbortRef.current = null
+      setReloadingLatest(false)
+      setConfirmSnapshot(null)
+    }
+  }, [isSimulatedScope, selectionState, selected])
+
   // Synchronize form strictly with the resolved facility ID.
   // - Switching to a different facility ALWAYS resets form & clears dirty/error/conflict state.
   // - Re-fetching the exact same facility NEVER wipes unsaved user edits.
@@ -409,48 +460,145 @@ export const ControlReviewsPage: React.FC = () => {
   }
 
   const reloadLatestSelected = () => {
-    if (!selected && !explicitParam.id) {
-      loadQueue()
-      return
-    }
-    const targetId = selected?.id || explicitParam.id
+    const targetId = selected?.id || (explicitParam.present ? explicitParam.id : '')
     if (!targetId || !isUuidLike(targetId)) {
       loadQueue()
       return
     }
-    fetchAdminFacility(targetId)
+    const capturedGen = selectionGenRef.current
+    const capturedScope = isSimulatedScope
+    const seq = ++recoverySeqRef.current
+    recoveryAbortRef.current?.abort()
+    const controller = new AbortController()
+    recoveryAbortRef.current = controller
+    setReloadingLatest(true)
+
+    fetchAdminFacility(targetId, controller.signal)
       .then((fresh) => {
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          seq !== recoverySeqRef.current ||
+          selectionGenRef.current !== capturedGen ||
+          activeTargetIdRef.current !== targetId ||
+          activeScopeRef.current !== capturedScope
+        ) {
+          return
+        }
         setItems((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)))
         if (directFacility?.id === fresh.id) {
           setDirectFacility(fresh)
         }
+        if (fresh.is_archived) {
+          setSaveError(
+            isHi
+              ? 'यह केंद्र संग्रहीत किया जा चुका है और इसकी समीक्षा नहीं की जा सकती।'
+              : 'This facility has been archived and can no longer be reviewed.'
+          )
+          return
+        }
         resetFormForFacility(fresh)
       })
       .catch((err) => {
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          isAbortError(err) ||
+          seq !== recoverySeqRef.current ||
+          selectionGenRef.current !== capturedGen ||
+          activeTargetIdRef.current !== targetId ||
+          activeScopeRef.current !== capturedScope
+        ) {
+          return
+        }
+        // Preserve recoverable local draft on failed recovery!
         setSaveError(
           err instanceof Error
             ? err.message
             : isHi
-              ? 'नवीनतम विवरण लोड नहीं हो सका'
-              : 'Unable to reload latest facility record'
+              ? 'नवीनतम विवरण लोड नहीं हो सका। आपका ड्राफ़्ट सुरक्षित है।'
+              : 'Unable to reload latest facility record. Your draft is preserved.'
         )
+      })
+      .finally(() => {
+        if (
+          mountedRef.current &&
+          seq === recoverySeqRef.current &&
+          recoveryAbortRef.current === controller
+        ) {
+          recoveryAbortRef.current = null
+          setReloadingLatest(false)
+        }
       })
   }
 
-  const submitReview = async (e: React.FormEvent) => {
+  const requestReviewConfirmation = (e: React.FormEvent) => {
     e.preventDefault()
-    // Independent submission invariants — never rely solely on disabled buttons.
     if (savingRef.current) return
     if (selectionState !== 'resolved' || !selected) return
     if (formOwnerId !== selected.id) return
     if (selected.is_archived) return
+    if (!formExpectedUpdatedAt) {
+      setSaveError(
+        isHi
+          ? 'केंद्र का संस्करण समय उपलब्ध नहीं है। कृपया नवीनतम विवरण पुनः लोड करें।'
+          : 'Facility version timestamp is unavailable. Please reload the latest record.'
+      )
+      return
+    }
     if (explicitParam.present && (explicitParam.malformed || explicitParam.id !== selected.id)) {
       return
     }
-    const expectedScope = isSimulatedScope
-    const targetId = selected.id
-    const targetName = selected.name
-    const targetCity = selected.city
+    const scopeMismatch = isSimulatedScope
+      ? selected.data_provenance !== 'simulated'
+      : selected.data_provenance === 'simulated'
+    if (scopeMismatch) return
+
+    setSaveError(null)
+    setConfirmSnapshot({
+      facilityId: selected.id,
+      facilityName: selected.name,
+      city: selected.city,
+      state: selected.state,
+      dataProvenance: selected.data_provenance,
+      currentStatus: selected.verification_status,
+      nextStatus: decision,
+      sourceTitle: srcTitle.trim(),
+      sourceUrl: srcUrl.trim(),
+      note: note.trim(),
+      expectedUpdatedAt: formExpectedUpdatedAt,
+      isSimulatedScope,
+      selectionGen: selectionGenRef.current,
+    })
+  }
+
+  const confirmAndSubmitReview = async () => {
+    const snap = confirmSnapshot
+    if (!snap || savingRef.current) return
+    // Revalidate all invariants against the exact snapshot captured when dialog opened.
+    if (
+      selectionState !== 'resolved' ||
+      !selected ||
+      selected.id !== snap.facilityId ||
+      formOwnerId !== snap.facilityId ||
+      selected.is_archived ||
+      activeScopeRef.current !== snap.isSimulatedScope ||
+      selectionGenRef.current !== snap.selectionGen ||
+      formExpectedUpdatedAt !== snap.expectedUpdatedAt
+    ) {
+      setConfirmSnapshot(null)
+      setSaveError(
+        isHi
+          ? 'पुष्टि के दौरान केंद्र या फ़ॉर्म बदल गया। कृपया विवरण दोबारा जाँचें।'
+          : 'Facility selection or form changed while confirmation was open. Please review again.'
+      )
+      return
+    }
+    const expectedScope = snap.isSimulatedScope
+    const targetId = snap.facilityId
+    const targetName = snap.facilityName
+    const targetCity = snap.city
+    const capturedGen = snap.selectionGen
     const scopeLabel = expectedScope
       ? isHi
         ? 'सिमुलेटेड'
@@ -458,10 +606,6 @@ export const ControlReviewsPage: React.FC = () => {
       : isHi
         ? 'वास्तविक'
         : 'real'
-    const scopeMismatch = expectedScope
-      ? selected.data_provenance !== 'simulated'
-      : selected.data_provenance === 'simulated'
-    if (scopeMismatch) return
 
     savingRef.current = true
     setSaving(true)
@@ -469,18 +613,22 @@ export const ControlReviewsPage: React.FC = () => {
     setConflictDetected(false)
     try {
       const updated = await reviewAdminFacility(targetId, {
-        verification_status: decision,
-        source_title: srcTitle.trim() || null,
-        source_url: srcUrl.trim() || null,
-        note: note.trim() || null,
-        expected_updated_at: formExpectedUpdatedAt,
+        verification_status: snap.nextStatus,
+        source_title: snap.sourceTitle || null,
+        source_url: snap.sourceUrl || null,
+        note: snap.note || null,
+        expected_updated_at: snap.expectedUpdatedAt,
       })
 
       setItems((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
       setDirectFacility((prev) => (prev && prev.id === updated.id ? updated : prev))
 
-      // Never overwrite another facility's active form if selection/scope changed mid-flight.
-      if (activeTargetIdRef.current === targetId && activeScopeRef.current === expectedScope) {
+      if (
+        mountedRef.current &&
+        activeTargetIdRef.current === targetId &&
+        activeScopeRef.current === expectedScope &&
+        selectionGenRef.current === capturedGen
+      ) {
         resetFormForFacility(updated)
       }
 
@@ -490,8 +638,13 @@ export const ControlReviewsPage: React.FC = () => {
           : `Recorded review (${formatLabel(updated.verification_status)}) for "${updated.name}" (${updated.city}, ${scopeLabel}).`
       )
     } catch (err) {
-      // Never write errors into another facility's form if user navigated away mid-request.
-      if (activeTargetIdRef.current !== targetId || activeScopeRef.current !== expectedScope) {
+      setConfirmSnapshot(null)
+      if (
+        !mountedRef.current ||
+        activeTargetIdRef.current !== targetId ||
+        activeScopeRef.current !== expectedScope ||
+        selectionGenRef.current !== capturedGen
+      ) {
         return
       }
       if (err instanceof ApiError && err.status === 409) {
@@ -512,7 +665,7 @@ export const ControlReviewsPage: React.FC = () => {
       )
     } finally {
       savingRef.current = false
-      setSaving(false)
+      if (mountedRef.current) setSaving(false)
     }
   }
 
@@ -928,7 +1081,7 @@ export const ControlReviewsPage: React.FC = () => {
                 </dl>
 
                 <form
-                  onSubmit={(e) => void submitReview(e)}
+                  onSubmit={requestReviewConfirmation}
                   className="pt-4 border-t border-[var(--qb-border)] space-y-3.5"
                 >
                   {saveError && (
@@ -942,10 +1095,17 @@ export const ControlReviewsPage: React.FC = () => {
                         <button
                           type="button"
                           data-testid="btn-reload-latest-review"
+                          disabled={reloadingLatest}
                           onClick={reloadLatestSelected}
-                          className={`${ctrlBtn} h-7 px-2.5 text-xs`}
+                          className={`${ctrlBtn} h-7 px-2.5 text-xs disabled:opacity-50`}
                         >
-                          {isHi ? 'नवीनतम विवरण लोड करें' : 'Reload latest record'}
+                          {reloadingLatest
+                            ? isHi
+                              ? 'लोड हो रहा है…'
+                              : 'Reloading…'
+                            : isHi
+                              ? 'नवीनतम विवरण लोड करें'
+                              : 'Reload latest record'}
                         </button>
                       )}
                     </div>
@@ -969,6 +1129,7 @@ export const ControlReviewsPage: React.FC = () => {
                         value={decision}
                         onChange={(e) => {
                           dirtyRef.current = true
+                          setConfirmSnapshot(null)
                           setDecision(e.target.value as VerificationStatus)
                         }}
                         className={`${ctrlSelect} w-full h-[38px]`}
@@ -999,6 +1160,7 @@ export const ControlReviewsPage: React.FC = () => {
                         value={srcTitle}
                         onChange={(e) => {
                           dirtyRef.current = true
+                          setConfirmSnapshot(null)
                           setSrcTitle(e.target.value)
                         }}
                         className={ctrlInput}
@@ -1013,6 +1175,7 @@ export const ControlReviewsPage: React.FC = () => {
                         value={srcUrl}
                         onChange={(e) => {
                           dirtyRef.current = true
+                          setConfirmSnapshot(null)
                           setSrcUrl(e.target.value)
                         }}
                         placeholder="https://..."
@@ -1028,6 +1191,7 @@ export const ControlReviewsPage: React.FC = () => {
                         value={note}
                         onChange={(e) => {
                           dirtyRef.current = true
+                          setConfirmSnapshot(null)
                           setNote(e.target.value)
                         }}
                         rows={3}
@@ -1061,6 +1225,118 @@ export const ControlReviewsPage: React.FC = () => {
           )}
         </Panel>
       </div>
+
+      <Dialog
+        isOpen={Boolean(confirmSnapshot)}
+        onClose={() => {
+          if (!savingRef.current) setConfirmSnapshot(null)
+        }}
+        titleId="review-confirm-title"
+        maxWidthClass="max-w-lg"
+      >
+        {confirmSnapshot && (
+          <div
+            data-testid="review-confirm-dialog"
+            className="p-6 space-y-4 bg-[var(--qb-surface)] text-[var(--qb-text)]"
+          >
+            <h2
+              id="review-confirm-title"
+              className="font-display text-[17px] font-semibold text-[var(--qb-text)]"
+            >
+              {isHi ? 'समीक्षा के निर्णय की पुष्टि करें' : 'Confirm review decision'}
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--qb-text-secondary)]">
+              {isHi
+                ? 'कृपया सुनिश्चित करें कि आपने सही केंद्र चुना है। आपका निर्णय समीक्षा इतिहास में दर्ज किया जाएगा।'
+                : 'Please confirm that you are reviewing the intended center. This decision will be recorded in the audit history.'}
+            </p>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-[130px_1fr] gap-y-2 gap-x-3 text-xs p-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]">
+              <dt className="text-[var(--qb-text-muted)]">
+                {isHi ? 'केंद्र का नाम' : 'Facility'}
+              </dt>
+              <dd className="font-semibold text-[var(--qb-text)]">{confirmSnapshot.facilityName}</dd>
+              <dt className="text-[var(--qb-text-muted)]">
+                {isHi ? 'शहर और राज्य' : 'Location'}
+              </dt>
+              <dd>
+                {confirmSnapshot.city}, {confirmSnapshot.state}
+              </dd>
+              <dt className="text-[var(--qb-text-muted)]">
+                {isHi ? 'रिकॉर्ड का प्रकार' : 'Record type'}
+              </dt>
+              <dd>
+                {confirmSnapshot.dataProvenance === 'simulated'
+                  ? isHi
+                    ? 'सिमुलेटेड (केवल डेव)'
+                    : 'Simulated'
+                  : isHi
+                    ? 'वास्तविक'
+                    : 'Real'}
+              </dd>
+              <dt className="text-[var(--qb-text-muted)]">
+                {isHi ? 'वर्तमान स्थिति' : 'Current status'}
+              </dt>
+              <dd>{formatLabel(confirmSnapshot.currentStatus)}</dd>
+              <dt className="text-[var(--qb-text-muted)]">
+                {isHi ? 'नई स्थिति' : 'New status'}
+              </dt>
+              <dd className="font-semibold text-[var(--qb-accent)]">
+                {formatLabel(confirmSnapshot.nextStatus)}
+              </dd>
+              {confirmSnapshot.sourceTitle && (
+                <>
+                  <dt className="text-[var(--qb-text-muted)]">
+                    {isHi ? 'स्रोत शीर्षक' : 'Source title'}
+                  </dt>
+                  <dd className="break-words">{confirmSnapshot.sourceTitle}</dd>
+                </>
+              )}
+              {confirmSnapshot.note && (
+                <>
+                  <dt className="text-[var(--qb-text-muted)]">
+                    {isHi ? 'समीक्षक टिप्पणी' : 'Note summary'}
+                  </dt>
+                  <dd className="break-words">{confirmSnapshot.note}</dd>
+                </>
+              )}
+            </dl>
+
+            <p className="text-[11.5px] text-[var(--qb-text-muted)]">
+              {isHi
+                ? 'सत्यापन से केंद्र अपने आप प्रकाशित या सक्रिय साझेदार नहीं बनता।'
+                : 'Verification does not automatically publish this facility or activate a partnership.'}
+            </p>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                data-testid="btn-cancel-review-confirm"
+                disabled={saving}
+                onClick={() => setConfirmSnapshot(null)}
+                className={ctrlBtn}
+              >
+                {isHi ? 'वापस जाएँ' : 'Go back'}
+              </button>
+              <button
+                type="button"
+                data-testid="btn-confirm-review-submit"
+                disabled={saving}
+                onClick={() => void confirmAndSubmitReview()}
+                className={ctrlBtnPrimary}
+              >
+                {saving
+                  ? isHi
+                    ? 'सहेजा जा रहा है…'
+                    : 'Saving…'
+                  : isHi
+                    ? 'निर्णय की पुष्टि करें'
+                    : 'Confirm decision'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   )
 }

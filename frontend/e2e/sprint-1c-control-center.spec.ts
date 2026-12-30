@@ -112,6 +112,8 @@ test.describe('Sprint 1C.2 — Startup Control Center', () => {
     await expect(page.locator('#rv-decision')).toHaveValue('verified')
     await page.locator('#rv-note').fill('Verified official source URL during E2E test')
     await page.getByRole('button', { name: /Record review decision/i }).click()
+    await expect(page.getByTestId('review-confirm-dialog')).toBeVisible()
+    await page.getByTestId('btn-confirm-review-submit').click()
     await expect(page.getByText(/Recorded review \(Verified\)/i)).toBeVisible()
 
     // Publish facility via Publication screen

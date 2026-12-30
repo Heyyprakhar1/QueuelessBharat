@@ -308,6 +308,8 @@ test.describe('QB-013-R2 — Review Selection Safety, Concurrency & Bounded Pagi
     await page.locator('#rv-decision').selectOption('verified')
     await page.locator('#rv-note').fill('Conflict draft note')
     await page.getByRole('button', { name: /Record review decision/i }).click()
+    await expect(page.getByTestId('review-confirm-dialog')).toBeVisible()
+    await page.getByTestId('btn-confirm-review-submit').click()
 
     await expect(page.getByTestId('review-conflict-banner')).toBeVisible()
     await expect(page.locator('#rv-note')).toHaveValue('Conflict draft note')
@@ -325,6 +327,8 @@ test.describe('QB-013-R2 — Review Selection Safety, Concurrency & Bounded Pagi
     await page.locator('#rv-decision').selectOption('verified')
     await page.locator('#rv-note').fill('Verified after reload')
     await page.getByRole('button', { name: /Record review decision/i }).click()
+    await expect(page.getByTestId('review-confirm-dialog')).toBeVisible()
+    await page.getByTestId('btn-confirm-review-submit').click()
     await expect(page.getByText(/Alpha Review Office.*Jaipur, real/i)).toBeVisible()
     expect(submittedPayloads[1]).toEqual({
       facilityId: facA.id,
