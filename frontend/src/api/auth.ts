@@ -476,6 +476,9 @@ export async function refreshAccessToken(
 
 export async function restoreSession(): Promise<User | null> {
   purgeLegacyAuthStorage()
+  if (sessionStatus === 'expired') {
+    return null
+  }
   if (
     memoryAccessToken &&
     memoryUser &&

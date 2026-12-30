@@ -146,6 +146,8 @@ const AppStateContext = createContext<AppStateContextValue | undefined>(undefine
 
 export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate()
+  const navigateRef = useRef(navigate)
+  navigateRef.current = navigate
   const location = useLocation()
 
   // Auth state (purely in-memory credentials; never localStorage/sessionStorage)
@@ -303,7 +305,9 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setUserStatusLastSyncedAt(null)
             setUserStatusIsStale(false)
             if (window.location.pathname === '/') {
-              navigate(nextUser.role === 'ADMIN' ? '/control' : '/partner', { replace: true })
+              navigateRef.current(nextUser.role === 'ADMIN' ? '/control' : '/partner', {
+                replace: true,
+              })
             }
           } else if (prev !== null && prev.id !== nextUser.id) {
             // Citizen account switch: clear previous account's cached queue state immediately
@@ -344,7 +348,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setUserStatusIsStale(false)
           setRouteAccessNotice('Your session has expired. Please sign in again to continue.')
           if (window.location.pathname !== '/') {
-            navigate('/', { replace: true })
+            navigateRef.current('/', { replace: true })
           }
         } else if (snapshot.status === 'unauthenticated' && prev !== null) {
           userStatusSeqRef.current += 1
@@ -371,7 +375,7 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       active = false
       unsubscribe()
     }
-  }, [navigate])
+  }, [])
 
   // Sync citizen inputs when currentUser changes
   useEffect(() => {
