@@ -556,7 +556,11 @@ test.describe('Phase 2E — Wayfinder Partner Portal & Control Center Partnershi
     await page.route('**/api/v1/queue/services/*/desk', (route) =>
       route.fulfill({
         status: 429,
-        headers: { 'Retry-After': '10', 'Content-Type': 'application/json' },
+        headers: {
+          'Retry-After': '10',
+          'Access-Control-Expose-Headers': 'Retry-After',
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({ detail: 'Rate limit exceeded' }),
       })
     )

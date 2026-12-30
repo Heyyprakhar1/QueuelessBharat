@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const SCREENSHOT_DIR =
-  '/home/heyyprakhar1/.gemini/antigravity-cli/brain/f52ad8f0-89b6-44e8-92a5-302b160c34fd/scratch/qb012-r1'
+  process.env.QB_SCREENSHOT_DIR || path.join(os.tmpdir(), 'qb012-r1')
 
 test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true })
@@ -180,7 +181,10 @@ test.describe('QB-012-R1 — Hindi Localization, Simulation Sandbox & Structured
     await page.route('**/api/v1/directory/facilities**', (route) =>
       route.fulfill({
         status: 429,
-        headers: { 'Retry-After': '15' },
+        headers: {
+          'Retry-After': '15',
+          'Access-Control-Expose-Headers': 'Retry-After',
+        },
         contentType: 'application/json',
         body: JSON.stringify({ detail: 'Rate limit exceeded' }),
       })
@@ -295,7 +299,10 @@ test.describe('QB-012-R1 — Hindi Localization, Simulation Sandbox & Structured
     await page.route('**/api/v1/operations/facilities/fac-1/summary**', (route) =>
       route.fulfill({
         status: 429,
-        headers: { 'Retry-After': '30' },
+        headers: {
+          'Retry-After': '30',
+          'Access-Control-Expose-Headers': 'Retry-After',
+        },
         contentType: 'application/json',
         body: JSON.stringify({ detail: 'Rate limit exceeded for operator_read' }),
       })
@@ -765,7 +772,10 @@ test.describe('QB-012-R1 — Hindi Localization, Simulation Sandbox & Structured
     // Scenario E: HTTP 429 with Retry-After on queue-status & HTTP 500 on visit-plan
     queuePayload = {
       status: 429,
-      headers: { 'Retry-After': '22' },
+      headers: {
+        'Retry-After': '22',
+        'Access-Control-Expose-Headers': 'Retry-After',
+      },
       body: { detail: 'Rate limit exceeded' },
     }
     planPayload = {

@@ -220,7 +220,10 @@ test.describe('QB-013 Phase 0 — Navigation Edge Cases & Scope Failure Handling
       if (mode === '429') {
         return route.fulfill({
           status: 429,
-          headers: { 'Retry-After': '12' },
+          headers: {
+            'Retry-After': '12',
+            'Access-Control-Expose-Headers': 'Retry-After',
+          },
           contentType: 'application/json',
           body: JSON.stringify({ detail: 'Too many requests' }),
         })
@@ -579,7 +582,10 @@ test.describe('QB-013 Phase 0 — Navigation Edge Cases & Scope Failure Handling
       if (mode === '429') {
         return route.fulfill({
           status: 429,
-          headers: { 'Retry-After': '3' },
+          headers: {
+            'Retry-After': '3',
+            'Access-Control-Expose-Headers': 'Retry-After',
+          },
           contentType: 'application/json',
           body: JSON.stringify({ detail: 'Rate limit exceeded' }),
         })

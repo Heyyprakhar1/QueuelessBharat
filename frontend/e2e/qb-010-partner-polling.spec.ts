@@ -338,7 +338,10 @@ async function setupMockedPartnerApp(
       return route.fulfill({
         status: 429,
         contentType: 'application/json',
-        headers: { 'Retry-After': '10' },
+        headers: {
+          'Retry-After': '10',
+          'Access-Control-Expose-Headers': 'Retry-After',
+        },
         body: JSON.stringify({ detail: 'Rate limit exceeded for operator_mutation.' }),
       })
     }
@@ -489,7 +492,10 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
           return route.fulfill({
             status: 429,
             contentType: 'application/json',
-            headers: { 'Retry-After': '10' },
+            headers: {
+              'Retry-After': '10',
+              'Access-Control-Expose-Headers': 'Retry-After',
+            },
             body: JSON.stringify({
               detail: 'Rate limit exceeded for operator_read. Please retry in 10 seconds.',
             }),
@@ -499,7 +505,10 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
           return route.fulfill({
             status: 429,
             contentType: 'application/json',
-            headers: { 'Retry-After': '6' },
+            headers: {
+              'Retry-After': '6',
+              'Access-Control-Expose-Headers': 'Retry-After',
+            },
             body: JSON.stringify({
               detail: 'Rate limit exceeded for operator_read. Please retry in 6 seconds.',
             }),
@@ -595,7 +604,10 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
           return route.fulfill({
             status: 429,
             contentType: 'application/json',
-            headers: { 'Retry-After': '5' },
+            headers: {
+              'Retry-After': '5',
+              'Access-Control-Expose-Headers': 'Retry-After',
+            },
             body: JSON.stringify({
               detail: 'Rate limit exceeded for operator_read. Please retry in 34 seconds.',
             }),
@@ -707,7 +719,15 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
     expect(counts.desk).toBe(1)
 
     // Active queue: 3s interval -> ~10 polls in 30s (plus initial = 11; bounded <= 12).
-    await page.clock.runFor(30000)
+    // Step in 3s increments and wait for each response to settle so async route fulfillment
+    // cannot overlap fake-timer ticks under slower CI runners.
+    for (let tick = 1; tick <= 10; tick += 1) {
+      const beforeTick = counts.desk
+      const respPromise = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
+      await page.clock.runFor(3000)
+      await respPromise
+      expect(counts.desk).toBeGreaterThanOrEqual(beforeTick + 1)
+    }
     expect(counts.desk).toBeGreaterThanOrEqual(9)
     expect(counts.desk).toBeLessThanOrEqual(12)
 
@@ -720,9 +740,15 @@ test.describe('QB-010 — Partner Portal Polling, Rate-Limit Recovery & Concurre
 
     // Switch to idle queue after cooldown and verify ~15s cadence.
     waiting = 0
+    const switchResp = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
     await page.clock.runFor(3000)
+    await switchResp
     const idleStart = counts.desk
-    await page.clock.runFor(60000)
+    for (let tick = 1; tick <= 4; tick += 1) {
+      const respPromise = page.waitForResponse((r) => r.url().includes('/queue/services/') && r.url().includes('/desk'))
+      await page.clock.runFor(15000)
+      await respPromise
+    }
     const idleDelta = counts.desk - idleStart
     expect(idleDelta).toBeGreaterThanOrEqual(3)
     expect(idleDelta).toBeLessThanOrEqual(5)

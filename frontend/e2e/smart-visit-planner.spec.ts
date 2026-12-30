@@ -156,7 +156,7 @@ test.describe('Smart Visit Planner E2E Suite', () => {
     ).toBeVisible()
     await expect(plannerSection.getByText('Suggested Arrival Window')).toBeVisible()
     await expect(plannerSection.getByText(/Within 10–25 minutes/)).toBeVisible()
-    await expect(plannerSection.getByText(/Model Confidence: HIGH/)).toBeVisible()
+    await expect(plannerSection.getByText(/Model Confidence: High/i)).toBeVisible()
     await expect(plannerSection.getByText('Operational Assumptions')).toBeVisible()
     await expect(plannerSection.getByText('Honest Advisory & Disclaimer')).toBeVisible()
     await expect(plannerSection.getByText(/Telemetry freshness: 1800s ago/i)).toBeVisible()
@@ -348,9 +348,9 @@ test.describe('Smart Visit Planner E2E Suite', () => {
 
     const plannerSection = page.locator('#smart-visit-planner-section')
     await expect(plannerSection.getByRole('heading', { name: /स्मार्ट विज़िट प्लानर/ })).toBeVisible()
-    await expect(plannerSection.getByRole('heading', { name: /दस्तावेज़ तत्परता चेकलिस्ट/ })).toBeVisible()
+    await expect(plannerSection.getByRole('heading', { name: /आवश्यक दस्तावेज़ सूची/ })).toBeVisible()
     await expect(
-      plannerSection.getByRole('heading', { name: /सटीक आगमन समय-सीमा/ })
+      plannerSection.getByRole('heading', { name: /सुझाया गया आगमन समय/ })
     ).toBeVisible()
 
     // Switch back to English cleanly

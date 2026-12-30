@@ -164,7 +164,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // 2. Open citizen access modal
     await page.click('#btn-open-citizen-access')
-    await expect(page.getByText('Citizen Sign-In')).toBeVisible()
+    await expect(page.getByText('Citizen Sign-In', { exact: true })).toBeVisible()
     await expect(page.locator('#btn-google-signin-fallback')).toBeVisible()
 
     // 3. Mock Google OAuth endpoint and trigger simulated Google sign-in
@@ -225,7 +225,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
 
     // Error banner should appear
     await expect(page.locator('#auth-error-msg')).toBeVisible()
-    await expect(page.locator('#auth-error-msg')).toContainText('Invalid email or password')
+    await expect(page.locator('#auth-error-msg')).toContainText('Incorrect email or password')
 
     // User should remain unauthenticated
     await expect(page.locator('#auth-user-badge')).not.toBeVisible()
@@ -423,7 +423,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     // Verify UI handles the BOLA error gracefully without crash
     await expect(page.locator('#citizen-error-msg')).toBeVisible()
     await expect(page.locator('#citizen-error-msg')).toContainText(
-      'You are not authorized to view this queue session'
+      'You do not have permission to perform this action.'
     )
   })
 
@@ -789,7 +789,7 @@ test.describe('QueuelessBharat — Milestone 4 & 6.2 Auth & RBAC Suite', () => {
     await page.click('#btn-submit-staff-request')
 
     // Confirmation message shown to requesting staff
-    await expect(page.getByText('Request Submitted', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Staff account request submitted!/i)).toBeVisible()
     await page.click('#btn-close-modal')
 
     // 3. Pending operator attempts login before approval -> Rejected with 403 Forbidden
