@@ -19,7 +19,8 @@ interface RequireRoleProps {
  */
 export const RequireRole: React.FC<RequireRoleProps> = ({ allowedRoles, scope, children }) => {
   const { currentUser, authStatus } = useAppState()
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
 
   if (authStatus === 'restoring') {
     if (scope === 'admin') {
@@ -48,11 +49,19 @@ export const RequireRole: React.FC<RequireRoleProps> = ({ allowedRoles, scope, c
     const message =
       scope === 'admin'
         ? currentUser
-          ? 'Administrator credentials required to access the Admin Workspace.'
-          : 'Please sign in with an Administrator account to access the Admin Workspace.'
+          ? isHi
+            ? 'एडमिन कार्यक्षेत्र देखने के लिए प्रशासक अनुमति आवश्यक है।'
+            : 'Administrator credentials required to access the Admin Workspace.'
+          : isHi
+            ? 'एडमिन कार्यक्षेत्र देखने के लिए कृपया प्रशासक खाते से साइन इन करें।'
+            : 'Please sign in with an Administrator account to access the Admin Workspace.'
         : currentUser
-          ? 'Operator credentials required to access the Operator Desk.'
-          : 'Please sign in with an Operator or Administrator account to access the Operator Desk.'
+          ? isHi
+            ? 'ऑपरेटर डेस्क देखने के लिए ऑपरेटर अनुमति आवश्यक है।'
+            : 'Operator credentials required to access the Operator Desk.'
+          : isHi
+            ? 'ऑपरेटर डेस्क देखने के लिए कृपया ऑपरेटर या प्रशासक खाते से साइन इन करें।'
+            : 'Please sign in with an Operator or Administrator account to access the Operator Desk.'
 
     return <UnauthorizedPage message={message} scope={scope} />
   }

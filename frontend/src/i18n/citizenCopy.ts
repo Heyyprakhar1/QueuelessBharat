@@ -169,6 +169,8 @@ export interface CitizenCopy {
     simulatedBanner: string
     sourceTitle: string
     reviewDate: string
+    qrEntryTitle: string
+    qrEntryDesc: string
   }
   pass: {
     tokenLabel: string
@@ -209,6 +211,38 @@ export interface CitizenCopy {
     joinFromSimNote: string
     statusLiveNote: string
     loadingTicket: string
+    activeListHeading: string
+    activeListCount: string
+    moreTokensNote: string
+    loadMoreTokens: string
+    loadingMoreTokens: string
+    multiTokenGuidance: string
+    simulatedTag: string
+    posShort: string
+    aheadShort: string
+    noEstimate: string
+    viewTokenAria: string
+    cancelSelectedHint: string
+    offlineTitle: string
+    offlineDesc: string
+    reconnectingNotice: string
+    lastSyncedLabel: string
+    alertUpcomingTitle: string
+    alertUpcomingDesc: string
+    alertCalledTitle: string
+    alertCalledDesc: string
+    alertRecallTitle: string
+    alertRecallDesc: string
+    soundLabel: string
+    browserNotifyEnable: string
+    browserNotifyDisable: string
+    browserNotifyEnabled: string
+    browserNotifyDenied: string
+    browserNotifyUnsupported: string
+    browserNotifyLimitNote: string
+    notifyGenericUpcoming: string
+    notifyGenericCalled: string
+    notifyGenericRecall: string
   }
   auth: {
     artHeading: string
@@ -457,6 +491,9 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       simulatedBanner: 'Sample data notice: queue figures shown here are simulated for testing only.',
       sourceTitle: 'Information source',
       reviewDate: 'Last reviewed',
+      qrEntryTitle: 'Opened from counter signage',
+      qrEntryDesc:
+        'Scanning a QR code never joins a queue automatically. Review availability and documents below, then sign in and confirm when you are ready.',
     },
     pass: {
       tokenLabel: 'Token number',
@@ -502,6 +539,43 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       joinFromSimNote: 'Looking for development simulation?',
       statusLiveNote: 'Updates automatically while your token is active.',
       loadingTicket: 'Loading your token status…',
+      activeListHeading: 'Your active tokens',
+      activeListCount: '{count} active',
+      moreTokensNote: 'Showing the first {shown} of {total} active tokens.',
+      loadMoreTokens: 'Load more tokens',
+      loadingMoreTokens: 'Loading…',
+      multiTokenGuidance:
+        'You hold active tokens at multiple services. You can be called at either counter — cancel any token you no longer plan to use.',
+      simulatedTag: 'Sample',
+      posShort: 'Pos #{pos}',
+      aheadShort: '{count} ahead',
+      noEstimate: 'Estimate unavailable',
+      viewTokenAria: 'Track token {token} for {service}',
+      cancelSelectedHint: 'Leaving cancels only the selected token ({token}).',
+      offlineTitle: 'You appear to be offline',
+      offlineDesc:
+        'Live queue updates are paused until connectivity returns. Displayed token details may be out of date.',
+      reconnectingNotice: 'Live status unavailable — showing last verified update.',
+      lastSyncedLabel: 'Last verified update',
+      alertUpcomingTitle: 'Your turn is coming up soon',
+      alertUpcomingDesc: 'Two or fewer people are ahead of token {token}. Please stay near the counter.',
+      alertCalledTitle: 'Your token has been called',
+      alertCalledDesc: 'Token {token} is called. Please proceed to the assigned counter now.',
+      alertRecallTitle: 'Token returned to waiting queue',
+      alertRecallDesc: 'Token {token} was returned to waiting. Keep watching for the next call.',
+      soundLabel: 'Optional alert chime',
+      browserNotifyEnable: 'Enable browser alerts',
+      browserNotifyDisable: 'Disable browser alerts',
+      browserNotifyEnabled: 'Browser alerts enabled (while this page stays open)',
+      browserNotifyDenied:
+        'Browser alerts are blocked in your browser settings. In-app alerts and the waiting-room display remain active.',
+      browserNotifyUnsupported:
+        'This browser does not support desktop alerts. In-app alerts remain active.',
+      browserNotifyLimitNote:
+        'Browser alerts work only while this page stays open and do not guarantee delivery when the tab is closed or device is asleep. Always watch the waiting-room display.',
+      notifyGenericUpcoming: 'QueuelessBharat: Your turn is coming up soon. Please check your open tab.',
+      notifyGenericCalled: 'QueuelessBharat: Your token has been called. Please check your open tab.',
+      notifyGenericRecall: 'QueuelessBharat: Your token returned to the waiting queue. Please check your open tab.',
     },
     auth: {
       artHeading: 'Prepare your visit in one calm place.',
@@ -703,11 +777,11 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       errorDesc: 'कृपया इंटरनेट कनेक्शन जाँचें और फिर से प्रयास करें।',
       rateLimitDesc: 'थोड़े समय में बहुत अधिक अनुरोध भेजे गए। कृपया कुछ देर बाद फिर प्रयास करें।',
       retryBtn: 'फिर से प्रयास करें',
-      emptyTitle: 'यहाँ अभी कोई केंद्र प्रकाशित नहीं है',
+      emptyTitle: 'यहाँ अभी किसी सेवा केंद्र की जानकारी उपलब्ध नहीं है।',
       emptyDesc:
         'नए शहर जुड़ने पर वास्तविक केंद्र यहाँ दिखाई देंगे। QueuelessBharat उदाहरण केंद्रों को लाइव नहीं दिखाता।',
       emptyFilteredTitle: 'कोई मिलता-जुलता केंद्र नहीं मिला',
-      emptyFilteredDesc: 'सरल शब्द (जैसे "clinic" या "licence") आज़माएँ या फ़िल्टर हटाएँ।',
+      emptyFilteredDesc: 'सरल शब्द (जैसे क्लिनिक या लाइसेंस) आज़माएँ या फ़िल्टर हटाएँ।',
       resultsCount: '{count} प्रविष्टियाँ',
       showingRange: '{total} में से {start}–{end} दिखाए गए',
       previous: 'पिछला',
@@ -788,7 +862,8 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       peopleAhead: 'आपसे आगे लोग',
       countersOpen: 'खुले काउंटर',
       minutes: 'मिनट',
-      noBookingNote: 'हम प्रतीक्षा समय का अनुमान नहीं लगाते और अग्रिम अपॉइंटमेंट बुकिंग नहीं देते।',
+      noBookingNote:
+        'हम बिना पर्याप्त डेटा के प्रतीक्षा समय का अंदाज़ा नहीं लगाते और यहाँ अग्रिम अपॉइंटमेंट बुकिंग नहीं होती।',
       checkInBtn: 'ऑनलाइन टोकन लें',
       checkInUnavailable: 'ऑनलाइन चेक-इन अनुपलब्ध',
       signInToCheckIn: 'टोकन के लिए साइन इन करें',
@@ -799,6 +874,9 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       simulatedBanner: 'नमूना डेटा सूचना: यहाँ दिखाए गए आँकड़े केवल परीक्षण के लिए सिमुलेटेड हैं।',
       sourceTitle: 'जानकारी का स्रोत',
       reviewDate: 'अंतिम समीक्षा',
+      qrEntryTitle: 'काउंटर QR से खोला गया',
+      qrEntryDesc:
+        'QR स्कैन करने से अपने आप कतार में प्रवेश नहीं होता। नीचे उपलब्धता और दस्तावेज़ देखें, फिर साइन इन करके पुष्टि करें।',
     },
     pass: {
       tokenLabel: 'टोकन नंबर',
@@ -844,6 +922,43 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       joinFromSimNote: 'डेवलपमेंट सिमुलेशन खोलना चाहते हैं?',
       statusLiveNote: 'टोकन सक्रिय रहने पर स्थिति स्वतः अपडेट होती रहती है।',
       loadingTicket: 'आपकी टोकन स्थिति लोड हो रही है…',
+      activeListHeading: 'आपके सक्रिय टोकन',
+      activeListCount: '{count} सक्रिय',
+      moreTokensNote: '{total} में से पहले {shown} सक्रिय टोकन दिखाए जा रहे हैं।',
+      loadMoreTokens: 'और टोकन लोड करें',
+      loadingMoreTokens: 'लोड हो रहा है…',
+      multiTokenGuidance:
+        'आपके पास अलग-अलग सेवाओं के सक्रिय टोकन हैं। किसी भी काउंटर पर आपकी बारी आ सकती है — जिस टोकन की ज़रूरत न हो उसे रद्द कर दें।',
+      simulatedTag: 'सिमुलेटेड',
+      posShort: 'क्रम #{pos}',
+      aheadShort: '{count} आगे',
+      noEstimate: 'अनुमान अनुपलब्ध',
+      viewTokenAria: '{service} के लिए टोकन {token} देखें',
+      cancelSelectedHint: 'कतार छोड़ने से केवल चुना गया टोकन ({token}) रद्द होगा।',
+      offlineTitle: 'इंटरनेट कनेक्शन उपलब्ध नहीं लग रहा है',
+      offlineDesc:
+        'कनेक्शन लौटने तक लाइव अपडेट रुके हुए हैं। दिख रही जानकारी पुरानी हो सकती है।',
+      reconnectingNotice: 'लाइव स्थिति अभी उपलब्ध नहीं — अंतिम सत्यापित अपडेट दिखाया जा रहा है।',
+      lastSyncedLabel: 'अंतिम सत्यापित अपडेट',
+      alertUpcomingTitle: 'आपकी बारी जल्द आने वाली है',
+      alertUpcomingDesc: 'टोकन {token} से आगे केवल 2 या उससे कम लोग हैं। कृपया काउंटर के पास रहें।',
+      alertCalledTitle: 'आपका टोकन बुलाया गया है',
+      alertCalledDesc: 'टोकन {token} बुलाया जा चुका है। कृपया निर्धारित काउंटर पर जाएँ।',
+      alertRecallTitle: 'टोकन पुनः प्रतीक्षा सूची में लौटा',
+      alertRecallDesc: 'टोकन {token} को प्रतीक्षा में वापस रखा गया है। अगले बुलावे की प्रतीक्षा करें।',
+      soundLabel: 'वैकल्पिक अलर्ट ध्वनि',
+      browserNotifyEnable: 'ब्राउज़र अलर्ट चालू करें',
+      browserNotifyDisable: 'ब्राउज़र अलर्ट बंद करें',
+      browserNotifyEnabled: 'ब्राउज़र अलर्ट चालू हैं (जब तक यह पेज खुला रहे)',
+      browserNotifyDenied:
+        'ब्राउज़र सेटिंग में अलर्ट अवरुद्ध हैं। पेज अलर्ट और प्रतीक्षा कक्ष स्क्रीन सक्रिय रहेंगे।',
+      browserNotifyUnsupported:
+        'यह ब्राउज़र डेस्कटॉप अलर्ट का समर्थन नहीं करता। पेज अलर्ट सक्रिय रहेंगे।',
+      browserNotifyLimitNote:
+        'ब्राउज़र अलर्ट केवल यह पेज खुला रहने पर काम करते हैं और पेज बंद होने पर डिलीवरी की गारंटी नहीं देते। कृपया प्रतीक्षा कक्ष स्क्रीन भी देखते रहें।',
+      notifyGenericUpcoming: 'QueuelessBharat: आपकी बारी जल्द आने वाली है। कृपया खुला टैब देखें।',
+      notifyGenericCalled: 'QueuelessBharat: आपका टोकन बुलाया गया है। कृपया खुला टैब देखें।',
+      notifyGenericRecall: 'QueuelessBharat: आपका टोकन प्रतीक्षा सूची में लौट आया है। कृपया खुला टैब देखें।',
     },
     auth: {
       artHeading: 'अपनी हर यात्रा की शांत और सरल तैयारी।',
@@ -873,7 +988,7 @@ export const CITIZEN_COPY: Record<Language, CitizenCopy> = {
       alreadySignedIn: 'आप {name} के रूप में साइन इन हैं।',
       goHome: 'होम पेज पर जाएँ',
       goTokens: 'मेरे टोकन खोलें',
-      goPartner: 'फ़ैसिलिटी पोर्टल खोलें',
+      goPartner: 'पार्टनर पोर्टल खोलें',
       goControl: 'कंट्रोल सेंटर खोलें',
       staffHint: 'अधिकृत स्टाफ खाते साइन इन के बाद सीधे अपने कार्यस्थल पर जाते हैं।',
       backToHome: 'होम पर लौटें',

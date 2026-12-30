@@ -1,5 +1,7 @@
 import type React from 'react'
 import { useState } from 'react'
+import { useOptionalLanguage } from '../../i18n'
+import { PORTAL_HI } from '../../i18n/portalCopy'
 import type {
   DailyReportPoint,
   DataQualityWarning,
@@ -80,14 +82,17 @@ export function formatShortDay(isoDate: string): string {
   })
 }
 
-export function formatProvenanceClassLabel(pc: ReportingProvenanceClass): string {
+export function formatProvenanceClassLabel(
+  pc: ReportingProvenanceClass,
+  isHi = false
+): string {
   switch (pc) {
     case 'fully_simulated_fixture':
-      return 'Simulated fixture'
+      return isHi ? 'सिमुलेटेड डेटा' : 'Simulated fixture'
     case 'mixed_provenance':
-      return 'Mixed provenance'
+      return isHi ? 'मिश्रित स्रोत' : 'Mixed provenance'
     default:
-      return 'Non-simulated'
+      return isHi ? 'गैर-सिमुलेटेड' : 'Non-simulated'
   }
 }
 
@@ -106,71 +111,74 @@ export const MetricStatusBadge: React.FC<{
   status: ObservationStatus
   sampleCount?: number
 }> = ({ status, sampleCount }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   if (status === 'sufficient') {
     return null
   }
   if (status === 'insufficient_sample') {
     return (
       <PartnerBadge tone="warn">
-        Low sample{sampleCount !== undefined ? ` · n=${sampleCount}` : ''}
+        {isHi ? 'कम डेटा' : 'Low sample'}
+        {sampleCount !== undefined ? ` · n=${sampleCount}` : ''}
       </PartnerBadge>
     )
   }
   if (status === 'no_valid_observations') {
-    return <PartnerBadge tone="err">No valid data</PartnerBadge>
+    return <PartnerBadge tone="err">{isHi ? 'मान्य डेटा नहीं' : 'No valid data'}</PartnerBadge>
   }
-  return <PartnerBadge tone="neutral">No activity</PartnerBadge>
+  return <PartnerBadge tone="neutral">{isHi ? 'कोई गतिविधि नहीं' : 'No activity'}</PartnerBadge>
 }
 
-export function formatWarningTitle(code: string): string {
+export function formatWarningTitle(code: string, isHi = false): string {
   switch (code) {
     case 'non_production_environment':
-      return 'Non-production environment'
+      return isHi ? 'गैर-प्रोडक्शन परिवेश' : 'Non-production environment'
     case 'simulated_fixture_included':
     case 'simulated_facility':
-      return 'Simulated fixture data'
+      return isHi ? 'सिमुलेटेड फ़िक्सचर डेटा' : 'Simulated fixture data'
     case 'mixed_provenance_facility':
     case 'mixed_provenance_included':
-      return 'Mixed data sources'
+      return isHi ? 'मिश्रित डेटा स्रोत' : 'Mixed data sources'
     case 'legacy_sessions_without_issued_date':
-      return 'Historical records excluded'
+      return isHi ? 'पुराने रिकॉर्ड शामिल नहीं' : 'Historical records excluded'
     case 'invalid_timezone_fallback':
     case 'timezone_fallback_applied':
-      return 'Timezone fallback applied'
+      return isHi ? 'फ़ॉलबैक समय क्षेत्र लागू' : 'Timezone fallback applied'
     case 'missing_timestamp_anomalies':
-      return 'Missing timestamps'
+      return isHi ? 'अधूरे टाइमस्टैम्प' : 'Missing timestamps'
     case 'negative_duration_anomalies':
-      return 'Invalid durations excluded'
+      return isHi ? 'अमान्य अवधि शामिल नहीं' : 'Invalid durations excluded'
     case 'missing_first_call_events':
-      return 'Missing first-call records'
+      return isHi ? 'पहली कॉल के रिकॉर्ड उपलब्ध नहीं' : 'Missing first-call records'
     case 'unknown_completion_counter':
-      return 'Unattributed completions'
+      return isHi ? 'बिना काउंटर वाले पूर्ण सत्र' : 'Unattributed completions'
     case 'duplicate_terminal_events':
-      return 'Duplicate closing events'
+      return isHi ? 'दोहरे समापन ईवेंट' : 'Duplicate closing events'
     case 'conflicting_terminal_events':
-      return 'Conflicting closing events'
+      return isHi ? 'परस्पर विरोधी समापन ईवेंट' : 'Conflicting closing events'
     case 'duplicate_start_events':
-      return 'Duplicate start events'
+      return isHi ? 'दोहरे प्रारंभ ईवेंट' : 'Duplicate start events'
     case 'duplicate_handoff_events':
-      return 'Duplicate handoff events'
+      return isHi ? 'दोहरे हैंड ऑफ़ ईवेंट' : 'Duplicate handoff events'
     default: {
       const cleaned = code.replace(/_/g, ' ').trim()
-      return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : 'Data notice'
+      if (cleaned) return cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+      return isHi ? 'डेटा सूचना' : 'Data notice'
     }
   }
 }
 
-export function formatBasisLabel(basis: string): string {
+export function formatBasisLabel(basis: string, isHi = false): string {
   switch (basis) {
     case 'issued_date':
-      return 'Issue date'
+      return isHi ? 'जारी तिथि' : 'Issue date'
     case 'completed_at':
-      return 'Completion time'
+      return isHi ? 'पूर्णता समय' : 'Completion time'
     case 'live':
     case 'generated_at':
-      return 'Live now'
+      return isHi ? 'अभी लाइव' : 'Live now'
     case 'posture':
-      return 'Directory status'
+      return isHi ? 'निर्देशिका स्थिति' : 'Directory status'
     default:
       return basis
   }
@@ -180,13 +188,14 @@ export const MetricHelpTip: React.FC<{
   label: string
   children: React.ReactNode
 }> = ({ label, children }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   const [open, setOpen] = useState(false)
   const tipId = `tip-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
   return (
     <span className="relative inline-flex items-center align-middle">
       <button
         type="button"
-        aria-label={`Explain ${label}`}
+        aria-label={isHi ? `${label} का विवरण देखें` : `Explain ${label}`}
         aria-expanded={open}
         aria-describedby={open ? tipId : undefined}
         onClick={() => setOpen((prev) => !prev)}
@@ -222,48 +231,68 @@ export const ReportKpiTile: React.FC<{
   badge?: React.ReactNode
   helpText?: string
   testId?: string
-}> = ({ label, value, basis, subline, badge, helpText, testId }) => (
-  <div
-    data-testid={testId}
-    className="bg-[var(--qb-surface)] border border-[var(--qb-border)] rounded-[10px] p-3.5 sm:p-4 flex flex-col gap-1.5 sm:gap-2 min-w-0"
-  >
-    <div className="flex flex-wrap items-start justify-between gap-1.5 min-w-0">
-      <span className="inline-flex items-center gap-1 text-[11.5px] sm:text-[12px] font-medium text-[var(--qb-text-secondary)] leading-snug min-w-0">
-        <span>{label}</span>
-        {helpText && <MetricHelpTip label={label}>{helpText}</MetricHelpTip>}
-      </span>
-      <span className="text-[10px] font-medium px-1.5 py-[1px] rounded border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)] text-[var(--qb-text-muted)] shrink-0">
-        {formatBasisLabel(basis)}
-      </span>
-    </div>
-    <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2 min-w-0">
-      <span className="font-mono-num text-[21px] sm:text-[26px] font-semibold tracking-tight text-[var(--qb-text)] leading-none">
-        {value}
-      </span>
-      {badge}
-    </div>
-    {subline && (
-      <div className="text-[11px] sm:text-[11.5px] text-[var(--qb-text-muted)] leading-snug">
-        {subline}
+}> = ({ label, value, basis, subline, badge, helpText, testId }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
+  const basisLabel = formatBasisLabel(basis)
+  const basisHiMap: Record<string, string> = {
+    'Issue date': 'जारी तिथि',
+    'Completion time': 'पूर्णता समय',
+    'Live now': 'अभी लाइव',
+    'Directory status': 'निर्देशिका स्थिति',
+  }
+  return (
+    <div
+      data-testid={testId}
+      className="bg-[var(--qb-surface)] border border-[var(--qb-border)] rounded-[10px] p-3.5 sm:p-4 flex flex-col gap-1.5 sm:gap-2 min-w-0"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-1.5 min-w-0">
+        <span className="inline-flex items-center gap-1 text-[11.5px] sm:text-[12px] font-medium text-[var(--qb-text-secondary)] leading-snug min-w-0">
+          <span>{label}</span>
+          {helpText && <MetricHelpTip label={label}>{helpText}</MetricHelpTip>}
+        </span>
+        <span className="text-[10px] font-medium px-1.5 py-[1px] rounded border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)] text-[var(--qb-text-muted)] shrink-0">
+          {isHi ? (basisHiMap[basisLabel] ?? basisLabel) : basisLabel}
+        </span>
       </div>
-    )}
-  </div>
-)
+      <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2 min-w-0">
+        <span className="font-mono-num text-[21px] sm:text-[26px] font-semibold tracking-tight text-[var(--qb-text)] leading-none">
+          {value}
+        </span>
+        {badge}
+      </div>
+      {subline && (
+        <div className="text-[11px] sm:text-[11.5px] text-[var(--qb-text-muted)] leading-snug">
+          {subline}
+        </div>
+      )}
+    </div>
+  )
+}
 
-export function describeMetricStatSubline(stat: MetricStats, prefix?: string): string {
+export function describeMetricStatSubline(
+  stat: MetricStats,
+  prefix?: string,
+  isHi = false
+): string {
   const parts: string[] = []
   if (prefix) parts.push(prefix)
   if (stat.status === 'no_activity') {
-    parts.push('No completed sessions in window')
+    parts.push(isHi ? 'इस अवधि में कोई पूर्ण सत्र नहीं' : 'No completed sessions in window')
   } else if (stat.status === 'no_valid_observations') {
-    parts.push('0 valid observations')
+    parts.push(isHi ? '0 मान्य रिकॉर्ड' : '0 valid observations')
   } else {
     parts.push(`n=${formatCount(stat.sample_count)}`)
-    if (stat.is_low_sample) parts.push(`below threshold (${stat.low_sample_threshold})`)
+    if (stat.is_low_sample) {
+      parts.push(
+        isHi
+          ? `न्यूनतम सीमा से कम (${stat.low_sample_threshold})`
+          : `below threshold (${stat.low_sample_threshold})`
+      )
+    }
   }
   const excluded = stat.excluded_missing_count + stat.excluded_negative_count
   if (excluded > 0) {
-    parts.push(`${formatCount(excluded)} excluded`)
+    parts.push(isHi ? `${formatCount(excluded)} बाहर रखे गए` : `${formatCount(excluded)} excluded`)
   }
   return parts.join(' · ')
 }
@@ -272,15 +301,22 @@ export const ReportWarningsBanner: React.FC<{
   warnings: DataQualityWarning[]
   testId?: string
 }> = ({ warnings, testId }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   if (!warnings.length) return null
   return (
     <div
       data-testid={testId}
       className="space-y-2"
-      aria-label="Data quality and telemetry notices"
+      aria-label={isHi ? 'डेटा गुणवत्ता और टेलीमेट्री सूचनाएँ' : 'Data quality and telemetry notices'}
     >
       {warnings.map((w) => {
         const isWarn = w.severity === 'warning'
+        const rawTitle = formatWarningTitle(w.code)
+        const title = isHi ? (PORTAL_HI[rawTitle] ?? rawTitle) : rawTitle
+        const message =
+          isHi && w.code === 'non_production_environment'
+            ? 'यह डेटा गैर-प्रोडक्शन (डेव/टेस्ट/यूएटी) वातावरण में बनाया गया है। इसे वास्तविक सार्वजनिक उपयोग न मानें।'
+            : w.message
         return (
           <div
             key={`${w.code}-${w.count ?? 'na'}`}
@@ -295,7 +331,7 @@ export const ReportWarningsBanner: React.FC<{
               {isWarn ? PartnerIcon.alert('w-4 h-4') : PartnerIcon.info('w-4 h-4')}
             </span>
             <span className="min-w-0 leading-relaxed">
-              <span className="font-semibold">{formatWarningTitle(w.code)}:</span> {w.message}
+              <span className="font-semibold">{title}:</span> {message}
             </span>
           </div>
         )
@@ -307,18 +343,21 @@ export const ReportWarningsBanner: React.FC<{
 export const OutcomeDistributionBar: React.FC<{
   cohort: IntakeCohortMetrics
 }> = ({ cohort }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   const total = cohort.total_issued
   const segments = [
-    { key: 'completed', label: 'Completed', count: cohort.completed_count, color: 'var(--qb-accent)' },
-    { key: 'in_flight', label: 'In flight', count: cohort.in_flight_count, color: 'var(--ctrl-info-ink)' },
-    { key: 'cancelled', label: 'Cancelled', count: cohort.cancelled_count, color: 'var(--qb-warn-ink)' },
-    { key: 'no_show', label: 'No-show', count: cohort.no_show_count, color: 'var(--qb-err-ink)' },
+    { key: 'completed', label: isHi ? 'पूर्ण' : 'Completed', count: cohort.completed_count, color: 'var(--qb-accent)' },
+    { key: 'in_flight', label: isHi ? 'प्रक्रिया में' : 'In flight', count: cohort.in_flight_count, color: 'var(--ctrl-info-ink)' },
+    { key: 'cancelled', label: isHi ? 'रद्द' : 'Cancelled', count: cohort.cancelled_count, color: 'var(--qb-warn-ink)' },
+    { key: 'no_show', label: isHi ? 'अनुपस्थित' : 'No-show', count: cohort.no_show_count, color: 'var(--qb-err-ink)' },
   ]
 
   if (total === 0) {
     return (
       <div className="py-6 text-center text-[13px] text-[var(--qb-text-muted)]">
-        No tokens issued in this intake-cohort window.
+        {isHi
+          ? 'इस अवधि में कोई टोकन जारी नहीं हुआ।'
+          : 'No tokens issued in this intake-cohort window.'}
       </div>
     )
   }
@@ -328,7 +367,11 @@ export const OutcomeDistributionBar: React.FC<{
       <div
         className="w-full h-3.5 rounded-full overflow-hidden flex bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)]"
         role="img"
-        aria-label={`Intake outcomes for ${total} issued tokens: ${cohort.completed_count} completed, ${cohort.in_flight_count} in flight, ${cohort.cancelled_count} cancelled, ${cohort.no_show_count} no-show`}
+        aria-label={
+          isHi
+            ? `${total} जारी टोकन के परिणाम: ${cohort.completed_count} पूर्ण, ${cohort.in_flight_count} प्रक्रिया में, ${cohort.cancelled_count} रद्द, ${cohort.no_show_count} अनुपस्थित`
+            : `Intake outcomes for ${total} issued tokens: ${cohort.completed_count} completed, ${cohort.in_flight_count} in flight, ${cohort.cancelled_count} cancelled, ${cohort.no_show_count} no-show`
+        }
       >
         {segments.map((seg) => {
           if (seg.count <= 0) return null
@@ -379,6 +422,7 @@ export const DailyActivityChart: React.FC<{
   items: DailyReportPoint[]
   timezone: string
 }> = ({ items, timezone }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
   const hasAny = items.some((p) => p.intake_issued_count > 0 || p.completed_activity_count > 0)
   const maxVal = Math.max(
@@ -389,7 +433,9 @@ export const DailyActivityChart: React.FC<{
   if (!items.length || !hasAny) {
     return (
       <div className="py-10 text-center text-[13px] text-[var(--qb-text-muted)]">
-        No daily issued or completed activity recorded in this window ({timezone}).
+        {isHi
+          ? `इस अवधि (${timezone}) में कोई दैनिक गतिविधि दर्ज नहीं है।`
+          : `No daily issued or completed activity recorded in this window (${timezone}).`}
       </div>
     )
   }
@@ -416,19 +462,24 @@ export const DailyActivityChart: React.FC<{
               aria-hidden="true"
               className="w-2.5 h-2.5 rounded-[2px] bg-[var(--ctrl-info-ink)]"
             />
-            Issued tokens <span className="text-[var(--qb-text-muted)]">(by issue date)</span>
+            {isHi ? 'जारी टोकन' : 'Issued tokens'}{' '}
+            <span className="text-[var(--qb-text-muted)]">
+              {isHi ? '(जारी तिथि से)' : '(by issue date)'}
+            </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
               className="w-2.5 h-2.5 rounded-[2px] bg-[var(--qb-accent)]"
             />
-            Completed services{' '}
-            <span className="text-[var(--qb-text-muted)]">(by completion time)</span>
+            {isHi ? 'पूर्ण सेवाएँ' : 'Completed services'}{' '}
+            <span className="text-[var(--qb-text-muted)]">
+              {isHi ? '(पूर्णता समय से)' : '(by completion time)'}
+            </span>
           </span>
         </div>
         <span className="font-mono-num text-[11px] text-[var(--qb-text-muted)]">
-          {timezone} · {items.length} day{items.length === 1 ? '' : 's'}
+          {timezone} · {items.length} {isHi ? 'दिन' : `day${items.length === 1 ? '' : 's'}`}
         </span>
       </div>
 
@@ -437,7 +488,11 @@ export const DailyActivityChart: React.FC<{
           viewBox={`0 0 ${width} ${height}`}
           className="w-full min-w-[320px] h-[220px] block"
           role="img"
-          aria-label={`Daily activity chart across ${items.length} days in ${timezone}`}
+          aria-label={
+            isHi
+              ? `${timezone} में ${items.length} दिनों का दैनिक गतिविधि चार्ट`
+              : `Daily activity chart across ${items.length} days in ${timezone}`
+          }
         >
           {[0, 0.5, 1].map((tick) => {
             const y = padT + innerH * (1 - tick)
@@ -476,7 +531,11 @@ export const DailyActivityChart: React.FC<{
                 key={pt.local_date}
                 tabIndex={0}
                 role="button"
-                aria-label={`${pt.local_date}: ${pt.intake_issued_count} issued, ${pt.completed_activity_count} completed`}
+                aria-label={
+                  isHi
+                    ? `${pt.local_date}: ${pt.intake_issued_count} जारी, ${pt.completed_activity_count} पूर्ण`
+                    : `${pt.local_date}: ${pt.intake_issued_count} issued, ${pt.completed_activity_count} completed`
+                }
                 onMouseEnter={() => setActiveIdx(idx)}
                 onFocus={() => setActiveIdx(idx)}
                 onMouseLeave={() => setActiveIdx(null)}
@@ -539,21 +598,32 @@ export const DailyActivityChart: React.FC<{
             <span className="font-mono-num font-semibold text-[var(--qb-text)]">
               {activePoint.local_date}
             </span>
-            <span>Issued: {formatCount(activePoint.intake_issued_count)}</span>
-            <span>Completed activity: {formatCount(activePoint.completed_activity_count)}</span>
             <span>
-              Intake completion rate: {formatRatePercent(activePoint.intake_completion_rate.rate)}
+              {isHi ? 'जारी:' : 'Issued:'} {formatCount(activePoint.intake_issued_count)}
             </span>
             <span>
-              Avg wait: {formatDurationSeconds(activePoint.total_queue_wait.avg_seconds)}
+              {isHi ? 'पूर्ण सेवाएँ:' : 'Completed activity:'}{' '}
+              {formatCount(activePoint.completed_activity_count)}
+            </span>
+            <span>
+              {isHi ? 'पूर्णता दर:' : 'Intake completion rate:'}{' '}
+              {formatRatePercent(activePoint.intake_completion_rate.rate)}
+            </span>
+            <span>
+              {isHi ? 'औसत प्रतीक्षा:' : 'Avg wait:'}{' '}
+              {formatDurationSeconds(activePoint.total_queue_wait.avg_seconds)}
               {activePoint.total_queue_wait.is_low_sample
-                ? ` (low sample n=${activePoint.total_queue_wait.sample_count})`
+                ? isHi
+                  ? ` (कम डेटा n=${activePoint.total_queue_wait.sample_count})`
+                  : ` (low sample n=${activePoint.total_queue_wait.sample_count})`
                 : ''}
             </span>
           </>
         ) : (
           <span className="text-[var(--qb-text-muted)]">
-            Hover or focus a day bar to inspect cohort volume, completion activity, and wait stats.
+            {isHi
+              ? 'उस दिन की संख्या और प्रतीक्षा आँकड़े देखने के लिए किसी बार पर होवर या फ़ोकस करें।'
+              : 'Hover or focus a day bar to inspect cohort volume, completion activity, and wait stats.'}
           </span>
         )}
       </div>
@@ -565,6 +635,7 @@ export const HourlyActivityChart: React.FC<{
   items: HourlyReportPoint[]
   timezone: string
 }> = ({ items, timezone }) => {
+  const isHi = useOptionalLanguage()?.language === 'hi'
   const [activeIdx, setActiveIdx] = useState<number | null>(null)
   const hasAny = items.some((p) => p.checked_in_count > 0 || p.completed_activity_count > 0)
   const maxVal = Math.max(
@@ -575,7 +646,9 @@ export const HourlyActivityChart: React.FC<{
   if (!items.length || !hasAny) {
     return (
       <div className="py-10 text-center text-[13px] text-[var(--qb-text-muted)]">
-        No hourly check-in or completion activity recorded on this page ({timezone}).
+        {isHi
+          ? `इस पृष्ठ (${timezone}) पर कोई प्रति-घंटा गतिविधि दर्ज नहीं है।`
+          : `No hourly check-in or completion activity recorded on this page (${timezone}).`}
       </div>
     )
   }
@@ -602,18 +675,18 @@ export const HourlyActivityChart: React.FC<{
               aria-hidden="true"
               className="w-2.5 h-2.5 rounded-[2px] bg-[var(--ctrl-info-ink)]"
             />
-            Checked in
+            {isHi ? 'चेक-इन' : 'Checked in'}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
               className="w-2.5 h-2.5 rounded-[2px] bg-[var(--qb-accent)]"
             />
-            Completed services
+            {isHi ? 'पूर्ण सेवाएँ' : 'Completed services'}
           </span>
         </div>
         <span className="font-mono-num text-[11px] text-[var(--qb-text-muted)]">
-          DST-safe UTC buckets · {timezone}
+          {isHi ? `DST-सुरक्षित UTC बकेट · ${timezone}` : `DST-safe UTC buckets · ${timezone}`}
         </span>
       </div>
 
@@ -622,7 +695,11 @@ export const HourlyActivityChart: React.FC<{
           viewBox={`0 0 ${width} ${height}`}
           className="w-full min-w-[320px] h-[210px] block"
           role="img"
-          aria-label={`Hourly activity chart with ${items.length} buckets in ${timezone}`}
+          aria-label={
+            isHi
+              ? `${timezone} में ${items.length} बकेट के साथ प्रति-घंटा गतिविधि चार्ट`
+              : `Hourly activity chart with ${items.length} buckets in ${timezone}`
+          }
         >
           {[0, 0.5, 1].map((tick) => {
             const y = padT + innerH * (1 - tick)
@@ -661,7 +738,11 @@ export const HourlyActivityChart: React.FC<{
                 key={pt.bucket_start_utc}
                 tabIndex={0}
                 role="button"
-                aria-label={`${pt.local_date} ${hh}:00 ${pt.utc_offset_label}: ${pt.checked_in_count} checked in, ${pt.completed_activity_count} completed`}
+                aria-label={
+                  isHi
+                    ? `${pt.local_date} ${hh}:00 ${pt.utc_offset_label}: ${pt.checked_in_count} चेक-इन, ${pt.completed_activity_count} पूर्ण`
+                    : `${pt.local_date} ${hh}:00 ${pt.utc_offset_label}: ${pt.checked_in_count} checked in, ${pt.completed_activity_count} completed`
+                }
                 onMouseEnter={() => setActiveIdx(idx)}
                 onFocus={() => setActiveIdx(idx)}
                 onMouseLeave={() => setActiveIdx(null)}
@@ -723,14 +804,22 @@ export const HourlyActivityChart: React.FC<{
               {activePoint.local_date} {String(activePoint.local_hour).padStart(2, '0')}:00 (
               {activePoint.utc_offset_label})
             </span>
-            <span>Checked in: {formatCount(activePoint.checked_in_count)}</span>
-            <span>Completed: {formatCount(activePoint.completed_activity_count)}</span>
-            <span>Avg wait: {formatDurationSeconds(activePoint.total_queue_wait.avg_seconds)}</span>
+            <span>
+              {isHi ? 'चेक-इन:' : 'Checked in:'} {formatCount(activePoint.checked_in_count)}
+            </span>
+            <span>
+              {isHi ? 'पूर्ण:' : 'Completed:'} {formatCount(activePoint.completed_activity_count)}
+            </span>
+            <span>
+              {isHi ? 'औसत प्रतीक्षा:' : 'Avg wait:'}{' '}
+              {formatDurationSeconds(activePoint.total_queue_wait.avg_seconds)}
+            </span>
           </>
         ) : (
           <span className="text-[var(--qb-text-muted)]">
-            Hover or focus an hour bar to inspect local offset (preserves repeated DST hours) and
-            counts.
+            {isHi
+              ? 'उस घंटे की संख्या और समय क्षेत्र ऑफ़सेट देखने के लिए किसी बार पर होवर या फ़ोकस करें।'
+              : 'Hover or focus an hour bar to inspect local offset (preserves repeated DST hours) and counts.'}
           </span>
         )}
       </div>

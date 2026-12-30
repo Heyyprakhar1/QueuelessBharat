@@ -101,3 +101,11 @@ export function useLanguage(): LanguageContextType {
   }
   return context
 }
+
+/**
+ * Safe variant for shared low-level UI primitives that may also be rendered
+ * outside LanguageProvider in isolated unit tests.
+ */
+export function useOptionalLanguage(): LanguageContextType | undefined {
+  return useContext(LanguageContext)
+}
