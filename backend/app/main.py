@@ -28,6 +28,7 @@ from app.core.rate_limit import (
     init_rate_limit_store,
     is_trusted_proxy,
 )
+from app.db.schema_check import assert_schema_compatible
 from app.domain.exceptions import (
     ConflictError,
     DomainError,
@@ -55,6 +56,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     await init_rate_limit_store(settings)
     try:
+        # Bounded, read-only schema compatibility gate — never writes schema during lifespan.
+        # Kept inside try/finally so rate-limiter resources are cleaned up on startup failure.
+        await assert_schema_compatible()
         yield
     finally:
         await close_rate_limit_store()

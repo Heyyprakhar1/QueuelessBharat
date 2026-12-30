@@ -286,6 +286,9 @@ class FacilityOperationalSummaryResponse(BaseModel):
     active_staff_count: int | None = None
     attention_notices: list[AttentionNotice] = Field(default_factory=list)
     readiness_summary: ReadinessSummary | None = None
+    public_app_base_url: str | None = None
+    public_app_origin_status: str = "unconfigured"
+    public_app_origin_warning: str | None = None
     data_fetched_at: datetime
 
 

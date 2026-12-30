@@ -875,6 +875,41 @@ class OperationsService:
                 )
             )
 
+        from urllib.parse import urlparse
+
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        qr_origin = (settings.PUBLIC_APP_BASE_URL or "").strip() or None
+        if not qr_origin:
+            qr_origin_status = "unconfigured"
+            qr_origin_warning = (
+                "No trusted PUBLIC_APP_BASE_URL is configured on the server. "
+                "Non-local QR poster generation is blocked until a validated HTTPS "
+                "origin is configured; local/test-only fallback applies strictly to "
+                "localhost development origins."
+            )
+        else:
+            parsed_qr = urlparse(qr_origin)
+            qr_host = (parsed_qr.hostname or "").lower()
+            # Denylist classifying loopback/unspecified host as local_only, not a bind address.
+            if qr_host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or qr_host.endswith(  # nosec B104
+                ".local"
+            ):
+                qr_origin_status = "local_only"
+                qr_origin_warning = (
+                    "Local-only QR link: works only on this device, not on visitor phones."
+                )
+            elif parsed_qr.scheme == "https":
+                qr_origin_status = "public_https"
+                qr_origin_warning = None
+            else:
+                qr_origin_status = "configured_http"
+                qr_origin_warning = (
+                    "Unencrypted HTTP origin configured (development/internal use only; "
+                    "HTTPS required in production)."
+                )
+
         return FacilityOperationalSummaryResponse(
             facility=FacilitySummaryFacilityInfo(
                 id=location.id,
@@ -912,6 +947,9 @@ class OperationsService:
             active_staff_count=active_staff_count,
             attention_notices=notices,
             readiness_summary=readiness_summary,
+            public_app_base_url=qr_origin,
+            public_app_origin_status=qr_origin_status,
+            public_app_origin_warning=qr_origin_warning,
             data_fetched_at=datetime.now(UTC),
         )
 

@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_operator, get_current_user
@@ -26,6 +26,8 @@ from app.schemas.queue import (
     CancelQueueRequest,
     CheckInRequest,
     CompleteServiceRequest,
+    MyActiveQueueSessionsResponse,
+    MyQueueSessionItem,
     NoShowRequest,
     OperatorDeskResponse,
     QueueSessionResponse,
@@ -283,6 +285,63 @@ async def call_next_participant(
     if called_session is None:
         return None
     return _response_from_result(called_session, replay_holder)
+
+
+@router.get(
+    "/me/sessions",
+    response_model=MyActiveQueueSessionsResponse,
+    dependencies=[Depends(rate_limit_poll_session_ip)],
+)
+async def list_my_queue_sessions(
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    include_recent_terminal: bool = False,
+    limit: Annotated[int, Query(ge=1, le=20)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> MyActiveQueueSessionsResponse:
+    """List queue sessions strictly owned by the authenticated caller (bounded, no-store)."""
+    await enforce_authenticated_rate_limit(current_user.id, rate_limit_poll_session)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+    service = QueueService(db)
+    raw_items, total = await service.list_user_sessions(
+        user_uuid=current_user.id,
+        limit=limit,
+        offset=offset,
+        include_recent_terminal=include_recent_terminal,
+    )
+    items: list[MyQueueSessionItem] = []
+    for raw in raw_items:
+        sess_resp = QueueSessionResponse.model_validate(raw["session"])
+        sess_resp.counter_name = raw["counter_name"]
+        sess_resp.position = raw["position"]
+        items.append(
+            MyQueueSessionItem(
+                session=sess_resp,
+                service_id=raw["service_id"],
+                service_name=raw["service_name"],
+                facility_id=raw["facility_id"],
+                facility_name=raw["facility_name"],
+                facility_slug=raw["facility_slug"],
+                facility_city=raw["facility_city"],
+                position=raw["position"],
+                people_ahead=raw["people_ahead"],
+                active_counters=raw["active_counters"],
+                is_simulated=raw["is_simulated"],
+                last_updated_at=raw["last_updated_at"],
+            )
+        )
+    return MyActiveQueueSessionsResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+        has_more=(offset + len(items)) < total,
+        data_fetched_at=datetime.now(UTC),
+    )
 
 
 @router.get("/{session_id}", response_model=QueueSessionResponse)

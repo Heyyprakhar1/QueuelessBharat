@@ -11,6 +11,25 @@ TEST_USER="${TEST_POSTGRES_USER:-queless_user}"
 TEST_PASSWORD="${TEST_POSTGRES_PASSWORD:-queuelessbharat}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Resolve the Python toolchain to use for migrations and tests.
+# Prefers a project-local virtual environment (.venv) so the script works
+# with or without a globally installed `uv` on PATH.
+resolve_python() {
+  local venv_python="${PROJECT_ROOT}/backend/.venv/bin/python"
+  if [ -x "${venv_python}" ]; then
+    echo "${venv_python}"
+    return 0
+  fi
+  if command -v uv >/dev/null 2>&1; then
+    echo "uv run"
+    return 0
+  fi
+  log_err "No Python toolchain found. Install uv or create backend/.venv."
+  exit 1
+}
+
+PY_TOOLCHAIN="$(resolve_python)"
+
 log() {
   echo -e "\033[1;34m[run_test_db]\033[0m $*"
 }
@@ -57,6 +76,15 @@ start_container() {
   log "PostgreSQL is ready in ${CONTAINER_NAME} on port ${TEST_PORT}."
 }
 
+run_with_toolchain() {
+  # Executes the provided command using the resolved Python toolchain.
+  if [ "${PY_TOOLCHAIN}" = "uv run" ]; then
+    uv run "$@"
+  else
+    "${PY_TOOLCHAIN}" -m "$@"
+  fi
+}
+
 apply_migrations() {
   log "Applying Alembic migrations to test database '${TEST_DB}'..."
   (
@@ -68,7 +96,7 @@ apply_migrations() {
     POSTGRES_DB="${TEST_DB}" \
     POSTGRES_USER="${TEST_USER}" \
     POSTGRES_PASSWORD="${TEST_PASSWORD}" \
-    uv run alembic upgrade head
+    run_with_toolchain alembic upgrade head
   )
   log "Alembic migrations completed successfully."
 }
@@ -96,7 +124,7 @@ run_tests() {
     POSTGRES_DB="${TEST_DB}" \
     POSTGRES_USER="${TEST_USER}" \
     POSTGRES_PASSWORD="${TEST_PASSWORD}" \
-    uv run pytest "$@"
+    run_with_toolchain pytest "$@"
   ) || exit_code=$?
 
   return $exit_code

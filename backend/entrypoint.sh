@@ -1,6 +1,36 @@
 #!/bin/sh
 set -e
 
+# Fail fast on invalid application configuration BEFORE any database retry loop.
+# Emits only safe error categories/field identifiers — never raw exception strings or secrets.
+python -c "
+import re
+import sys
+from pydantic import ValidationError
+from pydantic_settings import SettingsError
+from app.core.config import get_settings
+
+try:
+    get_settings()
+except ValidationError as exc:
+    safe_items = []
+    for err in exc.errors()[:10]:
+        loc = '.'.join(str(part) for part in err.get('loc', ())) or '<root>'
+        err_type = str(err.get('type', 'validation_error'))
+        safe_items.append(f'{loc}:{err_type}')
+    detail = ', '.join(safe_items) if safe_items else 'validation_error'
+    print(f'ERROR: Invalid backend configuration (ValidationError): {detail}', file=sys.stderr)
+    sys.exit(1)
+except SettingsError as exc:
+    match = re.search(r'field \"([A-Za-z_][A-Za-z0-9_]*)\"', str(exc))
+    field_info = f'field={match.group(1)}' if match else 'parse_error'
+    print(f'ERROR: Invalid backend configuration (SettingsError): {field_info}', file=sys.stderr)
+    sys.exit(1)
+except Exception as exc:
+    print(f'ERROR: Invalid backend configuration ({type(exc).__name__})', file=sys.stderr)
+    sys.exit(1)
+"
+
 # Wait for database connectivity if migrations or seeding are requested
 if [ "${RUN_MIGRATIONS:-false}" = "true" ] || [ "${SEED_DATA:-false}" = "true" ]; then
     echo "Verifying database readiness..."
@@ -19,12 +49,14 @@ try:
     with engine.connect() as conn:
         conn.execute(text('SELECT 1;'))
     sys.exit(0)
-except Exception:
+except Exception as exc:
+    # Log only the exception class so credentials/URLs are never leaked.
+    print(f'DB check error: {type(exc).__name__}', file=sys.stderr)
     sys.exit(1)
-" > /dev/null 2>&1; do
+"; do
         RETRIES=$((RETRIES + 1))
         if [ "$RETRIES" -ge "$MAX_RETRIES" ]; then
-            echo "Database readiness check timed out after $MAX_RETRIES attempts. Exiting."
+            echo "Database readiness check timed out after $MAX_RETRIES attempts. Exiting." >&2
             exit 1
         fi
         echo "Database not ready yet (attempt $RETRIES/$MAX_RETRIES). Retrying in ${RETRY_INTERVAL}s..."
@@ -33,10 +65,22 @@ except Exception:
     echo "Database connection verified."
 fi
 
-# Run database migrations if requested
+# Run database migrations if requested (authorized + bounded advisory lock
+# so concurrent container starts never execute duplicate migrations).
 if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
-    echo "Applying database migrations via Alembic..."
-    alembic upgrade head
+    echo "Applying database migrations via authorized locked Alembic runner..."
+    EXPECTED_DB="$(python -c "
+import sys
+from urllib.parse import urlsplit
+from app.core.config import get_settings
+s = get_settings()
+db = (urlsplit(s.sync_database_url).path or '').lstrip('/')
+if not db:
+    print('ERROR: Unable to determine target database name.', file=sys.stderr)
+    sys.exit(1)
+print(db)
+")"
+    python -m app.db.schema_check --migrate --mode docker-entrypoint --expected-db "${EXPECTED_DB}" --target head
     echo "Database migrations applied successfully."
 fi
 

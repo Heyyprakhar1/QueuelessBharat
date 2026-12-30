@@ -175,6 +175,11 @@ class Settings(BaseSettings):
     # (never derived from arbitrary Host / X-Forwarded-Host headers)
     DISPLAY_BASE_URL: str | None = None
 
+    # Trusted citizen-facing public application origin for generated QR check-in links.
+    # Kept distinct from DISPLAY_BASE_URL so display screens and public QR signage
+    # maintain explicit, independently validated contracts.
+    PUBLIC_APP_BASE_URL: str | None = None
+
     # Civic Directory (city-independent; no hardcoded pilot city)
     DIRECTORY_PUBLIC_CITIES: Annotated[list[str], BeforeValidator(_parse_string_list)] = []
     DIRECTORY_ALLOW_SIMULATED_PUBLIC: bool = False
@@ -390,44 +395,40 @@ class Settings(BaseSettings):
                 "TRUST_PROXY_HEADERS=True requires at least one entry in TRUSTED_PROXIES."
             )
 
-        # 2b. Validate optional DISPLAY_BASE_URL (clean origin only; HTTPS required in prod/staging)
-        if self.DISPLAY_BASE_URL is not None:
-            raw_display_url = self.DISPLAY_BASE_URL.strip()
-            if not raw_display_url:
-                self.DISPLAY_BASE_URL = None
-            else:
-                if "*" in raw_display_url:
-                    raise ValueError("DISPLAY_BASE_URL cannot contain wildcards.")
-                parsed_display = urlparse(raw_display_url)
-                if parsed_display.scheme not in {"http", "https"} or not parsed_display.netloc:
-                    raise ValueError(
-                        "DISPLAY_BASE_URL must be an explicit http:// or https:// origin."
-                    )
-                if (
-                    parsed_display.path not in ("", "/")
-                    or parsed_display.query
-                    or parsed_display.fragment
+        # 2b. Validate optional DISPLAY_BASE_URL & PUBLIC_APP_BASE_URL (clean origin only)
+        def _validate_origin_setting(name: str, raw_value: str | None) -> str | None:
+            if raw_value is None:
+                return None
+            cleaned = raw_value.strip()
+            if not cleaned:
+                return None
+            if "*" in cleaned:
+                raise ValueError(f"{name} cannot contain wildcards.")
+            parsed_url = urlparse(cleaned)
+            if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                raise ValueError(f"{name} must be an explicit http:// or https:// origin.")
+            if parsed_url.path not in ("", "/") or parsed_url.query or parsed_url.fragment:
+                raise ValueError(f"{name} must not contain path, query, or fragment components.")
+            if parsed_url.username or parsed_url.password:
+                raise ValueError(f"{name} must not contain embedded credentials.")
+            if self.ENVIRONMENT in ("production", "staging"):
+                if parsed_url.scheme != "https":
+                    raise ValueError(f"{name} must use https:// in {self.ENVIRONMENT} environment.")
+                host = (parsed_url.hostname or "").lower()
+                # Denylist rejecting unspecified/loopback host, not a listener bind.
+                if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or (  # nosec B104
+                    host.endswith(".local")
                 ):
                     raise ValueError(
-                        "DISPLAY_BASE_URL must not contain path, query, or fragment components."
+                        f"{name} cannot use localhost/loopback host in "
+                        f"{self.ENVIRONMENT} environment."
                     )
-                if parsed_display.username or parsed_display.password:
-                    raise ValueError("DISPLAY_BASE_URL must not contain embedded credentials.")
-                if self.ENVIRONMENT in ("production", "staging"):
-                    if parsed_display.scheme != "https":
-                        raise ValueError(
-                            f"DISPLAY_BASE_URL must use https:// in {self.ENVIRONMENT} environment."
-                        )
-                    disp_host = (parsed_display.hostname or "").lower()
-                    # Denylist rejecting unspecified/loopback host, not a listener bind.
-                    if disp_host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or (  # nosec B104
-                        disp_host.endswith(".local")
-                    ):
-                        raise ValueError(
-                            f"DISPLAY_BASE_URL cannot use localhost/loopback host in "
-                            f"{self.ENVIRONMENT} environment."
-                        )
-                self.DISPLAY_BASE_URL = f"{parsed_display.scheme}://{parsed_display.netloc}"
+            return f"{parsed_url.scheme}://{parsed_url.netloc}"
+
+        self.DISPLAY_BASE_URL = _validate_origin_setting("DISPLAY_BASE_URL", self.DISPLAY_BASE_URL)
+        self.PUBLIC_APP_BASE_URL = _validate_origin_setting(
+            "PUBLIC_APP_BASE_URL", self.PUBLIC_APP_BASE_URL
+        )
 
         # 3. Strict fail-closed validation in staging and production
         insecure_defaults = {

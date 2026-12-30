@@ -11,3 +11,12 @@ class HealthResponse(BaseModel):
     status: str
     database: str
     environment: str
+    schema_status: str | None = None
+
+
+class LivenessResponse(BaseModel):
+    """Minimal liveness probe response (no database dependency)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: str

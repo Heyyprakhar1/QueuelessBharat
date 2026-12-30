@@ -308,3 +308,33 @@ class OperatorDeskResponse(BaseModel):
     location_id: uuid.UUID | None = None
     partnership_status: str | None = None
     is_simulated_fixture: bool = False
+
+
+class MyQueueSessionItem(BaseModel):
+    """Owner-scoped summary item for an authenticated citizen's queue session."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    session: QueueSessionResponse
+    service_id: uuid.UUID
+    service_name: str
+    facility_id: uuid.UUID
+    facility_name: str
+    facility_slug: str | None = None
+    facility_city: str
+    position: int | None = None
+    people_ahead: int = 0
+    active_counters: int = 0
+    is_simulated: bool = False
+    last_updated_at: datetime
+
+
+class MyActiveQueueSessionsResponse(BaseModel):
+    """Bounded, paginated list of queue sessions strictly owned by the current user."""
+
+    items: list[MyQueueSessionItem] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 20
+    offset: int = 0
+    has_more: bool = False
+    data_fetched_at: datetime

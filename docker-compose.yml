@@ -3,11 +3,11 @@ services:
     image: postgres:16-alpine
     container_name: queless-postgres
     restart: unless-stopped
-    # Require explicit credentials via .env / secrets manager (no hardcoded password fallback).
+    # Require explicit credentials via .env / secrets manager (fail fast if unset or empty).
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-queless_db}
       POSTGRES_USER: ${POSTGRES_USER:-queless_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (see .env.example)}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -57,6 +57,9 @@ services:
 
   backend:
     image: ${BACKEND_IMAGE:-heyyprakhar1/queuelessbharat-backend:latest}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     container_name: queless-backend
     restart: unless-stopped
     depends_on:
@@ -66,21 +69,23 @@ services:
       - no-new-privileges:true
     environment:
       POSTGRES_SERVER: ${POSTGRES_SERVER:-postgres}
+      # Internal container network port for PostgreSQL (host binding uses POSTGRES_PORT above).
       POSTGRES_PORT: ${DB_PORT:-5432}
       POSTGRES_USER: ${POSTGRES_USER:-queless_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-queless_db}
       DATABASE_URL: ${DATABASE_URL:-}
-      ENVIRONMENT: ${ENVIRONMENT:-}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       SEED_DATA: ${SEED_DATA:-false}
-      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?AUTH_SECRET_KEY must be set in .env (generate with openssl rand -hex 32)}
       AUTH_ALGORITHM: ${AUTH_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-'["http://localhost", "http://localhost:80", "http://localhost:8080", "http://localhost:5173", "http://127.0.0.1:5173"]'}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost","http://localhost:80","http://127.0.0.1","http://127.0.0.1:80","http://localhost:8080","http://localhost:5173","http://127.0.0.1:5173"]}
       DISPLAY_BASE_URL: ${DISPLAY_BASE_URL:-}
+      PUBLIC_APP_BASE_URL: ${PUBLIC_APP_BASE_URL:-}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-'["127.0.0.1", "::1"]'}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-["127.0.0.1","::1"]}
       GOOGLE_AUTH_ENABLED: ${GOOGLE_AUTH_ENABLED:-false}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -95,16 +100,22 @@ services:
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 30s
     networks:
       - queless-net
 
   frontend:
-    image: ${FRONTEND_IMAGE:-heyyprakhar1/queuelessbharat-frontend:google-login-v1}
+    image: ${FRONTEND_IMAGE:-heyyprakhar1/queuelessbharat-frontend:latest}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     container_name: queless-frontend
     restart: unless-stopped
     depends_on:

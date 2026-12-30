@@ -24,7 +24,7 @@ async def test_health_check_healthy(client: httpx.AsyncClient) -> None:
         validated = HealthResponse(**data)
         assert validated.status == "ok"
         assert validated.database == "connected"
-        assert validated.environment in {"development", "staging", "production"}
+        assert validated.environment in {"development", "test", "staging", "production"}
 
 
 @pytest.mark.asyncio

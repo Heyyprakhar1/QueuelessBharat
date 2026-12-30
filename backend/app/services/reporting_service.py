@@ -3283,11 +3283,17 @@ class ReportingService:
     def _group_services_by_tz(
         self,
         rows: list[tuple[Location, list[uuid.UUID], ReportingProvenanceClass, ResolvedTimezone]],
-        start_date: date,
-        end_date: date,
+        start_date: date | None,
+        end_date: date | None,
         now_utc: datetime,
     ) -> dict[str, tuple[ResolvedDateWindow, list[uuid.UUID]]]:
-        """Groups service IDs by validated facility timezone with per-tz UTC bounds."""
+        """Groups service IDs by validated facility timezone with per-tz bounds.
+
+        When both `start_date` and `end_date` are None (default trailing window), each
+        timezone resolves its own facility-local trailing window relative to `now_utc`
+        so recent post-midnight sessions in eastern timezones (e.g., Asia/Kolkata) are
+        never dropped and western timezones never shift into tomorrow locally.
+        """
         svcs_by_tz: dict[str, tuple[ResolvedDateWindow, list[uuid.UUID]]] = {}
         for _loc, sids, _pc, tz in rows:
             if not sids:
@@ -3301,6 +3307,39 @@ class ReportingService:
     _ALLOWED_TZ_COLS = frozenset({"qs.checked_in_at", "qs.completed_at"})
     _ALLOWED_SVC_COLS = frozenset({"qs.service_id"})
     _ALLOWED_TZ_PREFIXES = frozenset({"leg", "cmp", "fleg", "fcmp", "tz"})
+    _ALLOWED_TZ_DATE_COLS = frozenset({"issued_date", "qs.issued_date"})
+    _ALLOWED_TZ_DATE_SVC_COLS = frozenset({"service_id", "qs.service_id"})
+    _ALLOWED_TZ_DATE_PREFIXES = frozenset({"inc", "finc"})
+
+    def _build_tz_date_or_predicate(
+        self,
+        svcs_by_tz: dict[str, tuple[ResolvedDateWindow, list[uuid.UUID]]],
+        col_name: str,
+        svc_col: str = "qs.service_id",
+        prefix: str = "inc",
+    ) -> tuple[str, dict[str, Any], list[Any]]:
+        """Builds an allowlisted inclusive facility-local calendar-date OR predicate."""
+        if col_name not in self._ALLOWED_TZ_DATE_COLS:
+            raise ValueError(f"Disallowed date column: {col_name}")
+        if svc_col not in self._ALLOWED_TZ_DATE_SVC_COLS:
+            raise ValueError(f"Disallowed service column: {svc_col}")
+        if prefix not in self._ALLOWED_TZ_DATE_PREFIXES:
+            raise ValueError(f"Disallowed parameter prefix: {prefix}")
+        clauses: list[str] = []
+        params: dict[str, Any] = {}
+        bindparams: list[Any] = []
+        for idx, (fw, sids) in enumerate(svcs_by_tz.values()):
+            skey = f"{prefix}_sids_{idx}"
+            dkey1 = f"{prefix}_d1_{idx}"
+            dkey2 = f"{prefix}_d2_{idx}"
+            clauses.append(
+                f"({svc_col} = ANY(:{skey}) AND {col_name} >= :{dkey1} AND {col_name} <= :{dkey2})"
+            )
+            params[skey] = sids
+            params[dkey1] = fw.start_date
+            params[dkey2] = fw.end_date
+            bindparams.append(bindparam(skey))
+        return " OR ".join(clauses), params, bindparams
 
     def _build_tz_or_predicate(
         self,
@@ -3334,8 +3373,8 @@ class ReportingService:
     async def _query_scoped_totals(
         self,
         rows: list[tuple[Location, list[uuid.UUID], ReportingProvenanceClass, ResolvedTimezone]],
-        start_date: date,
-        end_date: date,
+        start_date: date | None,
+        end_date: date | None,
         now_utc: datetime,
     ) -> tuple[
         IntakeCohortMetrics, CompletionActivityMetrics, CurrentOperationalSnapshot, int, int
@@ -3351,11 +3390,15 @@ class ReportingService:
         intake_inf = 0
         legacy_no_issued = 0
 
-        if svc_ids:
+        if svcs_by_tz:
+            inc_where, inc_params, inc_bps = self._build_tz_date_or_predicate(
+                svcs_by_tz, "issued_date", svc_col="service_id", prefix="inc"
+            )
             ir = (
                 await self.session.execute(
+                    # inc_where built from allowlisted identifiers and bound SQLAlchemy params.
                     text(
-                        """
+                        f"""
                         SELECT
                             COUNT(*) AS total_issued,
                             COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed_count,
@@ -3365,16 +3408,10 @@ class ReportingService:
                                 WHERE status IN ('WAITING', 'CALLED', 'IN_SERVICE')
                             ) AS in_flight_count
                         FROM queue_sessions
-                        WHERE service_id = ANY(:service_ids)
-                          AND issued_date >= :start_date
-                          AND issued_date <= :end_date
-                        """
-                    ),
-                    {
-                        "service_ids": svc_ids,
-                        "start_date": start_date,
-                        "end_date": end_date,
-                    },
+                        WHERE ({inc_where})
+                        """  # nosec B608
+                    ).bindparams(*inc_bps),
+                    inc_params,
                 )
             ).one()
             intake_total = int(ir.total_issued or 0)
@@ -3664,14 +3701,21 @@ class ReportingService:
         )
 
         # Top-level operational totals ALWAYS reflect strictly NON_SIMULATED facilities ONLY.
+        # When both start_date and end_date are omitted, pass (None, None) so each facility
+        # evaluates its own trailing 7-day facility-local calendar window rather than
+        # reinterpreting UTC calendar dates in the facility's timezone.
+        use_per_tz_default = start_date is None and end_date is None
+        eff_start = None if use_per_tz_default else utc_win.start_date
+        eff_end = None if use_per_tz_default else utc_win.end_date
+
         intake, completion, snapshot, inv_fc, miss_fc = await self._query_scoped_totals(
-            non_sim_rows, utc_win.start_date, utc_win.end_date, now_utc
+            non_sim_rows, eff_start, eff_end, now_utc
         )
 
         simulated_totals: ProvenanceScopedTotals | None = None
         if include_simulated:
             s_in, s_comp, s_snap, _, _ = await self._query_scoped_totals(
-                sim_rows, utc_win.start_date, utc_win.end_date, now_utc
+                sim_rows, eff_start, eff_end, now_utc
             )
             simulated_totals = ProvenanceScopedTotals(
                 provenance_classification=ReportingProvenanceClass.FULLY_SIMULATED_FIXTURE,
@@ -3684,7 +3728,7 @@ class ReportingService:
         mixed_totals: ProvenanceScopedTotals | None = None
         if include_mixed_provenance:
             m_in, m_comp, m_snap, _, _ = await self._query_scoped_totals(
-                mixed_rows, utc_win.start_date, utc_win.end_date, now_utc
+                mixed_rows, eff_start, eff_end, now_utc
             )
             mixed_totals = ProvenanceScopedTotals(
                 provenance_classification=ReportingProvenanceClass.MIXED_PROVENANCE,
@@ -3711,6 +3755,27 @@ class ReportingService:
             + completion.service_duration.excluded_negative_count
         )
         warnings: list[DataQualityWarning] = []
+        if use_per_tz_default:
+            scoped_for_tz = [r for r in all_rows if r[2] in allowed_classes]
+            tz_offset_fac_cnt = sum(
+                1
+                for _, _, _, tz in scoped_for_tz
+                if now_utc.astimezone(tz.tzinfo).date() != utc_win.end_date
+            )
+            if tz_offset_fac_cnt > 0:
+                warnings.append(
+                    DataQualityWarning(
+                        code="default_window_per_facility_local_date",
+                        severity=WarningSeverity.INFO,
+                        message=(
+                            f"Default trailing 7-day window resolves in each facility's own local "
+                            f"timezone; {tz_offset_fac_cnt} facility(ies) have a local date "
+                            f"different from the UTC reference date "
+                            f"({utc_win.end_date.isoformat()})."
+                        ),
+                        count=tz_offset_fac_cnt,
+                    )
+                )
         if tz_fallback_cnt > 0:
             warnings.append(
                 DataQualityWarning(
@@ -3833,9 +3898,10 @@ class ReportingService:
 
         page_svc_ids = [sid for _, sids, _, _ in page_rows for sid in sids]
         svc_to_loc = {sid: loc.id for loc, sids, _, _ in page_rows for sid in sids}
-        svcs_by_tz = self._group_services_by_tz(
-            page_rows, utc_win.start_date, utc_win.end_date, now_utc
-        )
+        use_per_tz_default = start_date is None and end_date is None
+        eff_start = None if use_per_tz_default else utc_win.start_date
+        eff_end = None if use_per_tz_default else utc_win.end_date
+        svcs_by_tz = self._group_services_by_tz(page_rows, eff_start, eff_end, now_utc)
 
         intake_by_loc: dict[uuid.UUID, Any] = {}
         legacy_by_loc: dict[uuid.UUID, int] = {}
@@ -3844,12 +3910,16 @@ class ReportingService:
         cnt_by_loc: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
         staffed_by_loc: dict[uuid.UUID, int] = defaultdict(int)
 
-        if page_svc_ids:
-            # 1. Batched intake cohort (GROUP BY location_id).
+        if svcs_by_tz:
+            # 1. Batched intake cohort (GROUP BY location_id, per-facility local date bounds).
+            inc_where, inc_params, inc_bps = self._build_tz_date_or_predicate(
+                svcs_by_tz, "qs.issued_date", svc_col="qs.service_id", prefix="finc"
+            )
             for r in (
                 await self.session.execute(
+                    # inc_where built from allowlisted identifiers and bound SQLAlchemy params.
                     text(
-                        """
+                        f"""
                         SELECT
                             s.location_id,
                             COUNT(*) AS total_issued,
@@ -3861,17 +3931,11 @@ class ReportingService:
                             ) AS in_flight_count
                         FROM queue_sessions qs
                         JOIN services s ON s.id = qs.service_id
-                        WHERE qs.service_id = ANY(:service_ids)
-                          AND qs.issued_date >= :start_date
-                          AND qs.issued_date <= :end_date
+                        WHERE ({inc_where})
                         GROUP BY s.location_id
-                        """
-                    ),
-                    {
-                        "service_ids": page_svc_ids,
-                        "start_date": utc_win.start_date,
-                        "end_date": utc_win.end_date,
-                    },
+                        """  # nosec B608
+                    ).bindparams(*inc_bps),
+                    inc_params,
                 )
             ).all():
                 intake_by_loc[r.location_id] = r
@@ -4168,6 +4232,26 @@ class ReportingService:
             now_utc=now_utc,
         )
         warnings: list[DataQualityWarning] = []
+        if use_per_tz_default:
+            tz_offset_fac_cnt = sum(
+                1
+                for _, _, _, tz in page_rows
+                if now_utc.astimezone(tz.tzinfo).date() != utc_win.end_date
+            )
+            if tz_offset_fac_cnt > 0:
+                warnings.append(
+                    DataQualityWarning(
+                        code="default_window_per_facility_local_date",
+                        severity=WarningSeverity.INFO,
+                        message=(
+                            f"Default trailing 7-day window resolves in each facility's own local "
+                            f"timezone; {tz_offset_fac_cnt} facility(ies) on this page have a "
+                            f"local date different from the UTC reference date "
+                            f"({utc_win.end_date.isoformat()})."
+                        ),
+                        count=tz_offset_fac_cnt,
+                    )
+                )
         if tz_fallback_cnt > 0:
             warnings.append(
                 DataQualityWarning(

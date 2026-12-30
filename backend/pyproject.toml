@@ -51,3 +51,7 @@ pythonpath = ["."]
 markers = [
     "database: tests that require an isolated disposable PostgreSQL database",
 ]
+
+[tool.coverage.run]
+source = ["app"]
+concurrency = ["thread", "greenlet"]

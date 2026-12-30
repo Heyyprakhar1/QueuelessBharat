@@ -4,11 +4,11 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -500,6 +500,141 @@ class QueueService:
             .limit(1)
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def list_user_sessions(
+        self,
+        *,
+        user_uuid: uuid.UUID,
+        limit: int = 20,
+        offset: int = 0,
+        include_recent_terminal: bool = False,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Lists queue sessions strictly owned by `user_uuid` without N+1 queries.
+
+        Returns `(items, total_count)` where each item holds the session, public
+        service/facility metadata, authoritative queue position (if WAITING), and
+        verified active-counter count.
+        """
+        from app.services.provenance import is_fully_simulated_fixture
+
+        now = datetime.now(UTC)
+        active_statuses = (
+            QueueSessionStatus.WAITING,
+            QueueSessionStatus.CALLED,
+            QueueSessionStatus.IN_SERVICE,
+        )
+        if include_recent_terminal:
+            recent_cutoff = now - timedelta(hours=24)
+            visibility_filter = (QueueSession.status.in_(active_statuses)) | (
+                QueueSession.updated_at >= recent_cutoff
+            )
+        else:
+            visibility_filter = QueueSession.status.in_(active_statuses)
+
+        base_filter = (QueueSession.user_uuid == user_uuid) & visibility_filter
+
+        total = int(
+            (
+                await self.session.execute(
+                    select(func.count()).select_from(QueueSession).where(base_filter)
+                )
+            ).scalar_one()
+        )
+        if total == 0:
+            return [], 0
+
+        status_rank = case(
+            (QueueSession.status == QueueSessionStatus.IN_SERVICE, 0),
+            (QueueSession.status == QueueSessionStatus.CALLED, 1),
+            (QueueSession.status == QueueSessionStatus.WAITING, 2),
+            else_=3,
+        )
+        rows = (
+            await self.session.execute(
+                select(QueueSession, Service, Location, Counter.name)
+                .join(Service, QueueSession.service_id == Service.id)
+                .join(Location, Service.location_id == Location.id)
+                .outerjoin(Counter, QueueSession.active_counter_id == Counter.id)
+                .where(base_filter)
+                .order_by(
+                    status_rank.asc(),
+                    QueueSession.checked_in_at.asc(),
+                    QueueSession.id.asc(),
+                )
+                .limit(limit)
+                .offset(offset)
+            )
+        ).all()
+
+        if not rows:
+            return [], total
+
+        service_ids = list({row[1].id for row in rows})
+
+        # Single batched query for authoritative active counters per service
+        counter_rows = (
+            await self.session.execute(
+                select(Counter.service_id, func.count(Counter.id))
+                .where(
+                    Counter.service_id.in_(service_ids),
+                    Counter.status == CounterStatus.ACTIVE,
+                )
+                .group_by(Counter.service_id)
+            )
+        ).all()
+        active_counters_by_service: dict[uuid.UUID, int] = {
+            row[0]: int(row[1]) for row in counter_rows
+        }
+
+        # Single batched FIFO position lookup across all WAITING services in this page
+        waiting_service_ids = list(
+            {row[1].id for row in rows if row[0].status == QueueSessionStatus.WAITING}
+        )
+        position_by_session: dict[uuid.UUID, int] = {}
+        if waiting_service_ids:
+            waiting_rows = (
+                await self.session.execute(
+                    select(QueueSession.service_id, QueueSession.id)
+                    .where(
+                        QueueSession.service_id.in_(waiting_service_ids),
+                        QueueSession.status == QueueSessionStatus.WAITING,
+                    )
+                    .order_by(
+                        QueueSession.service_id.asc(),
+                        QueueSession.checked_in_at.asc(),
+                        QueueSession.id.asc(),
+                    )
+                )
+            ).all()
+            rank_counter: dict[uuid.UUID, int] = {}
+            for w_service_id, w_session_id in waiting_rows:
+                next_pos = rank_counter.get(w_service_id, 0) + 1
+                rank_counter[w_service_id] = next_pos
+                position_by_session[w_session_id] = next_pos
+
+        items: list[dict[str, Any]] = []
+        for qs, svc, loc, counter_name in rows:
+            pos = (
+                position_by_session.get(qs.id) if qs.status == QueueSessionStatus.WAITING else None
+            )
+            items.append(
+                {
+                    "session": qs,
+                    "counter_name": counter_name,
+                    "service_id": svc.id,
+                    "service_name": svc.name,
+                    "facility_id": loc.id,
+                    "facility_name": loc.name,
+                    "facility_slug": loc.slug,
+                    "facility_city": loc.city,
+                    "position": pos,
+                    "people_ahead": max(0, pos - 1) if pos is not None else 0,
+                    "active_counters": active_counters_by_service.get(svc.id, 0),
+                    "is_simulated": is_fully_simulated_fixture(loc, svc),
+                    "last_updated_at": now,
+                }
+            )
+        return items, total
 
     # ------------------------------------------------------------------
     # Mutations (canonical lock order: Counter -> QueueSession -> ServiceSession)
