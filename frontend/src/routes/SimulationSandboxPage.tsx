@@ -14,7 +14,8 @@ import { useLanguage } from '../i18n'
  * and simulated check-in workflows strictly separate from the real public directory.
  */
 export const SimulationSandboxPage: React.FC = () => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const {
     currentUser,
     openAuthModal,
@@ -52,8 +53,10 @@ export const SimulationSandboxPage: React.FC = () => {
   } = useAppState()
 
   useEffect(() => {
-    document.title = 'Simulation Sandbox (Dev Only) — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'सिमुलेशन सैंडबॉक्स (केवल डेव) — QueuelessBharat'
+      : 'Simulation Sandbox (Dev Only) — QueuelessBharat'
+  }, [isHi])
 
   return (
     <div className="space-y-6">
@@ -63,11 +66,15 @@ export const SimulationSandboxPage: React.FC = () => {
         className="p-4 rounded-xl bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2"
       >
         <div>
-          <strong className="font-semibold">DEMO / SIMULATED DATA</strong> — Not live facility
-          telemetry. This sandbox is isolated strictly for development and testing.
+          <strong className="font-semibold">
+            {isHi ? 'सिमुलेटेड डेमो डेटा' : 'DEMO / SIMULATED DATA'}
+          </strong>{' '}
+          {isHi
+            ? '— यह लाइव सेवा केंद्र की स्थिति नहीं है। यह सैंडबॉक्स केवल डेवलपमेंट और परीक्षण के लिए अलग रखा गया है।'
+            : '— Not live facility telemetry. This sandbox is isolated strictly for development and testing.'}
         </div>
         <Link to="/" className="font-semibold underline underline-offset-2 whitespace-nowrap">
-          Back to public directory
+          {isHi ? 'सार्वजनिक निर्देशिका पर वापस जाएँ' : 'Back to public directory'}
         </Link>
       </div>
 

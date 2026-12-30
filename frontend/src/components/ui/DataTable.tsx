@@ -6,7 +6,7 @@ export const DataTableShell: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   ...props
 }) => (
   <div
-    className={`overflow-x-auto border border-[#D8E0DC] dark:border-[#1E354D] rounded-xl bg-white dark:bg-[#0D1E30] ${className}`}
+    className={`overflow-x-auto border border-[var(--qb-border)] rounded-xl bg-[var(--qb-surface)] ${className}`}
     {...props}
   >
     {children}
@@ -18,7 +18,7 @@ export const DataTable: React.FC<React.TableHTMLAttributes<HTMLTableElement>> = 
   children,
   ...props
 }) => (
-  <table className={`w-full text-xs text-left border-collapse ${className}`} {...props}>
+  <table className={`w-full text-[13px] text-left border-collapse ${className}`} {...props}>
     {children}
   </table>
 )
@@ -29,7 +29,7 @@ export const DataTableHead: React.FC<React.HTMLAttributes<HTMLTableSectionElemen
   ...props
 }) => (
   <thead
-    className={`bg-[#F1F4F0] dark:bg-[#12273D] text-[#344054] dark:text-[#C4D1DE] font-semibold border-b border-[#D8E0DC] dark:border-[#1E354D] ${className}`}
+    className={`bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] font-semibold border-b border-[var(--qb-border)] ${className}`}
     {...props}
   >
     {children}

@@ -74,7 +74,12 @@ export const ControlTeamPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    document.title = 'Team & Staff — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'स्टाफ़ और टीम — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Team & Staff — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     void loadUsers()
     void loadServices()
   }, [loadUsers, loadServices])
@@ -235,7 +240,7 @@ export const ControlTeamPage: React.FC = () => {
                   required
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
-                  placeholder="e.g. Officer Sharma"
+                  placeholder={isHi ? 'उदा. अधिकारी शर्मा' : 'e.g. Officer Sharma'}
                   className={ctrlInput}
                 />
               </div>
@@ -333,20 +338,20 @@ export const ControlTeamPage: React.FC = () => {
         </div>
 
         {loadingUsers ? (
-          <SectionLoading label="Loading staff accounts" rows={4} />
+          <SectionLoading label={pt('Loading staff accounts')} rows={4} />
         ) : userError && users.length === 0 ? (
           <SectionError
-            title="Unable to load staff accounts"
+            title={isHi ? 'स्टाफ़ खाते लोड नहीं हो सके' : 'Unable to load staff accounts'}
             message={userError}
             onRetry={() => void loadUsers()}
           />
         ) : displayedUsers.length === 0 ? (
           <SectionEmpty
-            title="No matching accounts"
+            title={isHi ? 'कोई मिलता-जुलता खाता नहीं मिला' : 'No matching accounts'}
             description={
               filterPendingOnly
-                ? 'All staff requests have been reviewed.'
-                : 'No staff or user accounts found.'
+                ? isHi ? 'सभी स्टाफ़ अनुरोधों की समीक्षा हो चुकी है।' : 'All staff requests have been reviewed.'
+                : isHi ? 'कोई स्टाफ़ या उपयोगकर्ता खाता नहीं मिला।' : 'No staff or user accounts found.'
             }
           />
         ) : (
@@ -371,9 +376,9 @@ export const ControlTeamPage: React.FC = () => {
                     <td className="px-4 py-3 font-medium text-[var(--qb-text)] whitespace-nowrap">
                       {u.full_name?.trim() ||
                         (u.role === 'OPERATOR'
-                          ? 'Operator'
+                          ? pt('Operator')
                           : u.role === 'ADMIN'
-                            ? 'Administrator'
+                            ? isHi ? 'प्रशासक' : 'Administrator'
                             : '—')}
                     </td>
                     <td className="px-4 py-3 font-mono-num text-[12px] text-[var(--qb-text-secondary)]">
@@ -394,9 +399,9 @@ export const ControlTeamPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {u.is_active ? (
-                        <CtrlBadge tone="ok">Active</CtrlBadge>
+                        <CtrlBadge tone="ok">{pt('Active')}</CtrlBadge>
                       ) : (
-                        <CtrlBadge tone="warn">Pending Approval</CtrlBadge>
+                        <CtrlBadge tone="warn">{isHi ? 'मंजूरी लंबित' : 'Pending Approval'}</CtrlBadge>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -408,7 +413,7 @@ export const ControlTeamPage: React.FC = () => {
                         <select
                           id={`select-service-${u.id}`}
                           data-testid={`select-service-${u.id}`}
-                          aria-label={`Assign service desk for ${u.email}`}
+                          aria-label={isHi ? `${u.email} के लिए सेवा डेस्क चुनें` : `Assign service desk for ${u.email}`}
                           value={inlineSelectedService[u.id] || ''}
                           onChange={(e) =>
                             setInlineSelectedService((prev) => ({
@@ -418,10 +423,10 @@ export const ControlTeamPage: React.FC = () => {
                           }
                           className={`${ctrlSelect} h-[32px] text-xs`}
                         >
-                          <option value="">Select service desk…</option>
+                          <option value="">{isHi ? 'सेवा डेस्क चुनें…' : 'Select service desk…'}</option>
                           {services.map((svc) => (
                             <option key={svc.id} value={svc.id}>
-                              {svc.name} ({facilityLookup.get(svc.location_id) || 'Facility'})
+                              {svc.name} ({facilityLookup.get(svc.location_id) || pt('Facility')})
                             </option>
                           ))}
                         </select>
@@ -438,10 +443,10 @@ export const ControlTeamPage: React.FC = () => {
                           onClick={() => openApprovalModal(u)}
                           className={ctrlBtnPrimary}
                         >
-                          Approve
+                          {isHi ? 'मंजूर करें' : 'Approve'}
                         </button>
                       ) : (
-                        <span className="text-[var(--qb-ok-ink)] font-medium text-xs">Active</span>
+                        <span className="text-[var(--qb-ok-ink)] font-medium text-xs">{pt('Active')}</span>
                       )}
                     </td>
                   </tr>
@@ -463,13 +468,15 @@ export const ControlTeamPage: React.FC = () => {
           <div className="bg-[var(--qb-surface)] text-[var(--qb-text)]">
             <div className="px-5 py-3.5 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
               <h3 id="approval-modal-title" className="text-[15px] font-semibold">
-                Approve Staff Operator &amp; Assign Service Desk
+                {isHi
+                  ? 'स्टाफ़ ऑपरेटर को मंजूर करें और सेवा डेस्क सौंपें'
+                  : 'Approve Staff Operator & Assign Service Desk'}
               </h3>
               <button
                 type="button"
                 id="btn-close-approval-modal"
                 onClick={() => setApprovingUser(null)}
-                aria-label="Close"
+                aria-label={pt('Close')}
                 className="w-8 h-8 rounded-md border border-[var(--qb-border)] grid place-items-center text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer"
               >
                 {CtrlIcon.x('w-4 h-4')}
@@ -489,22 +496,28 @@ export const ControlTeamPage: React.FC = () => {
 
               <div className="p-3.5 rounded-lg bg-[var(--qb-surface-subtle)]/70 border border-[var(--qb-border)] space-y-1.5 text-xs">
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--qb-text-muted)]">Operator name:</span>
-                  <strong>{approvingUser.full_name?.trim() || 'Staff Member'}</strong>
+                  <span className="text-[var(--qb-text-muted)]">
+                    {isHi ? 'ऑपरेटर का नाम:' : 'Operator name:'}
+                  </span>
+                  <strong>{approvingUser.full_name?.trim() || (isHi ? 'स्टाफ़ सदस्य' : 'Staff Member')}</strong>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--qb-text-muted)]">Operator email:</span>
+                  <span className="text-[var(--qb-text-muted)]">
+                    {isHi ? 'ऑपरेटर ईमेल:' : 'Operator email:'}
+                  </span>
                   <span className="font-mono-num">{approvingUser.email}</span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="text-[var(--qb-text-muted)]">Assigned role:</span>
+                  <span className="text-[var(--qb-text-muted)]">
+                    {isHi ? 'सौंपी गई भूमिका:' : 'Assigned role:'}
+                  </span>
                   <CtrlBadge tone="info">{approvingUser.role}</CtrlBadge>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <label htmlFor="select-operator-service" className="block text-xs font-semibold">
-                  Assign service desk counter{' '}
+                  {isHi ? 'सेवा डेस्क काउंटर चुनें' : 'Assign service desk counter'}{' '}
                   <span className="text-[var(--qb-err-ink)]">*</span>
                 </label>
                 <select
@@ -517,16 +530,19 @@ export const ControlTeamPage: React.FC = () => {
                   }}
                   className={`${ctrlSelect} w-full h-[38px]`}
                 >
-                  <option value="">-- Select an operational service desk --</option>
+                  <option value="">
+                    {isHi ? '-- एक सक्रिय सेवा डेस्क चुनें --' : '-- Select an operational service desk --'}
+                  </option>
                   {services.map((svc) => (
                     <option key={svc.id} value={svc.id}>
-                      {svc.name} ({facilityLookup.get(svc.location_id) || 'Facility'})
+                      {svc.name} ({facilityLookup.get(svc.location_id) || pt('Facility')})
                     </option>
                   ))}
                 </select>
                 <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                  Account activation and service assignment are committed in one database
-                  transaction.
+                  {isHi
+                    ? 'खाता सक्रियण और सेवा आवंटन एक ही डेटाबेस लेनदेन में पूरा होता है।'
+                    : 'Account activation and service assignment are committed in one database transaction.'}
                 </p>
               </div>
             </div>
@@ -539,7 +555,7 @@ export const ControlTeamPage: React.FC = () => {
                 disabled={isApproving}
                 className={ctrlBtn}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="button"
@@ -549,7 +565,9 @@ export const ControlTeamPage: React.FC = () => {
                 onClick={() => void handleConfirmApproval()}
                 className={ctrlBtnPrimary}
               >
-                {isApproving ? 'Activating…' : 'Confirm & Activate Operator'}
+                {isApproving
+                  ? isHi ? 'सक्रिय हो रहा है…' : 'Activating…'
+                  : isHi ? 'पुष्टि करें और सक्रिय करें' : 'Confirm & Activate Operator'}
               </button>
             </div>
           </div>

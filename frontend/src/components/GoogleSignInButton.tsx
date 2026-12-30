@@ -38,7 +38,8 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   disabled = false,
   isLoading = false,
 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const containerRef = useRef<HTMLDivElement>(null)
   const [scriptLoaded, setScriptLoaded] = useState<boolean>(false)
   const [scriptError, setScriptError] = useState<boolean>(false)
@@ -111,8 +112,13 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
 
   if (scriptError) {
     return (
-      <Alert variant="error" title="Network error">
-        Could not load Google Identity Services library. Please check your internet connection or ad-blocker.
+      <Alert
+        variant="error"
+        title={isHi ? 'इंटरनेट समस्या' : 'Network error'}
+      >
+        {isHi
+          ? 'Google साइन इन लोड नहीं हो सका। कृपया इंटरनेट कनेक्शन या ऐड-ब्लॉकर जाँचें।'
+          : 'Could not load Google Identity Services library. Please check your internet connection or ad-blocker.'}
       </Alert>
     )
   }

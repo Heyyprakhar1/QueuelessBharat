@@ -93,16 +93,24 @@ export const ControlFacilityDetailPage: React.FC = () => {
           setFacility(fac)
           setServices(svcResp.items)
           setLogs(logResp.items)
-          document.title = `${fac.name} — Control Center — QueuelessBharat`
+          document.title = isHi
+            ? `${fac.name} — कंट्रोल सेंटर — QueuelessBharat`
+            : `${fac.name} — Control Center — QueuelessBharat`
           setLoading(false)
         })
         .catch((err) => {
           if (signal?.aborted) return
-          setError(err instanceof Error ? err.message : 'Unable to load facility')
+          setError(
+            err instanceof Error
+              ? err.message
+              : isHi
+                ? 'केंद्र लोड नहीं हो सका'
+                : 'Unable to load facility'
+          )
           setLoading(false)
         })
     },
-    [id]
+    [id, isHi]
   )
 
   useEffect(() => {
@@ -157,7 +165,11 @@ export const ControlFacilityDetailPage: React.FC = () => {
     e.preventDefault()
     if (!facility || saving) return
     if (!draft.name.trim() || !draft.address.trim() || !draft.city.trim() || !draft.state.trim()) {
-      setEditError('Name, address, city, and state are required.')
+      setEditError(
+        isHi
+          ? 'नाम, पता, शहर और राज्य आवश्यक हैं।'
+          : 'Name, address, city, and state are required.'
+      )
       return
     }
     setSaving(true)
@@ -179,12 +191,22 @@ export const ControlFacilityDetailPage: React.FC = () => {
       })
       setFacility(updated)
       setEditing(false)
-      notify(`Saved changes to "${updated.name}".`)
+      notify(
+        isHi
+          ? `"${updated.name}" में बदलाव सहेजे गए।`
+          : `Saved changes to "${updated.name}".`
+      )
       // Refresh audit log cleanly
       const logResp = await fetchAdminAuditLogs({ entityType: 'facility', entityId: updated.id, limit: 50 })
       setLogs(logResp.items)
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Unable to save facility changes')
+      setEditError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'केंद्र के बदलाव सहेजे नहीं जा सके'
+            : 'Unable to save facility changes'
+      )
     } finally {
       setSaving(false)
     }
@@ -193,7 +215,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
   if (loading) {
     return (
       <Panel>
-        <SectionLoading label="Loading facility details" rows={6} />
+        <SectionLoading label={isHi ? 'केंद्र विवरण लोड हो रहा है' : 'Loading facility details'} rows={6} />
       </Panel>
     )
   }
@@ -202,8 +224,11 @@ export const ControlFacilityDetailPage: React.FC = () => {
     return (
       <Panel>
         <SectionError
-          title="Facility unavailable"
-          message={error || 'The requested facility could not be found.'}
+          title={isHi ? 'केंद्र उपलब्ध नहीं है' : 'Facility unavailable'}
+          message={
+            error ||
+            (isHi ? 'अनुरोधित केंद्र नहीं मिला।' : 'The requested facility could not be found.')
+          }
           onRetry={() => loadAll()}
         />
       </Panel>
@@ -253,21 +278,23 @@ export const ControlFacilityDetailPage: React.FC = () => {
           className="px-4 py-3 rounded-lg bg-[var(--qb-ok-bg)] border border-[var(--qb-ok-line)] text-[var(--qb-ok-ink)] text-[13px] flex flex-wrap items-center justify-between gap-2"
         >
           <span>
-            <strong>Draft saved.</strong> Review its source or add services before publishing to
-            citizens.
+            <strong>{isHi ? 'ड्राफ़्ट सहेजा गया।' : 'Draft saved.'}</strong>{' '}
+            {isHi
+              ? 'नागरिकों को प्रकाशित करने से पहले इसके स्रोत की समीक्षा करें या सेवाएँ जोड़ें।'
+              : 'Review its source or add services before publishing to citizens.'}
           </span>
           <span className="flex flex-wrap gap-3 font-semibold text-xs">
             <Link
               to={`/control/directory/reviews?facility=${encodeURIComponent(facility.id)}${facility.data_provenance === 'simulated' ? '&scope=simulated' : ''}`}
               className="underline underline-offset-2"
             >
-              Review source &rarr;
+              {isHi ? 'स्रोत की समीक्षा करें →' : 'Review source →'}
             </Link>
             <Link
               to={`/control/directory/services?facility=${encodeURIComponent(facility.id)}`}
               className="underline underline-offset-2"
             >
-              Add service &rarr;
+              {isHi ? 'सेवा जोड़ें →' : 'Add service →'}
             </Link>
           </span>
         </div>
@@ -277,9 +304,9 @@ export const ControlFacilityDetailPage: React.FC = () => {
       <div role="tablist" className="flex items-center gap-1 border-b border-[var(--qb-border)] overflow-x-auto">
         {(
           [
-            ['profile', 'Profile & Source'],
-            ['services', `Services (${services.length})`],
-            ['audit', `Audit History (${logs.length})`],
+            ['profile', isHi ? 'प्रोफ़ाइल व स्रोत' : 'Profile & Source'],
+            ['services', isHi ? `सेवाएँ (${services.length})` : `Services (${services.length})`],
+            ['audit', isHi ? `ऑडिट इतिहास (${logs.length})` : `Audit History (${logs.length})`],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -311,8 +338,12 @@ export const ControlFacilityDetailPage: React.FC = () => {
             <form onSubmit={(e) => void saveEdit(e)}>
               <Panel>
                 <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
-                  <h2 className="text-[13.5px] font-semibold">Edit Facility Details</h2>
-                  <CtrlBadge tone="neutral">Trust states updated separately</CtrlBadge>
+                  <h2 className="text-[13.5px] font-semibold">
+                    {isHi ? 'केंद्र विवरण संपादित करें' : 'Edit Facility Details'}
+                  </h2>
+                  <CtrlBadge tone="neutral">
+                    {isHi ? 'विश्वास स्थिति अलग से अपडेट होती है' : 'Trust states updated separately'}
+                  </CtrlBadge>
                 </div>
                 <div className="p-4 space-y-3.5">
                   {editError && (
@@ -326,7 +357,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     <div className="md:col-span-2 space-y-1">
                       <label htmlFor="ef-name" className="block text-xs font-semibold">
-                        Facility name *
+                        {isHi ? 'केंद्र का नाम *' : 'Facility name *'}
                       </label>
                       <input
                         id="ef-name"
@@ -337,7 +368,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="md:col-span-2 space-y-1">
                       <label htmlFor="ef-addr" className="block text-xs font-semibold">
-                        Street address *
+                        {isHi ? 'सड़क पता *' : 'Street address *'}
                       </label>
                       <input
                         id="ef-addr"
@@ -348,7 +379,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-city" className="block text-xs font-semibold">
-                        City *
+                        {isHi ? 'शहर *' : 'City *'}
                       </label>
                       <input
                         id="ef-city"
@@ -359,7 +390,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-state" className="block text-xs font-semibold">
-                        State *
+                        {isHi ? 'राज्य *' : 'State *'}
                       </label>
                       <input
                         id="ef-state"
@@ -370,7 +401,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-own" className="block text-xs font-semibold">
-                        Ownership
+                        {pt('Ownership')}
                       </label>
                       <select
                         id="ef-own"
@@ -380,15 +411,15 @@ export const ControlFacilityDetailPage: React.FC = () => {
                         }
                         className={`${ctrlSelect} w-full h-[38px]`}
                       >
-                        <option value="unknown">Unknown</option>
-                        <option value="government">Government</option>
-                        <option value="private">Private</option>
+                        <option value="unknown">{pt('Unknown')}</option>
+                        <option value="government">{pt('Government')}</option>
+                        <option value="private">{pt('Private')}</option>
                         <option value="ppp">PPP</option>
                       </select>
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-phone" className="block text-xs font-semibold">
-                        Contact phone
+                        {isHi ? 'संपर्क फ़ोन' : 'Contact phone'}
                       </label>
                       <input
                         id="ef-phone"
@@ -399,7 +430,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-email" className="block text-xs font-semibold">
-                        Contact email
+                        {isHi ? 'संपर्क ईमेल' : 'Contact email'}
                       </label>
                       <input
                         id="ef-email"
@@ -410,7 +441,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="ef-web" className="block text-xs font-semibold">
-                        Official website
+                        {isHi ? 'आधिकारिक वेबसाइट' : 'Official website'}
                       </label>
                       <input
                         id="ef-web"
@@ -421,13 +452,13 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     </div>
                     <div className="md:col-span-2 space-y-1">
                       <label htmlFor="ef-note" className="block text-xs font-semibold">
-                        Audit note
+                        {isHi ? 'ऑडिट टिप्पणी' : 'Audit note'}
                       </label>
                       <input
                         id="ef-note"
                         value={draft.note}
                         onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-                        placeholder="Summarize changes made"
+                        placeholder={isHi ? 'किए गए बदलावों का संक्षेप लिखें' : 'Summarize changes made'}
                         className={ctrlInput}
                       />
                     </div>
@@ -439,10 +470,10 @@ export const ControlFacilityDetailPage: React.FC = () => {
                     onClick={() => requestDiscard(() => setEditing(false))}
                     className={ctrlBtn}
                   >
-                    Cancel
+                    {pt('Cancel')}
                   </button>
                   <button type="submit" disabled={saving} className={ctrlBtnPrimary}>
-                    {saving ? 'Saving…' : 'Save changes'}
+                    {saving ? (isHi ? 'सहेजा जा रहा है…' : 'Saving…') : pt('Save changes')}
                   </button>
                 </div>
               </Panel>
@@ -450,32 +481,34 @@ export const ControlFacilityDetailPage: React.FC = () => {
           ) : tab === 'profile' ? (
             <Panel>
               <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
-                <h2 className="text-[13.5px] font-semibold">Profile &amp; Source</h2>
+                <h2 className="text-[13.5px] font-semibold">
+                  {isHi ? 'प्रोफ़ाइल व स्रोत' : 'Profile & Source'}
+                </h2>
                 <button type="button" onClick={startEdit} className={ctrlBtnSm}>
                   {CtrlIcon.edit()}
-                  <span>Edit details</span>
+                  <span>{isHi ? 'विवरण संपादित करें' : 'Edit details'}</span>
                 </button>
               </div>
               <dl className="p-4 grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-y-2.5 gap-x-4 text-[13px]">
-                <dt className="text-[var(--qb-text-muted)]">Name</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'नाम' : 'Name'}</dt>
                 <dd className="break-words">{facility.name}</dd>
-                <dt className="text-[var(--qb-text-muted)]">Category</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'श्रेणी' : 'Category'}</dt>
                 <dd>{formatLabel(facility.category)}</dd>
-                <dt className="text-[var(--qb-text-muted)]">Ownership</dt>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Ownership')}</dt>
                 <dd>{formatLabel(facility.ownership_type)}</dd>
-                <dt className="text-[var(--qb-text-muted)]">Address</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'पता' : 'Address'}</dt>
                 <dd className="break-words">
                   {facility.address}, {facility.city}, {facility.state}
                 </dd>
-                <dt className="text-[var(--qb-text-muted)]">URL slug</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'URL स्लग' : 'URL slug'}</dt>
                 <dd className="font-mono-num text-xs text-[var(--qb-text-muted)] break-all">
                   {facility.slug}
                 </dd>
-                <dt className="text-[var(--qb-text-muted)]">Record ID</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'रिकॉर्ड ID' : 'Record ID'}</dt>
                 <dd className="font-mono-num text-xs text-[var(--qb-text-muted)] break-all">
                   {facility.id}
                 </dd>
-                <dt className="text-[var(--qb-text-muted)]">Website</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'वेबसाइट' : 'Website'}</dt>
                 <dd className="break-all">
                   {isSafeHttpUrl(facility.website_url) ? (
                     <a
@@ -488,18 +521,18 @@ export const ControlFacilityDetailPage: React.FC = () => {
                       {CtrlIcon.ext()}
                     </a>
                   ) : (
-                    <span className="text-[var(--qb-text-muted)]">Not provided</span>
+                    <span className="text-[var(--qb-text-muted)]">{pt('Not provided')}</span>
                   )}
                 </dd>
-                <dt className="text-[var(--qb-text-muted)]">Phone</dt>
-                <dd className="font-mono-num">{facility.contact_phone || 'Not provided'}</dd>
-                <dt className="text-[var(--qb-text-muted)]">Email</dt>
+                <dt className="text-[var(--qb-text-muted)]">{isHi ? 'फ़ोन' : 'Phone'}</dt>
+                <dd className="font-mono-num">{facility.contact_phone || pt('Not provided')}</dd>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Email')}</dt>
                 <dd className="font-mono-num break-all">
-                  {facility.contact_email || 'Not provided'}
+                  {facility.contact_email || pt('Not provided')}
                 </dd>
-                <dt className="text-[var(--qb-text-muted)]">Source</dt>
+                <dt className="text-[var(--qb-text-muted)]">{pt('Source')}</dt>
                 <dd className="break-words">
-                  {facility.source_title || 'Not provided'}
+                  {facility.source_title || pt('Not provided')}
                   {isSafeHttpUrl(facility.source_url) && (
                     <>
                       {' · '}
@@ -509,7 +542,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
                         rel="noopener noreferrer"
                         className="text-[var(--qb-accent)] hover:underline inline-flex items-center gap-1"
                       >
-                        <span>Open source</span>
+                        <span>{isHi ? 'स्रोत खोलें' : 'Open source'}</span>
                         {CtrlIcon.ext()}
                       </a>
                     </>
@@ -521,32 +554,40 @@ export const ControlFacilityDetailPage: React.FC = () => {
             <Panel>
               <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-[13.5px] font-semibold">Services ({services.length})</h2>
+                  <h2 className="text-[13.5px] font-semibold">
+                    {pt('Services')} ({services.length})
+                  </h2>
                   <p className="text-xs text-[var(--qb-text-muted)]">
-                    Includes draft, published, and archived services for this facility.
+                    {isHi
+                      ? 'इस केंद्र की ड्राफ़्ट, प्रकाशित और संग्रहीत सेवाएँ शामिल हैं।'
+                      : 'Includes draft, published, and archived services for this facility.'}
                   </p>
                 </div>
                 <Link
                   to={`/control/directory/services?facility=${encodeURIComponent(facility.id)}`}
                   className={ctrlBtnPrimary}
                 >
-                  Manage services
+                  {isHi ? 'सेवाएँ प्रबंधित करें' : 'Manage services'}
                 </Link>
               </div>
               {services.length === 0 ? (
                 <SectionEmpty
-                  title="No services registered"
-                  description="Add services under this facility from the Services screen."
+                  title={isHi ? 'कोई सेवा दर्ज नहीं है' : 'No services registered'}
+                  description={
+                    isHi
+                      ? 'सेवाएँ स्क्रीन से इस केंद्र में सेवाएँ जोड़ें।'
+                      : 'Add services under this facility from the Services screen.'
+                  }
                 />
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-[13px] border-collapse">
                     <thead>
                       <tr className="bg-[var(--qb-surface-subtle)]/50 border-b border-[var(--qb-border)] text-left text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                        <th className="px-4 py-2.5">Service</th>
-                        <th className="px-4 py-2.5">Verification</th>
-                        <th className="px-4 py-2.5">Publication</th>
-                        <th className="px-4 py-2.5">Availability</th>
+                        <th className="px-4 py-2.5">{pt('Service')}</th>
+                        <th className="px-4 py-2.5">{pt('Verification')}</th>
+                        <th className="px-4 py-2.5">{pt('Publication')}</th>
+                        <th className="px-4 py-2.5">{pt('Availability')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--qb-border)]">
@@ -575,12 +616,18 @@ export const ControlFacilityDetailPage: React.FC = () => {
           ) : (
             <Panel>
               <div className="px-4 py-3 border-b border-[var(--qb-border)]">
-                <h2 className="text-[13.5px] font-semibold">Audit History ({logs.length})</h2>
+                <h2 className="text-[13.5px] font-semibold">
+                  {isHi ? `ऑडिट इतिहास (${logs.length})` : `Audit History (${logs.length})`}
+                </h2>
               </div>
               {logs.length === 0 ? (
                 <SectionEmpty
-                  title="No audit events recorded"
-                  description="Mutations to this facility are logged immutably here."
+                  title={isHi ? 'कोई ऑडिट घटना दर्ज नहीं है' : 'No audit events recorded'}
+                  description={
+                    isHi
+                      ? 'इस केंद्र में किए गए सभी बदलाव यहाँ स्थायी रूप से दर्ज होते हैं।'
+                      : 'Mutations to this facility are logged immutably here.'
+                  }
                 />
               ) : (
                 <div className="divide-y divide-[var(--qb-border)]">
@@ -614,21 +661,23 @@ export const ControlFacilityDetailPage: React.FC = () => {
         <aside className="xl:sticky xl:top-20">
           <Panel>
             <div className="px-4 py-3 border-b border-[var(--qb-border)]">
-              <h2 className="text-[13.5px] font-semibold">Trust &amp; Status</h2>
+              <h2 className="text-[13.5px] font-semibold">
+                {isHi ? 'विश्वास व स्थिति' : 'Trust & Status'}
+              </h2>
             </div>
             <div className="p-4 space-y-3.5 text-[13px]">
               <div>
                 <div className="text-xs text-[var(--qb-text-muted)] mb-1">
-                  Information verification
+                  {isHi ? 'जानकारी सत्यापन' : 'Information verification'}
                 </div>
                 <VerificationBadge status={facility.verification_status} />
                 <div className="text-xs text-[var(--qb-text-muted)] mt-1">
-                  Last reviewed: {formatShortDate(facility.last_verified_at)}
+                  {pt('Last reviewed')}: {formatShortDate(facility.last_verified_at)}
                 </div>
               </div>
               <div className="pt-3 border-t border-[var(--qb-border)]">
                 <div className="text-xs text-[var(--qb-text-muted)] mb-1">
-                  Public directory visibility
+                  {isHi ? 'सार्वजनिक निर्देशिका दृश्यता' : 'Public directory visibility'}
                 </div>
                 <PublicationBadge
                   status={facility.publication_status}
@@ -636,21 +685,29 @@ export const ControlFacilityDetailPage: React.FC = () => {
                 />
                 <div className="text-xs text-[var(--qb-text-muted)] mt-1">
                   {facility.publication_status === 'published' && !facility.is_archived
-                    ? 'Visible to citizens when city policy permits'
-                    : 'Hidden from citizens'}
+                    ? isHi
+                      ? 'शहर नीति की अनुमति पर नागरिकों को दिखाई देता है'
+                      : 'Visible to citizens when city policy permits'
+                    : isHi
+                      ? 'नागरिकों से छिपा हुआ'
+                      : 'Hidden from citizens'}
                 </div>
               </div>
               <div className="pt-3 border-t border-[var(--qb-border)]">
                 <div className="text-xs text-[var(--qb-text-muted)] mb-1">
-                  Operational partnership
+                  {isHi ? 'संचालन साझेदारी' : 'Operational partnership'}
                 </div>
                 <PartnershipBadge status={facility.partnership_status} />
                 <div className="text-xs text-[var(--qb-text-muted)] mt-1">
-                  Live queues remain unavailable until partnered.
+                  {isHi
+                    ? 'साझेदारी सक्रिय होने तक लाइव कतारें बंद रहेंगी।'
+                    : 'Live queues remain unavailable until partnered.'}
                 </div>
               </div>
               <div className="pt-3 border-t border-[var(--qb-border)]">
-                <div className="text-xs text-[var(--qb-text-muted)] mb-1">Source provenance</div>
+                <div className="text-xs text-[var(--qb-text-muted)] mb-1">
+                  {isHi ? 'स्रोत विवरण' : 'Source provenance'}
+                </div>
                 <ProvenanceBadgeCtrl status={facility.data_provenance} />
               </div>
             </div>
@@ -671,7 +728,15 @@ export const ControlFacilityDetailPage: React.FC = () => {
 
       <ControlDrawer
         isOpen={Boolean(selectedAudit)}
-        title={selectedAudit ? `Audit Event — ${selectedAudit.id.slice(0, 8)}` : 'Audit Event'}
+        title={
+          selectedAudit
+            ? isHi
+              ? `ऑडिट घटना — ${selectedAudit.id.slice(0, 8)}`
+              : `Audit Event — ${selectedAudit.id.slice(0, 8)}`
+            : isHi
+              ? 'ऑडिट घटना'
+              : 'Audit Event'
+        }
         onClose={() => setSelectedAudit(null)}
       >
         {selectedAudit && (
@@ -689,14 +754,16 @@ export const ControlFacilityDetailPage: React.FC = () => {
       >
         <div className="p-5 space-y-4 bg-[var(--qb-surface)] text-[var(--qb-text)]">
           <h2 id="discard-edit-title" className="text-[15px] font-semibold">
-            Discard unsaved changes?
+            {isHi ? 'असहेजे गए बदलाव छोड़ दें?' : 'Discard unsaved changes?'}
           </h2>
           <p className="text-[13px] text-[var(--qb-text-secondary)]">
-            You have unsaved edits to this facility record. Leaving edit mode will discard them.
+            {isHi
+              ? 'इस केंद्र रिकॉर्ड में आपके असहेजे गए बदलाव हैं। संपादन मोड छोड़ने पर वे हट जाएँगे।'
+              : 'You have unsaved edits to this facility record. Leaving edit mode will discard them.'}
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPendingAction(null)} className={ctrlBtn}>
-              Keep editing
+              {isHi ? 'संपादन जारी रखें' : 'Keep editing'}
             </button>
             <button
               type="button"
@@ -707,7 +774,7 @@ export const ControlFacilityDetailPage: React.FC = () => {
               }}
               className={ctrlBtnPrimary}
             >
-              Discard edits
+              {isHi ? 'बदलाव छोड़ें' : 'Discard edits'}
             </button>
           </div>
         </div>

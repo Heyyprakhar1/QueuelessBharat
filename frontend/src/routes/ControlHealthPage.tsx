@@ -24,14 +24,25 @@ export const ControlHealthPage: React.FC = () => {
       setLastChecked(new Date())
     } catch (err) {
       setHealth(null)
-      setError(err instanceof Error ? err.message : 'Unable to connect to backend')
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'बैकएंड से कनेक्ट नहीं हो सका'
+            : 'Unable to connect to backend'
+      )
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isHi])
 
   useEffect(() => {
-    document.title = 'System Health — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'सिस्टम स्वास्थ्य — कंट्रोल सेंटर — QueuelessBharat'
+      : 'System Health — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     void checkHealth()
   }, [checkHealth])
 

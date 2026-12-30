@@ -63,14 +63,25 @@ export const PartnerWalkInPage: React.FC = () => {
         return list[0]?.id || ''
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load authorized services')
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'अधिकृत सेवाएँ लोड नहीं हो सकीं'
+            : 'Unable to load authorized services'
+      )
     } finally {
       setLoading(false)
     }
-  }, [selectedFacilityId, selectedMembership])
+  }, [selectedFacilityId, selectedMembership, isHi])
 
   useEffect(() => {
-    document.title = 'Walk-in Registration — Partner Portal — QueuelessBharat'
+    document.title = isHi
+      ? 'वॉक-इन पंजीकरण — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Walk-in Registration — Partner Portal — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     void loadServices()
   }, [loadServices])
 
@@ -132,7 +143,13 @@ export const PartnerWalkInPage: React.FC = () => {
       if (err instanceof ApiError && (err.status === 400 || err.status === 403 || err.status === 409)) {
         setIntentKey(null)
       }
-      setSubmitError(err instanceof Error ? err.message : 'Unable to issue walk-in token')
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'वॉक-इन टोकन जारी नहीं हो सका'
+            : 'Unable to issue walk-in token'
+      )
     } finally {
       setSubmitting(false)
     }
@@ -206,7 +223,8 @@ export const PartnerWalkInPage: React.FC = () => {
                 <div className="font-semibold text-[var(--qb-text)]">{issued.serviceName}</div>
                 {issued.session.issued_date && (
                   <div className="font-mono-num text-[11.5px] text-[var(--qb-text-muted)]">
-                    Service date: {issued.session.issued_date} ({summary?.facility.timezone || 'Asia/Kolkata'})
+                    {isHi ? 'सेवा तिथि:' : 'Service date:'} {issued.session.issued_date} (
+                    {summary?.facility.timezone || 'Asia/Kolkata'})
                   </div>
                 )}
               </div>
@@ -300,8 +318,9 @@ export const PartnerWalkInPage: React.FC = () => {
                   const sc = svc.counters_staffed ?? 0
                   return (
                     <option key={svc.id} value={svc.id}>
-                      {svc.name} ({svc.availability_status.replace(/_/g, ' ')}) ·{' '}
-                      {svc.counters_active} active / {sc} staffed · {svc.waiting_count} waiting
+                      {isHi
+                        ? `${svc.name} (${svc.availability_status.replace(/_/g, ' ')}) · ${svc.counters_active} सक्रिय / ${sc} स्टाफ़युक्त · ${svc.waiting_count} प्रतीक्षा में`
+                        : `${svc.name} (${svc.availability_status.replace(/_/g, ' ')}) · ${svc.counters_active} active / ${sc} staffed · ${svc.waiting_count} waiting`}
                     </option>
                   )
                 })}
@@ -325,8 +344,12 @@ export const PartnerWalkInPage: React.FC = () => {
               >
                 <span className="font-semibold">{pt('New admission blocked:')}</span>{' '}
                 {isServicePausedOrClosed
-                  ? `This service is marked '${selectedService.availability_status.replace(/_/g, ' ')}'. Resume availability before issuing new walk-in tokens.`
-                  : `Facility partnership status is '${summary?.facility.partnership_status || 'unpartnered'}'. Live queue admission requires an active operational partnership.`}
+                  ? isHi
+                    ? `यह सेवा '${selectedService.availability_status.replace(/_/g, ' ')}' चिह्नित है। नए वॉक-इन टोकन जारी करने से पहले उपलब्धता फिर से शुरू करें।`
+                    : `This service is marked '${selectedService.availability_status.replace(/_/g, ' ')}'. Resume availability before issuing new walk-in tokens.`
+                  : isHi
+                    ? `केंद्र साझेदारी स्थिति '${summary?.facility.partnership_status || 'unpartnered'}' है। लाइव कतार प्रवेश के लिए सक्रिय संचालन साझेदारी आवश्यक है।`
+                    : `Facility partnership status is '${summary?.facility.partnership_status || 'unpartnered'}'. Live queue admission requires an active operational partnership.`}
               </div>
             )}
 
@@ -341,11 +364,15 @@ export const PartnerWalkInPage: React.FC = () => {
                 </div>
                 <p>
                   {activeCounters === 0
-                    ? 'All counters for this service are paused, in maintenance, or inactive.'
-                    : `${activeCounters} counter(s) are active, but zero have an assigned operator.`}{' '}
-                  Current queue policy allows issuing tokens while intake is open, but service may
-                  be delayed and wait time estimates are unavailable until a counter is active and
-                  staffed.
+                    ? isHi
+                      ? 'इस सेवा के सभी काउंटर रुके हुए हैं, रखरखाव में हैं या निष्क्रिय हैं।'
+                      : 'All counters for this service are paused, in maintenance, or inactive.'
+                    : isHi
+                      ? `${activeCounters} काउंटर सक्रिय हैं, पर किसी पर ऑपरेटर असाइन नहीं है।`
+                      : `${activeCounters} counter(s) are active, but zero have an assigned operator.`}{' '}
+                  {isHi
+                    ? 'वर्तमान कतार नीति प्रवेश खुले रहने पर टोकन जारी करने की अनुमति देती है, लेकिन सक्रिय और स्टाफ़युक्त काउंटर उपलब्ध होने तक सेवा में देरी हो सकती है और प्रतीक्षा समय अनुमान अनुपलब्ध रहेगा।'
+                    : 'Current queue policy allows issuing tokens while intake is open, but service may be delayed and wait time estimates are unavailable until a counter is active and staffed.'}
                 </p>
               </div>
             )}

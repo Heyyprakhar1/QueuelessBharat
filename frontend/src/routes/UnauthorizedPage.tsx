@@ -11,7 +11,8 @@ interface UnauthorizedPageProps {
 }
 
 export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, scope }) => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const isHi = language === 'hi'
   const { openAuthModal, currentUser, authStatus } = useAppState()
 
   if (scope === 'admin') {
@@ -31,15 +32,15 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, sco
                 {isForbidden ? CtrlIcon.lock('w-3 h-3') : CtrlIcon.alert('w-3 h-3')}
                 <span>
                   {isForbidden
-                    ? 'Forbidden · 403'
+                    ? isHi ? 'निषिद्ध · 403' : 'Forbidden · 403'
                     : isExpired
-                      ? 'Session expired'
-                      : 'Sign-in required'}
+                      ? isHi ? 'सत्र समाप्त' : 'Session expired'
+                      : isHi ? 'साइन-इन आवश्यक' : 'Sign-in required'}
                 </span>
               </CtrlBadge>
               {currentUser && (
                 <CtrlBadge tone="neutral" className="font-mono-num">
-                  Signed in: {currentUser.role}
+                  {isHi ? 'साइन-इन:' : 'Signed in:'} {currentUser.role}
                 </CtrlBadge>
               )}
             </div>
@@ -49,17 +50,23 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, sco
               className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)] leading-tight"
             >
               {isForbidden
-                ? 'Access restricted'
+                ? isHi ? 'पहुँच प्रतिबंधित' : 'Access restricted'
                 : isExpired
-                  ? 'Your session has expired'
+                  ? isHi ? 'आपका सत्र समाप्त हो गया है' : 'Your session has expired'
                   : t('routing.unauthorizedTitle')}
             </h1>
             <p className="text-[13px] text-[var(--qb-text-muted)] leading-relaxed">
               {isForbidden
-                ? 'Your current account does not have permission to view the Startup Control Center.'
+                ? isHi
+                  ? 'आपके वर्तमान खाते को स्टार्टअप कंट्रोल सेंटर देखने की अनुमति नहीं है।'
+                  : 'Your current account does not have permission to view the Startup Control Center.'
                 : isExpired
-                  ? 'For security, your administrator session ended. Sign in again to resume operations.'
-                  : 'The Startup Control Center is reserved for authorized administrator accounts.'}
+                  ? isHi
+                    ? 'सुरक्षा कारणों से आपका प्रशासक सत्र समाप्त हो गया। कार्य जारी रखने के लिए पुनः साइन इन करें।'
+                    : 'For security, your administrator session ended. Sign in again to resume operations.'
+                  : isHi
+                    ? 'स्टार्टअप कंट्रोल सेंटर केवल अधिकृत प्रशासक खातों के लिए आरक्षित है।'
+                    : 'The Startup Control Center is reserved for authorized administrator accounts.'}
             </p>
           </div>
 
@@ -90,7 +97,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, sco
             )}
             {currentUser?.role === 'OPERATOR' && (
               <Link to="/partner" className={ctrlBtnPrimary}>
-                Open Partner Desk
+                {isHi ? 'पार्टनर डेस्क खोलें' : 'Open Partner Desk'}
               </Link>
             )}
             <Link to="/" className={ctrlBtn}>
@@ -105,10 +112,10 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, sco
   return (
     <Card className="max-w-xl mx-auto my-8 space-y-5">
       <div className="space-y-1.5">
-        <h2 className="text-lg sm:text-xl font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+        <h2 className="text-lg sm:text-xl font-semibold text-[var(--qb-text)]">
           {t('routing.unauthorizedTitle')}
         </h2>
-        <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8]">
+        <p className="text-xs sm:text-sm text-[var(--qb-text-secondary)]">
           {t('common.unauthorized')}
         </p>
       </div>
@@ -130,7 +137,7 @@ export const UnauthorizedPage: React.FC<UnauthorizedPageProps> = ({ message, sco
         )}
         <Link
           to="/"
-          className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-medium border border-[#C9D3CE] dark:border-[#2D4A66] bg-white dark:bg-[#12273D] text-[#344054] dark:text-[#C4D1DE] hover:bg-[#F1F4F0] dark:hover:bg-[#19334D] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+          className="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-medium border border-[var(--qb-border-strong)] bg-white text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
         >
           &larr; {t('routing.backToCitizen')}
         </Link>

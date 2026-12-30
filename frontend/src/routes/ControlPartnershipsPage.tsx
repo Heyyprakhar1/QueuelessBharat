@@ -32,6 +32,7 @@ import {
 import { Dialog } from '../components/ui'
 import { ActionMenu, type ActionMenuItem } from '../components/ui/ActionMenu'
 import { useControlToast } from '../context/ControlToastContext'
+import { presentReadinessCheck } from '../utils/readinessPresentation'
 import type { AdminFacility, DirectoryAuditLog } from '../types/adminDirectory'
 import type {
   PartnershipApplication,
@@ -49,69 +50,44 @@ const ALLOWED_NEXT_PARTNERSHIP_STATUS: Record<PartnershipStatus, PartnershipStat
   suspended: ['active_partner', 'unpartnered'],
 }
 
-function transitionActionLabel(target: PartnershipStatus, current: PartnershipStatus): string {
-  if (target === 'partner_requested') return 'Mark partner requested'
-  if (target === 'onboarding') return 'Start onboarding'
+function transitionActionLabel(
+  target: PartnershipStatus,
+  current: PartnershipStatus,
+  isHi = false
+): string {
+  if (target === 'partner_requested') return isHi ? 'साझेदारी अनुरोधित चिह्नित करें' : 'Mark partner requested'
+  if (target === 'onboarding') return isHi ? 'ऑनबोर्डिंग शुरू करें' : 'Start onboarding'
   if (target === 'active_partner') {
+    if (isHi) return current === 'suspended' ? 'साझेदारी पुनः सक्रिय करें' : 'साझेदारी सक्रिय करें'
     return current === 'suspended' ? 'Reactivate partnership' : 'Activate partnership'
   }
-  if (target === 'suspended') return 'Suspend partnership'
+  if (target === 'suspended') return isHi ? 'साझेदारी निलंबित करें' : 'Suspend partnership'
   if (target === 'unpartnered') {
+    if (isHi) return current === 'suspended' ? 'साझेदारी समाप्त करें' : 'गैर-पार्टनर पर लौटाएँ'
     return current === 'suspended' ? 'Terminate partnership' : 'Return to unpartnered'
   }
   return formatLabel(target)
 }
 
-function humanizeProvenance(p: string): string {
-  if (p === 'simulated') return 'Simulated fixture (dev)'
-  if (p === 'unverified') return 'Unverified source'
-  if (p === 'official') return 'Official source'
-  if (p === 'verified') return 'Verified source'
+function humanizeProvenance(p: string, isHi = false): string {
+  if (p === 'simulated') return isHi ? 'सिमुलेटेड फ़िक्सचर (डेव)' : 'Simulated fixture (dev)'
+  if (p === 'unverified') return isHi ? 'असत्यापित स्रोत' : 'Unverified source'
+  if (p === 'official') return isHi ? 'आधिकारिक स्रोत' : 'Official source'
+  if (p === 'verified') return isHi ? 'सत्यापित स्रोत' : 'Verified source'
   return formatLabel(p)
 }
 
-function humanizeReadinessDetail(code: string, detail: string): string {
-  if (code === 'non_simulated_facility') {
-    if (detail.includes('unverified')) return 'Facility source record is non-simulated.'
-    if (detail.includes('simulated')) {
-      return 'Simulated fixtures can never become real operational partners.'
-    }
-  }
-  return detail
-}
-
-function remediationLinkForCheck(
-  code: string,
-  facilityId: string
-): { label: string; to: string } | null {
-  switch (code) {
-    case 'active_membership':
-      return { label: 'Open Staff', to: '/partner/staff' }
-    case 'active_assigned_counter':
-      return { label: 'Open Counters', to: '/partner/counters' }
-    case 'available_service':
-      return { label: 'Open Services', to: '/partner/services' }
-    case 'facility_active':
-      return {
-        label: 'Open Directory record',
-        to: `/control/directory/facilities/${encodeURIComponent(facilityId)}`,
-      }
-    default:
-      return null
-  }
-}
-
-function humanizeAuditAction(action: string): string {
+function humanizeAuditAction(action: string, isHi = false): string {
   const arrowMatch = action.match(/^partnership\.([a-z_]+)->([a-z_]+)$/)
   if (arrowMatch) {
     const [, from, to] = arrowMatch
-    if (to === 'partner_requested') return 'Recorded partnership request'
-    if (to === 'onboarding') return 'Started partner onboarding'
-    if (to === 'active_partner' && from === 'onboarding') return 'Activated operational partnership'
-    if (to === 'active_partner' && from === 'suspended') return 'Reactivated operational partnership'
-    if (to === 'suspended') return 'Suspended operational partnership'
-    if (to === 'unpartnered' && from === 'suspended') return 'Terminated operational partnership'
-    if (to === 'unpartnered') return 'Returned facility to unpartnered'
+    if (to === 'partner_requested') return isHi ? 'साझेदारी अनुरोध दर्ज किया गया' : 'Recorded partnership request'
+    if (to === 'onboarding') return isHi ? 'पार्टनर ऑनबोर्डिंग शुरू हुई' : 'Started partner onboarding'
+    if (to === 'active_partner' && from === 'onboarding') return isHi ? 'संचालन साझेदारी सक्रिय हुई' : 'Activated operational partnership'
+    if (to === 'active_partner' && from === 'suspended') return isHi ? 'संचालन साझेदारी पुनः सक्रिय हुई' : 'Reactivated operational partnership'
+    if (to === 'suspended') return isHi ? 'संचालन साझेदारी निलंबित हुई' : 'Suspended operational partnership'
+    if (to === 'unpartnered' && from === 'suspended') return isHi ? 'संचालन साझेदारी समाप्त हुई' : 'Terminated operational partnership'
+    if (to === 'unpartnered') return isHi ? 'केंद्र को गैर-पार्टनर स्थिति पर लौटाया गया' : 'Returned facility to unpartnered'
     return `${formatLabel(from)} → ${formatLabel(to)}`
   }
   return action.replace(/[._]/g, ' ')
@@ -247,7 +223,12 @@ export const ControlPartnershipsPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    document.title = 'Partnerships — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'साझेदारियाँ — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Partnerships — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const c = new AbortController()
     loadApplications(c.signal)
     loadFacilities(c.signal)
@@ -308,12 +289,18 @@ export const ControlPartnershipsPage: React.FC = () => {
         notes: newAppNotes.trim() || undefined,
       })
       setCreateOpen(false)
-      notify('Created partnership application.')
+      notify(isHi ? 'साझेदारी आवेदन बनाया गया।' : 'Created partnership application.')
       selectFacility(newAppFacId)
       loadApplications()
       await loadFacilityDetail(newAppFacId)
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Unable to create application')
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'आवेदन नहीं बन सका'
+            : 'Unable to create application'
+      )
     } finally {
       setBusy(false)
     }
@@ -331,11 +318,21 @@ export const ControlPartnershipsPage: React.FC = () => {
       setVerifyTarget(null)
       setVerifyEvidence('')
       setVerifyNote('')
-      notify('Representative verification attestation recorded.')
+      notify(
+        isHi
+          ? 'प्रतिनिधि सत्यापन प्रमाणन दर्ज किया गया।'
+          : 'Representative verification attestation recorded.'
+      )
       loadApplications()
       if (selectedFacilityId) await loadFacilityDetail(selectedFacilityId)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to verify representative')
+      notify(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'प्रतिनिधि का सत्यापन नहीं हो सका'
+            : 'Unable to verify representative'
+      )
     } finally {
       setBusy(false)
     }
@@ -348,15 +345,29 @@ export const ControlPartnershipsPage: React.FC = () => {
       const { app, nextStatus } = appStatusTarget
       await updatePartnershipApplicationStatus(app.id, {
         status: nextStatus,
-        note: appStatusNote.trim() || `Updated to ${nextStatus} via Control Center`,
+        note:
+          appStatusNote.trim() ||
+          (isHi
+            ? `कंट्रोल सेंटर के माध्यम से ${nextStatus} पर अपडेट किया गया`
+            : `Updated to ${nextStatus} via Control Center`),
       })
       setAppStatusTarget(null)
       setAppStatusNote('')
-      notify(`Application status updated to ${formatLabel(nextStatus)}.`)
+      notify(
+        isHi
+          ? `आवेदन स्थिति ${formatLabel(nextStatus)} पर अपडेट की गई।`
+          : `Application status updated to ${formatLabel(nextStatus)}.`
+      )
       loadApplications()
       if (selectedFacilityId) await loadFacilityDetail(selectedFacilityId)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to update application status')
+      notify(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'आवेदन स्थिति अपडेट नहीं हो सकी'
+            : 'Unable to update application status'
+      )
     } finally {
       setBusy(false)
     }
@@ -374,12 +385,18 @@ export const ControlPartnershipsPage: React.FC = () => {
         setReadiness(fresh)
         if (!fresh.ready_for_activation) {
           setTransitionError(
-            `Activation blocked: ${fresh.failed_checks.length} readiness check(s) still failing.`
+            isHi
+              ? `सक्रियण अवरुद्ध: ${fresh.failed_checks.length} तैयारी जाँच अभी भी लंबित हैं।`
+              : `Activation blocked: ${fresh.failed_checks.length} readiness check(s) still failing.`
           )
         }
       } catch (err) {
         setTransitionError(
-          err instanceof Error ? err.message : 'Unable to verify current server readiness'
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'वर्तमान सर्वर तैयारी की पुष्टि नहीं हो सकी'
+              : 'Unable to verify current server readiness'
         )
       } finally {
         setRevalidatingReadiness(false)
@@ -391,7 +408,9 @@ export const ControlPartnershipsPage: React.FC = () => {
     if (!selectedFacilityId || !transitionTarget || busy) return
     if (transitionTarget === 'active_partner' && (!readiness || !readiness.ready_for_activation)) {
       setTransitionError(
-        'Cannot activate partnership while required operational readiness checks are failing.'
+        isHi
+          ? 'आवश्यक संचालन तैयारी जाँच पूरी न होने तक साझेदारी सक्रिय नहीं की जा सकती।'
+          : 'Cannot activate partnership while required operational readiness checks are failing.'
       )
       return
     }
@@ -403,7 +422,9 @@ export const ControlPartnershipsPage: React.FC = () => {
         reason: transitionReason.trim() || undefined,
       })
       notify(
-        `Partnership transitioned: ${formatLabel(res.previous_status)} → ${formatLabel(res.new_status)}.`
+        isHi
+          ? `साझेदारी स्थिति बदली: ${formatLabel(res.previous_status)} → ${formatLabel(res.new_status)}।`
+          : `Partnership transitioned: ${formatLabel(res.previous_status)} → ${formatLabel(res.new_status)}.`
       )
       setTransitionTarget(null)
       setTransitionReason('')
@@ -411,7 +432,13 @@ export const ControlPartnershipsPage: React.FC = () => {
       loadApplications()
       await loadFacilityDetail(selectedFacilityId)
     } catch (err) {
-      setTransitionError(err instanceof Error ? err.message : 'Transition rejected by server')
+      setTransitionError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'सर्वर ने स्थिति परिवर्तन अस्वीकार कर दिया'
+            : 'Transition rejected by server'
+      )
       // Refresh readiness & detail on server rejection (e.g., stale readiness / 409 conflict)
       await loadFacilityDetail(selectedFacilityId)
     } finally {
@@ -502,17 +529,21 @@ export const ControlPartnershipsPage: React.FC = () => {
           </div>
 
           {appsLoading ? (
-            <SectionLoading label="Loading partnership applications" rows={4} />
+            <SectionLoading label={pt('Loading partnership applications')} rows={4} />
           ) : appsError ? (
             <SectionError
-              title="Unable to load applications"
+              title={pt('Unable to load applications')}
               message={appsError}
               onRetry={() => loadApplications()}
             />
           ) : applications.length === 0 ? (
             <SectionEmpty
-              title="No partnership applications"
-              description="No partnership applications recorded yet. Use 'New application' to record an admin-assisted onboarding request."
+              title={pt('No partnership applications')}
+              description={
+                isHi
+                  ? 'अभी कोई साझेदारी आवेदन दर्ज नहीं है। प्रशासक-सहायता प्राप्त अनुरोध जोड़ने के लिए "नया आवेदन" चुनें।'
+                  : "No partnership applications recorded yet. Use 'New application' to record an admin-assisted onboarding request."
+              }
             />
           ) : (
             <ul className="divide-y divide-[var(--qb-border)] max-h-[380px] overflow-y-auto">
@@ -563,10 +594,13 @@ export const ControlPartnershipsPage: React.FC = () => {
                                   : 'neutral'
                           }
                         >
-                          Partnership: {formatLabel(app.facility_partnership_status)}
+                          {isHi ? 'साझेदारी:' : 'Partnership:'}{' '}
+                          {formatLabel(app.facility_partnership_status)}
                         </CtrlBadge>
                         <span>
-                          {app.representative_verified ? 'Rep verified' : 'Rep unverified'}
+                          {app.representative_verified
+                            ? isHi ? 'प्रतिनिधि सत्यापित' : 'Rep verified'
+                            : isHi ? 'प्रतिनिधि असत्यापित' : 'Rep unverified'}
                         </span>
                         <span className="ml-auto font-mono-num">
                           {formatShortDate(app.created_at)}
@@ -585,7 +619,7 @@ export const ControlPartnershipsPage: React.FC = () => {
               htmlFor="partnership-facility-picker"
               className="block text-[11.5px] font-semibold text-[var(--qb-text-secondary)]"
             >
-              Inspect facility partnership posture
+              {isHi ? 'केंद्र की साझेदारी स्थिति देखें' : 'Inspect facility partnership posture'}
             </label>
             <select
               id="partnership-facility-picker"
@@ -594,7 +628,9 @@ export const ControlPartnershipsPage: React.FC = () => {
               onChange={(e) => selectFacility(e.target.value)}
               className={`${ctrlSelect} w-full h-[36px]`}
             >
-              <option value="">-- Select a non-simulated facility --</option>
+              <option value="">
+                {isHi ? '-- एक गैर-सिमुलेटेड केंद्र चुनें --' : '-- Select a non-simulated facility --'}
+              </option>
               {facilities.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name} ({f.city}) — {formatLabel(f.partnership_status)}
@@ -609,18 +645,22 @@ export const ControlPartnershipsPage: React.FC = () => {
           {!selectedFacility ? (
             <Panel>
               <SectionEmpty
-                title="Select a facility"
-                description="Choose an application or real facility on the left to inspect readiness checks and partnership transitions."
+                title={pt('Select a facility')}
+                description={
+                  isHi
+                    ? 'तैयारी जाँच और साझेदारी स्थिति परिवर्तन देखने के लिए बाईं ओर से कोई आवेदन या केंद्र चुनें।'
+                    : 'Choose an application or real facility on the left to inspect readiness checks and partnership transitions.'
+                }
               />
             </Panel>
           ) : detailLoading ? (
             <Panel>
-              <SectionLoading label="Loading partnership detail" rows={5} />
+              <SectionLoading label={pt('Loading partnership detail')} rows={5} />
             </Panel>
           ) : detailError ? (
             <Panel>
               <SectionError
-                title="Unable to load partnership detail"
+                title={pt('Unable to load partnership detail')}
                 message={detailError}
                 onRetry={() => void loadFacilityDetail(selectedFacility.id)}
               />
@@ -639,7 +679,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                         to={`/control/directory/facilities/${selectedFacility.id}`}
                         className="text-[11.5px] font-medium text-[var(--qb-accent)] hover:underline"
                       >
-                        Open directory record &rarr;
+                        {isHi ? 'निर्देशिका रिकॉर्ड खोलें →' : 'Open directory record →'}
                       </Link>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -655,28 +695,32 @@ export const ControlPartnershipsPage: React.FC = () => {
                                 : 'neutral'
                         }
                       >
-                        Partnership: {formatLabel(selectedFacility.partnership_status)}
+                        {isHi ? 'साझेदारी:' : 'Partnership:'}{' '}
+                        {formatLabel(selectedFacility.partnership_status)}
                       </CtrlBadge>
                       <CtrlBadge
                         tone={
                           selectedFacility.verification_status === 'verified' ? 'ok' : 'neutral'
                         }
                       >
-                        Dir. verification: {formatLabel(selectedFacility.verification_status)}
+                        {isHi ? 'निर्देशिका सत्यापन:' : 'Dir. verification:'}{' '}
+                        {formatLabel(selectedFacility.verification_status)}
                       </CtrlBadge>
                       <CtrlBadge
                         tone={
                           selectedFacility.publication_status === 'published' ? 'info' : 'neutral'
                         }
                       >
-                        Publication: {formatLabel(selectedFacility.publication_status)}
+                        {isHi ? 'प्रकाशन:' : 'Publication:'}{' '}
+                        {formatLabel(selectedFacility.publication_status)}
                       </CtrlBadge>
                       <CtrlBadge
                         tone={
                           selectedFacility.data_provenance === 'simulated' ? 'warn' : 'neutral'
                         }
                       >
-                        Source: {humanizeProvenance(selectedFacility.data_provenance)}
+                        {isHi ? 'स्रोत:' : 'Source:'}{' '}
+                        {humanizeProvenance(selectedFacility.data_provenance, isHi)}
                       </CtrlBadge>
                     </div>
                   </div>
@@ -684,11 +728,13 @@ export const ControlPartnershipsPage: React.FC = () => {
 
                 <div className="p-4 space-y-3">
                   <div className="text-[12px] font-semibold text-[var(--qb-text-secondary)]">
-                    Explicit lifecycle transitions
+                    {isHi ? 'स्पष्ट जीवन-चक्र परिवर्तन' : 'Explicit lifecycle transitions'}
                   </div>
                   {allowedTransitions.length === 0 ? (
                     <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-                      No direct transitions available from current state.
+                      {isHi
+                        ? 'वर्तमान स्थिति से कोई सीधा परिवर्तन उपलब्ध नहीं है।'
+                        : 'No direct transitions available from current state.'}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
@@ -707,7 +753,9 @@ export const ControlPartnershipsPage: React.FC = () => {
                               disabled={busy || blockedByReadiness}
                               title={
                                 blockedByReadiness
-                                  ? `Complete ${failedCheckItems.length} failing readiness check(s) before activating.`
+                                  ? isHi
+                                    ? `सक्रिय करने से पहले ${failedCheckItems.length} लंबित तैयारी जाँच पूरी करें।`
+                                    : `Complete ${failedCheckItems.length} failing readiness check(s) before activating.`
                                   : undefined
                               }
                               onClick={() => void openTransitionModal(target)}
@@ -721,7 +769,8 @@ export const ControlPartnershipsPage: React.FC = () => {
                             >
                               {transitionActionLabel(
                                 target,
-                                selectedFacility.partnership_status as PartnershipStatus
+                                selectedFacility.partnership_status as PartnershipStatus,
+                                isHi
                               )}
                             </button>
                           )
@@ -736,21 +785,27 @@ export const ControlPartnershipsPage: React.FC = () => {
                             className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12px] space-y-1.5"
                           >
                             <div className="font-semibold">
-                              Activation disabled until {failedCheckItems.length} readiness{' '}
-                              {failedCheckItems.length === 1 ? 'check passes' : 'checks pass'}:
+                              {isHi
+                                ? `${failedCheckItems.length} तैयारी जाँच पूर्ण होने तक सक्रियण अक्षम है:`
+                                : `Activation disabled until ${failedCheckItems.length} readiness ${failedCheckItems.length === 1 ? 'check passes' : 'checks pass'}:`}
                             </div>
                             <ul className="list-disc pl-5 space-y-1">
                               {failedCheckItems.map((fc) => {
-                                const rem = remediationLinkForCheck(fc.code, selectedFacility.id)
+                                const pres = presentReadinessCheck(fc, {
+                                  isHi,
+                                  facilityId: selectedFacility.id,
+                                  isAdmin: true,
+                                  canManageFacility: true,
+                                })
                                 return (
                                   <li key={fc.code}>
-                                    <span className="font-medium">{fc.label}</span> — {fc.detail}{' '}
-                                    {rem && (
+                                    <span className="font-medium">{pres.label}</span> — {pres.detail}{' '}
+                                    {pres.remediation && (
                                       <Link
-                                        to={rem.to}
+                                        to={pres.remediation.to}
                                         className="font-semibold underline underline-offset-2 ml-1"
                                       >
-                                        {rem.label} &rarr;
+                                        {pres.remediation.label} &rarr;
                                       </Link>
                                     )}
                                   </li>
@@ -768,46 +823,53 @@ export const ControlPartnershipsPage: React.FC = () => {
               {readiness && (
                 <Panel>
                   <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[13.5px] font-semibold">Operational readiness checklist</h3>
+                    <h3 className="text-[13.5px] font-semibold">
+                      {isHi ? 'संचालन तैयारी जाँच सूची' : 'Operational readiness checklist'}
+                    </h3>
                     <div className="flex items-center gap-1.5">
                       <CtrlBadge tone={readiness.ready_for_activation ? 'ok' : 'warn'}>
                         {readiness.ready_for_activation
-                          ? 'Ready for activation'
-                          : `${readiness.failed_checks.length} failing check(s)`}
+                          ? isHi ? 'सक्रियण के लिए तैयार' : 'Ready for activation'
+                          : isHi
+                            ? `${readiness.failed_checks.length} लंबित जाँच`
+                            : `${readiness.failed_checks.length} failing check(s)`}
                       </CtrlBadge>
                       <CtrlBadge tone={readiness.is_live_queue_eligible ? 'ok' : 'neutral'}>
                         {readiness.is_live_queue_eligible
-                          ? 'Public live queues eligible'
-                          : 'Public live queues pending'}
+                          ? isHi ? 'सार्वजनिक लाइव कतार पात्र' : 'Public live queues eligible'
+                          : isHi ? 'सार्वजनिक लाइव कतार लंबित' : 'Public live queues pending'}
                       </CtrlBadge>
                     </div>
                   </div>
                   <ul className="divide-y divide-[var(--qb-border)]">
                     {readiness.checks.map((c) => {
-                      const rem = !c.passed
-                        ? remediationLinkForCheck(c.code, selectedFacility.id)
-                        : null
+                      const pres = presentReadinessCheck(c, {
+                        isHi,
+                        facilityId: selectedFacility.id,
+                        isAdmin: true,
+                        canManageFacility: true,
+                      })
                       return (
                         <li
                           key={c.code}
                           className="px-4 py-2.5 flex items-start justify-between gap-3 text-[12.5px]"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-[var(--qb-text)]">{c.label}</div>
+                            <div className="font-semibold text-[var(--qb-text)]">{pres.label}</div>
                             <div className="text-[11.5px] text-[var(--qb-text-muted)] mt-0.5">
-                              {humanizeReadinessDetail(c.code, c.detail)}
-                              {rem && (
+                              {pres.detail}
+                              {pres.remediation && (
                                 <Link
-                                  to={rem.to}
+                                  to={pres.remediation.to}
                                   className="ml-2 font-semibold text-[var(--qb-accent)] hover:underline"
                                 >
-                                  {rem.label} &rarr;
+                                  {pres.remediation.label} &rarr;
                                 </Link>
                               )}
                             </div>
                           </div>
                           <CtrlBadge tone={c.passed ? 'ok' : 'warn'}>
-                            {c.passed ? 'Pass' : 'Fail'}
+                            {c.passed ? (isHi ? 'पूर्ण' : 'Pass') : isHi ? 'लंबित' : 'Fail'}
                           </CtrlBadge>
                         </li>
                       )
@@ -816,15 +878,47 @@ export const ControlPartnershipsPage: React.FC = () => {
                   {readiness.public_visibility_checks.length > 0 && (
                     <div className="px-4 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/35 space-y-2">
                       <div className="text-[11.5px] font-semibold text-[var(--qb-text-secondary)]">
-                        Public citizen live-queue visibility checks
+                        {isHi
+                          ? 'सार्वजनिक लाइव-कतार दृश्यता जाँच'
+                          : 'Public citizen live-queue visibility checks'}
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {readiness.public_visibility_checks.map((vc) => (
-                          <CtrlBadge key={vc.code} tone={vc.passed ? 'ok' : 'neutral'}>
-                            {vc.label}: {vc.passed ? 'Pass' : 'Pending'}
-                          </CtrlBadge>
-                        ))}
-                      </div>
+                      <ul className="space-y-1.5" data-testid="public-visibility-checks">
+                        {readiness.public_visibility_checks.map((vc) => {
+                          const pres = presentReadinessCheck(vc, {
+                            isHi,
+                            facilityId: selectedFacility.id,
+                            isAdmin: true,
+                            canManageFacility: true,
+                          })
+                          return (
+                            <li
+                              key={vc.code}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-medium text-[var(--qb-text)]">
+                                  {pres.label}
+                                </span>
+                                <span className="text-[11.5px] text-[var(--qb-text-muted)]">
+                                  {' — '}
+                                  {pres.detail}
+                                </span>
+                                {pres.remediation && (
+                                  <Link
+                                    to={pres.remediation.to}
+                                    className="ml-2 text-[11.5px] font-semibold text-[var(--qb-accent)] hover:underline"
+                                  >
+                                    {pres.remediation.label} &rarr;
+                                  </Link>
+                                )}
+                              </div>
+                              <CtrlBadge tone={vc.passed ? 'ok' : 'neutral'}>
+                                {vc.passed ? (isHi ? 'पूर्ण' : 'Pass') : isHi ? 'लंबित' : 'Pending'}
+                              </CtrlBadge>
+                            </li>
+                          )
+                        })}
+                      </ul>
                     </div>
                   )}
                 </Panel>
@@ -834,15 +928,19 @@ export const ControlPartnershipsPage: React.FC = () => {
               <Panel>
                 <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
                   <h3 className="text-[13.5px] font-semibold">
-                    Recorded applications ({facApps.length})
+                    {isHi
+                      ? `दर्ज आवेदन (${facApps.length})`
+                      : `Recorded applications (${facApps.length})`}
                   </h3>
                   <button type="button" onClick={openCreateModal} className={ctrlBtnSm}>
-                    Add application
+                    {isHi ? 'आवेदन जोड़ें' : 'Add application'}
                   </button>
                 </div>
                 {facApps.length === 0 ? (
                   <div className="p-6 text-[12.5px] text-[var(--qb-text-muted)]">
-                    No applications recorded for this facility yet.
+                    {isHi
+                      ? 'इस केंद्र के लिए अभी कोई आवेदन दर्ज नहीं है।'
+                      : 'No applications recorded for this facility yet.'}
                   </div>
                 ) : (
                   <ul className="divide-y divide-[var(--qb-border)]">
@@ -852,7 +950,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                       if (app.status === 'submitted') {
                         menuItems.push({
                           id: 'in_review',
-                          label: 'Mark in review',
+                          label: isHi ? 'समीक्षाधीन चिह्नित करें' : 'Mark in review',
                           onSelect: () => {
                             setAppStatusTarget({ app, nextStatus: 'in_review' })
                             setAppStatusNote('')
@@ -862,7 +960,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                       if (canAct) {
                         menuItems.push({
                           id: 'reject',
-                          label: 'Reject application',
+                          label: isHi ? 'आवेदन अस्वीकार करें' : 'Reject application',
                           destructive: true,
                           onSelect: () => {
                             setAppStatusTarget({ app, nextStatus: 'rejected' })
@@ -871,7 +969,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                         })
                         menuItems.push({
                           id: 'withdraw',
-                          label: 'Withdraw application',
+                          label: isHi ? 'आवेदन वापस लें' : 'Withdraw application',
                           onSelect: () => {
                             setAppStatusTarget({ app, nextStatus: 'withdrawn' })
                             setAppStatusNote('')
@@ -887,7 +985,8 @@ export const ControlPartnershipsPage: React.FC = () => {
                                 {app.official_facility_name}
                               </div>
                               <div className="text-[11.5px] text-[var(--qb-text-muted)]">
-                                Rep: {app.representative_name} ({app.work_email})
+                                {isHi ? 'प्रतिनिधि:' : 'Rep:'} {app.representative_name} (
+                                {app.work_email})
                                 {app.official_contact_phone
                                   ? ` · ${app.official_contact_phone}`
                                   : ''}
@@ -903,23 +1002,25 @@ export const ControlPartnershipsPage: React.FC = () => {
                                       : 'warn'
                                 }
                               >
-                                Application: {formatLabel(app.status)}
+                                {isHi ? 'आवेदन:' : 'Application:'} {formatLabel(app.status)}
                               </CtrlBadge>
                               <CtrlBadge tone={app.representative_verified ? 'ok' : 'warn'}>
-                                {app.representative_verified ? 'Rep verified' : 'Rep unverified'}
+                                {app.representative_verified
+                                  ? isHi ? 'प्रतिनिधि सत्यापित' : 'Rep verified'
+                                  : isHi ? 'प्रतिनिधि असत्यापित' : 'Rep unverified'}
                               </CtrlBadge>
                             </div>
                           </div>
 
                           {app.evidence_reference && (
                             <div className="text-[11.5px] text-[var(--qb-text-secondary)]">
-                              Evidence ref:{' '}
+                              {isHi ? 'साक्ष्य संदर्भ:' : 'Evidence ref:'}{' '}
                               <span className="font-mono-num">{app.evidence_reference}</span>
                             </div>
                           )}
                           {app.notes && (
                             <div className="text-[11.5px] text-[var(--qb-text-muted)]">
-                              Notes: {app.notes}
+                              {isHi ? 'टिप्पणियाँ:' : 'Notes:'} {app.notes}
                             </div>
                           )}
 
@@ -936,7 +1037,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                                   }}
                                   className={ctrlBtnSm}
                                 >
-                                  Verify representative
+                                  {isHi ? 'प्रतिनिधि सत्यापित करें' : 'Verify representative'}
                                 </button>
                               ) : app.status === 'submitted' || app.status === 'in_review' ? (
                                 <button
@@ -948,11 +1049,15 @@ export const ControlPartnershipsPage: React.FC = () => {
                                   }}
                                   className={ctrlBtnSm}
                                 >
-                                  Approve application
+                                  {isHi ? 'आवेदन स्वीकृत करें' : 'Approve application'}
                                 </button>
                               ) : null}
                               <ActionMenu
-                                ariaLabel={`More actions for ${app.official_facility_name} application`}
+                                ariaLabel={
+                                  isHi
+                                    ? `${app.official_facility_name} आवेदन के लिए अधिक कार्रवाइयाँ`
+                                    : `More actions for ${app.official_facility_name} application`
+                                }
                                 disabled={busy}
                                 items={menuItems}
                               />
@@ -968,11 +1073,13 @@ export const ControlPartnershipsPage: React.FC = () => {
               {/* Human-readable Audit History */}
               <Panel>
                 <div className="px-4 py-3 border-b border-[var(--qb-border)]">
-                  <h3 className="text-[13.5px] font-semibold">Partnership audit history</h3>
+                  <h3 className="text-[13.5px] font-semibold">
+                    {pt('Partnership audit history')}
+                  </h3>
                 </div>
                 {auditLogs.length === 0 ? (
                   <div className="p-6 text-[12.5px] text-[var(--qb-text-muted)]">
-                    No partnership lifecycle transitions recorded yet for this facility.
+                    {pt('No partnership lifecycle transitions recorded yet for this facility.')}
                   </div>
                 ) : (
                   <ul className="divide-y divide-[var(--qb-border)]">
@@ -980,7 +1087,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                       <li key={log.id} className="px-4 py-3 text-[12.5px] space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-semibold text-[var(--qb-text)]">
-                            {humanizeAuditAction(log.action)}
+                            {humanizeAuditAction(log.action, isHi)}
                           </span>
                           <span className="font-mono-num text-[11px] text-[var(--qb-text-muted)]">
                             {formatUtcDateTime(log.created_at)}
@@ -988,16 +1095,20 @@ export const ControlPartnershipsPage: React.FC = () => {
                         </div>
                         {log.note && (
                           <div className="text-[12px] text-[var(--qb-text-secondary)]">
-                            Reason: {log.note}
+                            {isHi ? 'कारण:' : 'Reason:'} {log.note}
                           </div>
                         )}
                         <details className="text-[11px] text-[var(--qb-text-muted)]">
                           <summary className="cursor-pointer hover:text-[var(--qb-text)] select-none">
-                            Technical details
+                            {pt('Technical details')}
                           </summary>
                           <div className="mt-1 p-2 rounded bg-[var(--qb-surface-subtle)]/60 font-mono-num break-all space-y-0.5">
-                            <div>Event: {log.action}</div>
-                            <div>Ref: {log.id}</div>
+                            <div>
+                              {isHi ? 'घटना:' : 'Event:'} {log.action}
+                            </div>
+                            <div>
+                              {isHi ? 'संदर्भ:' : 'Ref:'} {log.id}
+                            </div>
                           </div>
                         </details>
                       </li>
@@ -1020,10 +1131,14 @@ export const ControlPartnershipsPage: React.FC = () => {
         <form onSubmit={(e) => void handleCreateApplication(e)} className="bg-[var(--qb-surface)]">
           <div className="px-5 py-3.5 border-b border-[var(--qb-border)]">
             <h3 id="create-app-title" className="text-[15px] font-semibold">
-              New partnership application (admin-assisted)
+              {isHi
+                ? 'नया साझेदारी आवेदन (प्रशासक सहायता प्राप्त)'
+                : 'New partnership application (admin-assisted)'}
             </h3>
             <p className="text-[11.5px] text-[var(--qb-text-muted)] mt-0.5">
-              Do not collect Aadhaar, PAN, or sensitive identity documents.
+              {isHi
+                ? 'Aadhaar, PAN या संवेदनशील पहचान दस्तावेज़ एकत्र न करें।'
+                : 'Do not collect Aadhaar, PAN, or sensitive identity documents.'}
             </p>
           </div>
           <div className="p-5 space-y-3 text-[13px]">
@@ -1037,7 +1152,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             )}
             <div className="space-y-1">
               <label htmlFor="app-fac-select" className="block text-xs font-semibold">
-                Facility *
+                {isHi ? 'केंद्र *' : 'Facility *'}
               </label>
               <select
                 id="app-fac-select"
@@ -1060,7 +1175,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             </div>
             <div className="space-y-1">
               <label htmlFor="app-official-name" className="block text-xs font-semibold">
-                Official facility name *
+                {isHi ? 'केंद्र का आधिकारिक नाम *' : 'Official facility name *'}
               </label>
               <input
                 id="app-official-name"
@@ -1074,7 +1189,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label htmlFor="app-rep-name" className="block text-xs font-semibold">
-                  Authorized representative *
+                  {isHi ? 'अधिकृत प्रतिनिधि *' : 'Authorized representative *'}
                 </label>
                 <input
                   id="app-rep-name"
@@ -1087,7 +1202,7 @@ export const ControlPartnershipsPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="app-work-email" className="block text-xs font-semibold">
-                  Official work email *
+                  {isHi ? 'आधिकारिक कार्य ईमेल *' : 'Official work email *'}
                 </label>
                 <input
                   id="app-work-email"
@@ -1102,7 +1217,7 @@ export const ControlPartnershipsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label htmlFor="app-phone" className="block text-xs font-semibold">
-                  Official phone (optional)
+                  {isHi ? 'आधिकारिक फ़ोन (वैकल्पिक)' : 'Official phone (optional)'}
                 </label>
                 <input
                   id="app-phone"
@@ -1114,21 +1229,21 @@ export const ControlPartnershipsPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="app-evidence" className="block text-xs font-semibold">
-                  Evidence reference (optional)
+                  {isHi ? 'साक्ष्य संदर्भ (वैकल्पिक)' : 'Evidence reference (optional)'}
                 </label>
                 <input
                   id="app-evidence"
                   type="text"
                   value={newAppEvidence}
                   onChange={(e) => setNewAppEvidence(e.target.value)}
-                  placeholder="Reference ID or letter URL"
+                  placeholder={isHi ? 'संदर्भ ID या पत्र URL' : 'Reference ID or letter URL'}
                   className={ctrlInput}
                 />
               </div>
             </div>
             <div className="space-y-1">
               <label htmlFor="app-notes" className="block text-xs font-semibold">
-                Notes (optional)
+                {isHi ? 'टिप्पणियाँ (वैकल्पिक)' : 'Notes (optional)'}
               </label>
               <input
                 id="app-notes"
@@ -1141,10 +1256,10 @@ export const ControlPartnershipsPage: React.FC = () => {
           </div>
           <div className="px-5 py-3 border-t border-[var(--qb-border)] flex justify-end gap-2">
             <button type="button" onClick={() => setCreateOpen(false)} className={ctrlBtn}>
-              Cancel
+              {pt('Cancel')}
             </button>
             <button type="submit" disabled={busy} className={ctrlBtnPrimary}>
-              Create application
+              {isHi ? 'आवेदन बनाएँ' : 'Create application'}
             </button>
           </div>
         </form>
@@ -1160,29 +1275,43 @@ export const ControlPartnershipsPage: React.FC = () => {
         {verifyTarget && (
           <form onSubmit={(e) => void handleVerifyRep(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="verify-rep-title" className="text-[15px] font-semibold">
-              Verify authorized representative
+              {isHi ? 'अधिकृत प्रतिनिधि सत्यापित करें' : 'Verify authorized representative'}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Attest that <strong>{verifyTarget.representative_name}</strong> is authorized to
-              represent <strong>{verifyTarget.official_facility_name}</strong>. This is separate
-              from factual directory listing verification.
+              {isHi ? (
+                <>
+                  प्रमाणित करें कि <strong>{verifyTarget.representative_name}</strong> केंद्र{' '}
+                  <strong>{verifyTarget.official_facility_name}</strong> का प्रतिनिधित्व करने के
+                  लिए अधिकृत हैं। यह तथ्यात्मक निर्देशिका सूची सत्यापन से अलग है।
+                </>
+              ) : (
+                <>
+                  Attest that <strong>{verifyTarget.representative_name}</strong> is authorized to
+                  represent <strong>{verifyTarget.official_facility_name}</strong>. This is separate
+                  from factual directory listing verification.
+                </>
+              )}
             </p>
             <div className="space-y-1">
               <label htmlFor="verify-ev" className="block text-xs font-semibold">
-                Evidence reference
+                {isHi ? 'साक्ष्य संदर्भ' : 'Evidence reference'}
               </label>
               <input
                 id="verify-ev"
                 type="text"
                 value={verifyEvidence}
                 onChange={(e) => setVerifyEvidence(e.target.value)}
-                placeholder="Official authorization letter / domain ref"
+                placeholder={
+                  isHi
+                    ? 'आधिकारिक अनुमति पत्र / डोमेन संदर्भ'
+                    : 'Official authorization letter / domain ref'
+                }
                 className={ctrlInput}
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="verify-note" className="block text-xs font-semibold">
-                Verification note
+                {isHi ? 'सत्यापन टिप्पणी' : 'Verification note'}
               </label>
               <input
                 id="verify-note"
@@ -1194,10 +1323,10 @@ export const ControlPartnershipsPage: React.FC = () => {
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setVerifyTarget(null)} className={ctrlBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button type="submit" disabled={busy} className={ctrlBtnPrimary}>
-                Confirm verification
+                {isHi ? 'सत्यापन की पुष्टि करें' : 'Confirm verification'}
               </button>
             </div>
           </form>
@@ -1214,31 +1343,45 @@ export const ControlPartnershipsPage: React.FC = () => {
         {appStatusTarget && (
           <div className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="app-status-confirm-title" className="text-[15px] font-semibold">
-              Confirm application status: {formatLabel(appStatusTarget.nextStatus)}
+              {isHi
+                ? `आवेदन स्थिति की पुष्टि करें: ${formatLabel(appStatusTarget.nextStatus)}`
+                : `Confirm application status: ${formatLabel(appStatusTarget.nextStatus)}`}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Application for <strong>{appStatusTarget.app.official_facility_name}</strong> (
-              {formatLabel(appStatusTarget.app.status)} &rarr;{' '}
-              <strong>{formatLabel(appStatusTarget.nextStatus)}</strong>).{' '}
-              {appStatusTarget.nextStatus === 'approved' &&
-                'Approving this application does not activate the partnership or enable live queues.'}
+              {isHi ? (
+                <>
+                  <strong>{appStatusTarget.app.official_facility_name}</strong> का आवेदन (
+                  {formatLabel(appStatusTarget.app.status)} &rarr;{' '}
+                  <strong>{formatLabel(appStatusTarget.nextStatus)}</strong>)।{' '}
+                  {appStatusTarget.nextStatus === 'approved' &&
+                    'इस आवेदन को स्वीकृत करने से साझेदारी सक्रिय नहीं होती या लाइव कतार चालू नहीं होती।'}
+                </>
+              ) : (
+                <>
+                  Application for <strong>{appStatusTarget.app.official_facility_name}</strong> (
+                  {formatLabel(appStatusTarget.app.status)} &rarr;{' '}
+                  <strong>{formatLabel(appStatusTarget.nextStatus)}</strong>).{' '}
+                  {appStatusTarget.nextStatus === 'approved' &&
+                    'Approving this application does not activate the partnership or enable live queues.'}
+                </>
+              )}
             </p>
             <div className="space-y-1">
               <label htmlFor="app-status-note" className="block text-xs font-semibold">
-                Audit note (optional)
+                {isHi ? 'ऑडिट टिप्पणी (वैकल्पिक)' : 'Audit note (optional)'}
               </label>
               <input
                 id="app-status-note"
                 type="text"
                 value={appStatusNote}
                 onChange={(e) => setAppStatusNote(e.target.value)}
-                placeholder="Reason for this decision"
+                placeholder={isHi ? 'इस निर्णय का कारण' : 'Reason for this decision'}
                 className={ctrlInput}
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setAppStatusTarget(null)} className={ctrlBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 id="btn-confirm-app-status"
@@ -1247,7 +1390,9 @@ export const ControlPartnershipsPage: React.FC = () => {
                 onClick={() => void handleConfirmAppStatus()}
                 className={appStatusTarget.nextStatus === 'rejected' ? ctrlBtnDanger : ctrlBtnPrimary}
               >
-                Confirm {formatLabel(appStatusTarget.nextStatus).toLowerCase()}
+                {isHi
+                  ? `${formatLabel(appStatusTarget.nextStatus)} की पुष्टि करें`
+                  : `Confirm ${formatLabel(appStatusTarget.nextStatus).toLowerCase()}`}
               </button>
             </div>
           </div>
@@ -1266,18 +1411,32 @@ export const ControlPartnershipsPage: React.FC = () => {
             <h3 id="transition-confirm-title" className="text-[15px] font-semibold">
               {transitionActionLabel(
                 transitionTarget,
-                selectedFacility.partnership_status as PartnershipStatus
+                selectedFacility.partnership_status as PartnershipStatus,
+                isHi
               )}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Facility: <strong>{selectedFacility.name}</strong> (
-              {formatLabel(selectedFacility.partnership_status)} &rarr;{' '}
-              <strong>{formatLabel(transitionTarget)}</strong>). All transitions are audited and
-              enforced server-side.
+              {isHi ? (
+                <>
+                  केंद्र: <strong>{selectedFacility.name}</strong> (
+                  {formatLabel(selectedFacility.partnership_status)} &rarr;{' '}
+                  <strong>{formatLabel(transitionTarget)}</strong>)। सभी परिवर्तन ऑडिट किए जाते हैं
+                  और सर्वर पर लागू होते हैं।
+                </>
+              ) : (
+                <>
+                  Facility: <strong>{selectedFacility.name}</strong> (
+                  {formatLabel(selectedFacility.partnership_status)} &rarr;{' '}
+                  <strong>{formatLabel(transitionTarget)}</strong>). All transitions are audited and
+                  enforced server-side.
+                </>
+              )}
             </p>
             {revalidatingReadiness && (
               <div className="p-3 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-xs">
-                Revalidating operational readiness with server…
+                {isHi
+                  ? 'सर्वर के साथ संचालन तैयारी की पुनः जाँच हो रही है…'
+                  : 'Revalidating operational readiness with server…'}
               </div>
             )}
             {transitionError && (
@@ -1290,14 +1449,16 @@ export const ControlPartnershipsPage: React.FC = () => {
             )}
             <div className="space-y-1">
               <label htmlFor="transition-reason" className="block text-xs font-semibold">
-                Reason / audit note
+                {isHi ? 'कारण / ऑडिट टिप्पणी' : 'Reason / audit note'}
               </label>
               <input
                 id="transition-reason"
                 type="text"
                 value={transitionReason}
                 onChange={(e) => setTransitionReason(e.target.value)}
-                placeholder="Reason for this lifecycle transition"
+                placeholder={
+                  isHi ? 'इस स्थिति परिवर्तन का कारण' : 'Reason for this lifecycle transition'
+                }
                 className={ctrlInput}
               />
             </div>
@@ -1307,7 +1468,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                 onClick={() => setTransitionTarget(null)}
                 className={ctrlBtn}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 id="btn-confirm-partnership-transition"
@@ -1320,7 +1481,7 @@ export const ControlPartnershipsPage: React.FC = () => {
                     : ctrlBtnPrimary
                 }
               >
-                Confirm transition
+                {isHi ? 'परिवर्तन की पुष्टि करें' : 'Confirm transition'}
               </button>
             </div>
           </div>

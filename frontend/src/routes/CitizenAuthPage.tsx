@@ -33,7 +33,9 @@ export const CitizenAuthPage: React.FC = () => {
   } = useAppState()
 
   const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [showPassword, setShowPassword] = useState(false)
   const [googleError, setGoogleError] = useState<string | null>(null)
+  const isHi = language === 'hi'
 
   useEffect(() => {
     document.title = `${copy.title} — QueuelessBharat`
@@ -229,15 +231,29 @@ export const CitizenAuthPage: React.FC = () => {
                 >
                   {copy.passwordLabel}
                 </label>
-                <input
-                  id="auth-page-password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] text-sm text-[var(--qb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-page-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-3.5 pr-16 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] text-sm text-[var(--qb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword
+                        ? isHi ? 'पासवर्ड छिपाएँ' : 'Hide password'
+                        : isHi ? 'पासवर्ड दिखाएँ' : 'Show password'
+                    }
+                    className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] px-2 rounded-md text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  >
+                    {showPassword ? (isHi ? 'छिपाएँ' : 'Hide') : (isHi ? 'दिखाएँ' : 'Show')}
+                  </button>
+                </div>
               </div>
               <button
                 type="submit"
@@ -293,16 +309,30 @@ export const CitizenAuthPage: React.FC = () => {
                 >
                   {copy.passwordLabel}
                 </label>
-                <input
-                  id="auth-page-reg-password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] text-sm text-[var(--qb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-page-reg-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-3.5 pr-16 rounded-[10px] border border-[var(--qb-border-strong)] bg-[var(--qb-bg)] text-sm text-[var(--qb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword
+                        ? isHi ? 'पासवर्ड छिपाएँ' : 'Hide password'
+                        : isHi ? 'पासवर्ड दिखाएँ' : 'Show password'
+                    }
+                    className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] px-2 rounded-md text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                  >
+                    {showPassword ? (isHi ? 'छिपाएँ' : 'Hide') : (isHi ? 'दिखाएँ' : 'Show')}
+                  </button>
+                </div>
               </div>
               <button
                 type="submit"

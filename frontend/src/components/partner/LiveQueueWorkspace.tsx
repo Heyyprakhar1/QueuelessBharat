@@ -65,6 +65,10 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
     isUnassigned,
     summary,
     refreshSummary,
+    operatorReadRetryUntil,
+    operatorReadRetrySeconds,
+    operatorReadVersion,
+    reportOperatorReadRateLimit,
   } = usePartner()
 
   const [services, setServices] = useState<FacilityServiceSummaryItem[]>([])
@@ -73,8 +77,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
   const [desk, setDesk] = useState<OperatorDeskResponse | null>(null)
   const [deskState, setDeskState] = useState<PartnerConnectionState>('loading')
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
-  const [retryUntil, setRetryUntil] = useState<number | null>(null)
-  const [retrySeconds, setRetrySeconds] = useState<number | null>(null)
+  const [localRetrySeconds, setLocalRetrySeconds] = useState<number | null>(null)
 
   const [mutating, setMutating] = useState(false)
   const [feedback, setFeedback] = useState<{ msg: string; isError: boolean } | null>(null)
@@ -87,8 +90,35 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
   const [handoffReason, setHandoffReason] = useState('')
 
   const deskSeqRef = useRef(0)
-  const inFlightRef = useRef(false)
+  const inFlightServiceIdRef = useRef<string | null>(null)
+  const deskAbortRef = useRef<AbortController | null>(null)
+  const activeServiceIdRef = useRef<string>(serviceId)
+  const localRetryUntilRef = useRef<number | null>(null)
+  const sharedRetryUntilRef = useRef<number | null>(operatorReadRetryUntil)
+  const lastDeskAttemptAtRef = useRef<number>(0)
+  const deskStateRef = useRef<PartnerConnectionState>(deskState)
+  const lastSyncedAtRef = useRef<Date | null>(lastSyncedAt)
+  const handledRecoveryVersionRef = useRef<number>(operatorReadVersion)
+  const catalogNeedsRecoveryRef = useRef(false)
   const intentKeysRef = useRef<Record<string, { sig: string; key: string }>>({})
+
+  useEffect(() => {
+    activeServiceIdRef.current = serviceId
+  }, [serviceId])
+
+  useEffect(() => {
+    sharedRetryUntilRef.current = operatorReadRetryUntil
+  }, [operatorReadRetryUntil])
+
+  useEffect(() => {
+    deskStateRef.current = deskState
+  }, [deskState])
+
+  useEffect(() => {
+    lastSyncedAtRef.current = lastSyncedAt
+  }, [lastSyncedAt])
+
+  const effectiveRetrySeconds = operatorReadRetrySeconds ?? localRetrySeconds
 
   const getIntentKey = useCallback((bucket: string, sig: string) => {
     const existing = intentKeysRef.current[bucket]
@@ -110,11 +140,16 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
       setServiceId('')
       return
     }
+    if (sharedRetryUntilRef.current && Date.now() < sharedRetryUntilRef.current) {
+      catalogNeedsRecoveryRef.current = true
+      return
+    }
     try {
       const [svcRows, ctrRows] = await Promise.all([
         fetchFacilityServices(selectedFacilityId),
         fetchFacilityCounters(selectedFacilityId),
       ])
+      catalogNeedsRecoveryRef.current = false
       setServices(svcRows)
       setCounters(ctrRows)
       setServiceId((prev) => {
@@ -146,58 +181,113 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           ''
         )
       })
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 429) {
+        catalogNeedsRecoveryRef.current = true
+        reportOperatorReadRateLimit(err.retryAfterSeconds)
+        setDeskState('rate_limited')
+        return
+      }
       setServices([])
       setCounters([])
     }
-  }, [selectedFacilityId, selectedMembership, legacySimulatedService, callerRole, appSelectedServiceId])
+  }, [
+    selectedFacilityId,
+    selectedMembership,
+    legacySimulatedService,
+    callerRole,
+    appSelectedServiceId,
+    reportOperatorReadRateLimit,
+  ])
 
   useEffect(() => {
     setDesk(null)
     setFeedback(null)
     setLastSyncedAt(null)
-    setDeskState('loading')
+    setDeskState(
+      sharedRetryUntilRef.current && Date.now() < sharedRetryUntilRef.current
+        ? 'rate_limited'
+        : 'loading'
+    )
     void loadFacilityCatalog()
   }, [loadFacilityCatalog])
 
   const loadDesk = useCallback(
-    async (overrideServiceId?: string) => {
-      const targetId = overrideServiceId ?? serviceId
-      if (!targetId || inFlightRef.current) return
-      if (retryUntil && Date.now() < retryUntil) return
+    async (overrideServiceId?: string, opts?: { passive?: boolean }) => {
+      const targetId = overrideServiceId ?? activeServiceIdRef.current
+      if (!targetId) return
+      const now = Date.now()
+      if (sharedRetryUntilRef.current && now < sharedRetryUntilRef.current) {
+        setDeskState('rate_limited')
+        return
+      }
+      if (localRetryUntilRef.current && now < localRetryUntilRef.current) {
+        return
+      }
+      if (inFlightServiceIdRef.current === targetId) return
+      if (opts?.passive && now - lastDeskAttemptAtRef.current < 1500) return
+      if (inFlightServiceIdRef.current !== null) {
+        deskAbortRef.current?.abort()
+      }
 
-      inFlightRef.current = true
+      const controller = new AbortController()
+      deskAbortRef.current = controller
+      inFlightServiceIdRef.current = targetId
+      lastDeskAttemptAtRef.current = now
       const seq = ++deskSeqRef.current
       try {
-        const data = await fetchOperatorDesk(targetId)
-        if (seq !== deskSeqRef.current) return
+        const data = await fetchOperatorDesk(targetId, controller.signal)
+        if (seq !== deskSeqRef.current || activeServiceIdRef.current !== targetId) return
+        localRetryUntilRef.current = null
+        setLocalRetrySeconds(null)
         setDesk(data)
-        setLastSyncedAt(data.data_fetched_at ? new Date(data.data_fetched_at) : new Date())
+        const fetchedAt = data.data_fetched_at ? new Date(data.data_fetched_at) : new Date()
+        lastSyncedAtRef.current = fetchedAt
+        setLastSyncedAt(fetchedAt)
         setDeskState('fresh')
-        setRetryUntil(null)
-        setRetrySeconds(null)
+        deskStateRef.current = 'fresh'
+        setFeedback((prev) => (prev?.isError ? null : prev))
       } catch (err) {
-        if (seq !== deskSeqRef.current) return
+        if (
+          (err instanceof DOMException && err.name === 'AbortError') ||
+          (err instanceof Error && err.name === 'AbortError') ||
+          seq !== deskSeqRef.current ||
+          activeServiceIdRef.current !== targetId
+        ) {
+          return
+        }
         if (err instanceof ApiError) {
-          if (err.status === 401) setDeskState('expired')
-          else if (err.status === 403) setDeskState('unauthorized')
-          else if (err.status === 429 || err.status === 503) {
-            const secs = err.retryAfterSeconds ?? 15
-            setRetryUntil(Date.now() + secs * 1000)
-            setRetrySeconds(secs)
+          if (err.status === 401) {
+            setDeskState('expired')
+            setFeedback({ msg: err.message, isError: true })
+          } else if (err.status === 403) {
+            setDeskState('unauthorized')
+            setFeedback({ msg: err.message, isError: true })
+          } else if (err.status === 429) {
+            reportOperatorReadRateLimit(err.retryAfterSeconds)
             setDeskState('rate_limited')
+            setFeedback((prev) => (prev?.isError ? null : prev))
+          } else if (err.status === 503) {
+            const secs = Math.min(300, Math.max(1, err.retryAfterSeconds ?? 15))
+            localRetryUntilRef.current = Date.now() + secs * 1000
+            setLocalRetrySeconds(secs)
+            setDeskState('disconnected')
+            setFeedback({ msg: 'Queue API is temporarily unavailable.', isError: true })
           } else {
             setDeskState('disconnected')
+            setFeedback({ msg: err.message, isError: true })
           }
-          setFeedback({ msg: err.message, isError: true })
         } else {
           setDeskState('disconnected')
         }
       } finally {
-        inFlightRef.current = false
+        if (seq === deskSeqRef.current) {
+          inFlightServiceIdRef.current = null
+          deskAbortRef.current = null
+        }
       }
     },
-    [serviceId, retryUntil]
+    [reportOperatorReadRateLimit]
   )
 
   const isQueueActive = Boolean(
@@ -207,50 +297,88 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
       (desk?.active_sessions?.length ?? 0) > 0
   )
 
-  // Adaptive polling: 3s active, 15s idle, paused when tab hidden
+  // Initial desk fetch & visibility/focus listeners per service.
   useEffect(() => {
     if (!serviceId) return
     void loadDesk(serviceId)
 
-    const pollMs = isQueueActive ? 3000 : 15000
-    const intervalId = window.setInterval(() => {
-      if (document.hidden) return
-      void loadDesk(serviceId)
-    }, pollMs)
-
     const onVisible = () => {
-      if (!document.hidden) void loadDesk(serviceId)
+      if (!document.hidden) void loadDesk(serviceId, { passive: true })
     }
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
 
     return () => {
-      window.clearInterval(intervalId)
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
+      deskSeqRef.current += 1
+      deskAbortRef.current?.abort()
+      deskAbortRef.current = null
+      inFlightServiceIdRef.current = null
+    }
+  }, [serviceId, loadDesk])
+
+  // Adaptive polling interval only: 3s active, 15s idle, paused when tab hidden.
+  // Split from initial fetch so active/idle transitions never fire an extra immediate request.
+  useEffect(() => {
+    if (!serviceId) return
+    const pollMs = isQueueActive ? 3000 : 15000
+    const intervalId = window.setInterval(() => {
+      if (document.hidden) return
+      void loadDesk(serviceId, { passive: true })
+    }, pollMs)
+
+    return () => {
+      window.clearInterval(intervalId)
     }
   }, [serviceId, isQueueActive, loadDesk])
 
-  // Staleness & Retry-After ticker
+  // Controlled single recovery attempt when shared operator_read cooldown expires
+  useEffect(() => {
+    if (operatorReadVersion === handledRecoveryVersionRef.current) return
+    handledRecoveryVersionRef.current = operatorReadVersion
+    if (!document.hidden && !operatorReadRetryUntil) {
+      if (catalogNeedsRecoveryRef.current || (selectedFacilityId && !serviceId)) {
+        catalogNeedsRecoveryRef.current = false
+        void loadFacilityCatalog()
+      } else if (serviceId && deskStateRef.current === 'rate_limited') {
+        void loadDesk(serviceId)
+      }
+    }
+  }, [
+    operatorReadVersion,
+    operatorReadRetryUntil,
+    selectedFacilityId,
+    serviceId,
+    loadFacilityCatalog,
+    loadDesk,
+  ])
+
+  // Staleness & local 503 backoff ticker (does not restart polling interval)
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (retryUntil) {
-        const rem = Math.ceil((retryUntil - Date.now()) / 1000)
+      const now = Date.now()
+      if (localRetryUntilRef.current !== null) {
+        const rem = Math.ceil((localRetryUntilRef.current - now) / 1000)
         if (rem <= 0) {
-          setRetryUntil(null)
-          setRetrySeconds(null)
+          localRetryUntilRef.current = null
+          setLocalRetrySeconds(null)
+          if (!document.hidden && activeServiceIdRef.current) {
+            void loadDesk(activeServiceIdRef.current)
+          }
         } else {
-          setRetrySeconds(rem)
+          setLocalRetrySeconds((prev) => (prev === rem ? prev : rem))
         }
-      } else if (deskState === 'fresh' && lastSyncedAt) {
+      } else if (deskStateRef.current === 'fresh' && lastSyncedAtRef.current) {
         const staleLimit = isQueueActive ? 15000 : 45000
-        if (Date.now() - lastSyncedAt.getTime() > staleLimit) {
+        if (now - lastSyncedAtRef.current.getTime() > staleLimit) {
           setDeskState('stale')
+          deskStateRef.current = 'stale'
         }
       }
     }, 1000)
     return () => window.clearInterval(id)
-  }, [retryUntil, deskState, lastSyncedAt, isQueueActive])
+  }, [isQueueActive, loadDesk])
 
   const serviceCounters = useMemo(
     () => counters.filter((c) => c.service_id === serviceId),
@@ -310,11 +438,16 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           }
           if (err.status === 401) setDeskState('expired')
           else if (err.status === 403) setDeskState('unauthorized')
-          else if (err.status === 429 || err.status === 503) {
-            const secs = err.retryAfterSeconds ?? 15
-            setRetryUntil(Date.now() + secs * 1000)
-            setRetrySeconds(secs)
+          else if (err.status === 429) {
+            reportOperatorReadRateLimit(err.retryAfterSeconds)
             setDeskState('rate_limited')
+            setFeedback((prev) => (prev?.isError ? null : prev))
+            return
+          } else if (err.status === 503) {
+            const secs = Math.min(300, Math.max(1, err.retryAfterSeconds ?? 15))
+            localRetryUntilRef.current = Date.now() + secs * 1000
+            setLocalRetrySeconds(secs)
+            setDeskState('disconnected')
           }
           setFeedback({ msg: err.message, isError: true })
         } else {
@@ -451,23 +584,30 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {compactHeader ? (
               <h2 className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[var(--qb-text)]">
-                Live Queue Operations
+                {pt('Live Queue Operations')}
               </h2>
             ) : (
               <h1 className="font-display text-[22px] font-semibold tracking-[-0.025em] text-[var(--qb-text)]">
-                Live Queue Operations
+                {pt('Live Queue Operations')}
               </h1>
             )}
             <PartnerBadge tone="ok" dot>
-              <span id="operator-role-indicator">Authorized ({roleText})</span>
+              <span id="operator-role-indicator">
+                {pt('Authorized')} ({roleText})
+              </span>
             </PartnerBadge>
           </div>
           <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-            Desk service:{' '}
-            <strong className="font-semibold text-[var(--qb-text)]">{activeServiceTitle}</strong>
+            {isHi ? 'डेस्क सेवा:' : 'Desk service:'}{' '}
+            <strong className="font-semibold text-[var(--qb-text)]">
+              {activeServiceTitle === 'Assigned service' && isHi
+                ? 'निर्धारित सेवा'
+                : activeServiceTitle}
+            </strong>
             {selectedMembership?.active_counter_assignment && (
               <>
-                {' · '}Assigned counter:{' '}
+                {' · '}
+                {isHi ? 'निर्धारित काउंटर:' : 'Assigned counter:'}{' '}
                 <span className="font-semibold text-[var(--qb-text)]">
                   {selectedMembership.active_counter_assignment.counter_name}
                 </span>
@@ -480,7 +620,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
           {services.length > 1 && (
             <>
               <label htmlFor="operator-service-select" className="sr-only">
-                Active service desk
+                {isHi ? 'सक्रिय सेवा डेस्क' : 'Active service desk'}
               </label>
               <select
                 id="operator-service-select"
@@ -494,28 +634,31 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
               >
                 {services.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.waiting_count} waiting)
+                    {isHi
+                      ? `${s.name} (${s.waiting_count} प्रतीक्षा में)`
+                      : `${s.name} (${s.waiting_count} waiting)`}
                   </option>
                 ))}
               </select>
             </>
           )}
-          {deskState !== 'fresh' && deskState !== 'loading' && (
+          {((operatorReadRetrySeconds ?? 0) > 0 ||
+            (deskState !== 'fresh' && deskState !== 'loading')) && (
             <PartnerFreshnessPill
-              state={deskState}
+              state={(operatorReadRetrySeconds ?? 0) > 0 ? 'rate_limited' : deskState}
               lastUpdatedAt={lastSyncedAt}
-              retrySeconds={retrySeconds}
+              retrySeconds={effectiveRetrySeconds}
             />
           )}
           <button
             id="btn-operator-refresh"
             type="button"
             onClick={() => void loadDesk(serviceId)}
-            disabled={!serviceId}
+            disabled={!serviceId || Boolean(effectiveRetrySeconds)}
             className={partnerBtnSm}
           >
             {PartnerIcon.refresh('w-3.5 h-3.5')}
-            <span>Refresh</span>
+            <span>{pt('Refresh')}</span>
           </button>
         </div>
       </div>
@@ -536,15 +679,25 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
         >
           <span>
             {deskState === 'stale' &&
-              'Queue data may be out of date. Mutations are temporarily paused until sync resumes.'}
+              (isHi
+                ? 'कतार डेटा पुराना हो सकता है। सिंक पुनः शुरू होने तक बदलाव अस्थायी रूप से रुके हैं।'
+                : 'Queue data may be out of date. Mutations are temporarily paused until sync resumes.')}
             {deskState === 'disconnected' &&
-              'Disconnected from queue API. Showing last received snapshot; mutations are disabled.'}
+              (isHi
+                ? 'कतार API से कनेक्शन टूट गया है। अंतिम प्राप्त डेटा दिख रहा है; बदलाव अक्षम हैं।'
+                : 'Disconnected from queue API. Showing last received snapshot; mutations are disabled.')}
             {deskState === 'rate_limited' &&
-              `Rate limit reached. Respecting server backoff${retrySeconds ? ` (${retrySeconds}s)` : ''}.`}
+              (isHi
+                ? `अनुरोध सीमा पार हो गई है।${effectiveRetrySeconds ? ` (${effectiveRetrySeconds} से.)` : ' कूलडाउन समाप्त होने पर स्वतः पुनः लोड होगा।'}`
+                : `Rate limit reached. Respecting server backoff${effectiveRetrySeconds ? ` (${effectiveRetrySeconds}s)` : ''}.`)}
             {deskState === 'expired' &&
-              'Your session has expired. Please sign in again to manage queue operations.'}
+              (isHi
+                ? 'आपका सत्र समाप्त हो गया है। कतार प्रबंधन के लिए कृपया पुनः साइन इन करें।'
+                : 'Your session has expired. Please sign in again to manage queue operations.')}
             {deskState === 'unauthorized' &&
-              'You are not authorized to operate this service queue.'}
+              (isHi
+                ? 'आपको इस सेवा कतार को संचालित करने की अनुमति नहीं है।'
+                : 'You are not authorized to operate this service queue.')}
           </span>
           {(deskState === 'stale' || deskState === 'disconnected') && (
             <button
@@ -552,7 +705,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
               onClick={() => void loadDesk(serviceId)}
               className={partnerBtnSm}
             >
-              Retry sync
+              {pt('Retry sync')}
             </button>
           )}
         </div>
@@ -622,12 +775,14 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     </span>
                     {activeSession.issued_date && activeSession.issued_date !== todayIso && (
                       <PartnerBadge tone="warn">
-                        Issued {activeSession.issued_date} ({facilityTimezone})
+                        {isHi
+                          ? `जारी: ${activeSession.issued_date} (${facilityTimezone})`
+                          : `Issued ${activeSession.issued_date} (${facilityTimezone})`}
                       </PartnerBadge>
                     )}
                   </div>
                   <div className="text-[14px] font-medium text-[var(--qb-text)] mt-2 truncate">
-                    {activeSession.user_id || 'Participant'}
+                    {activeSession.user_id || (isHi ? 'आगंतुक' : 'Participant')}
                   </div>
                 </div>
 
@@ -745,7 +900,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     {pt('Technical details')}
                   </summary>
                   <div className="mt-1 font-mono-num text-[10.5px] break-all">
-                    Session ref: {activeSession.id}
+                    {isHi ? 'सत्र संदर्भ:' : 'Session ref:'} {activeSession.id}
                   </div>
                 </details>
               </div>
@@ -802,7 +957,9 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
             {activeSessionsList.length > 1 && (
               <div className="pt-3 border-t border-[var(--qb-border)] space-y-2">
                 <div className="text-[11.5px] font-semibold text-[var(--qb-text-muted)]">
-                  All active counters ({activeSessionsList.length})
+                  {isHi
+                    ? `सभी सक्रिय काउंटर (${activeSessionsList.length})`
+                    : `All active counters (${activeSessionsList.length})`}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {activeSessionsList.map((s) => (
@@ -812,7 +969,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     >
                       <span className="font-semibold text-[var(--qb-accent)]">{formatToken(s)}</span>
                       <span className="text-[var(--qb-text-muted)]">
-                        {s.counter_name || 'Counter'} · {s.status}
+                        {s.counter_name || pt('Counter')} · {s.status}
                       </span>
                     </span>
                   ))}
@@ -875,17 +1032,18 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                           {formatToken(session)}
                         </span>
                         <span className="text-[10.5px] font-mono-num text-[var(--qb-text-muted)] mt-0.5">
-                          Pos #{position}
+                          {isHi ? `क्रम #${position}` : `Pos #${position}`}
                         </span>
                       </div>
 
                       <div className="min-w-0">
                         <div className="text-[13px] font-medium text-[var(--qb-text)] truncate">
-                          {session.user_id || 'Participant'}
+                          {session.user_id || (isHi ? 'आगंतुक' : 'Participant')}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--qb-text-muted)] mt-0.5">
                           <span className="font-mono-num">
-                            In {formatShortTime(session.checked_in_at)}
+                            {isHi ? 'आगमन ' : 'In '}
+                            {formatShortTime(session.checked_in_at)}
                           </span>
                           {isOvernight && (
                             <PartnerBadge tone="warn">
@@ -894,10 +1052,11 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                           )}
                           <details className="inline-block">
                             <summary className="cursor-pointer select-none hover:text-[var(--qb-text)] list-none inline-flex items-center gap-1 opacity-75 hover:opacity-100">
-                              Details
+                              {pt('Details')}
                             </summary>
                             <span className="ml-1.5 font-mono-num text-[10.5px]">
-                              ref {session.id.slice(0, 8)}
+                              {isHi ? 'संदर्भ ' : 'ref '}
+                              {session.id.slice(0, 8)}
                             </span>
                           </details>
                         </div>
@@ -946,15 +1105,28 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
         {noShowTarget && (
           <div className="p-6 space-y-4 bg-[var(--qb-surface)] text-[var(--qb-text)]">
             <h3 id="operator-no-show-dialog-title" className="text-[15px] font-semibold">
-              Confirm no-show for{' '}
-              <span className="font-mono-num text-[var(--qb-accent)]">
-                {formatToken(noShowTarget)}
-              </span>
-              ?
+              {isHi ? (
+                <>
+                  क्या{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(noShowTarget)}
+                  </span>{' '}
+                  के लिए अनुपस्थिति (नो-शो) की पुष्टि करें?
+                </>
+              ) : (
+                <>
+                  Confirm no-show for{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(noShowTarget)}
+                  </span>
+                  ?
+                </>
+              )}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)] leading-relaxed">
-              This is a terminal action and releases the counter immediately. Confirm only after
-              verifying the participant did not arrive at the counter.
+              {isHi
+                ? 'यह अंतिम कार्रवाई है और काउंटर तुरंत मुक्त हो जाता है। केवल यह जाँचने के बाद पुष्टि करें कि आगंतुक काउंटर पर नहीं पहुँचे।'
+                : 'This is a terminal action and releases the counter immediately. Confirm only after verifying the participant did not arrive at the counter.'}
             </p>
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
               <button
@@ -962,7 +1134,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={() => setNoShowTarget(null)}
                 className={partnerBtnSm}
               >
-                Keep called
+                {isHi ? 'बुलाया हुआ रखें' : 'Keep called'}
               </button>
               <button
                 id="btn-confirm-operator-no-show"
@@ -971,7 +1143,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={handleConfirmNoShow}
                 className={partnerBtnDanger}
               >
-                Confirm no-show
+                {isHi ? 'अनुपस्थिति की पुष्टि करें' : 'Confirm no-show'}
               </button>
             </div>
           </div>
@@ -988,25 +1160,43 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
         {cancelTarget && (
           <div className="p-6 space-y-4 bg-[var(--qb-surface)] text-[var(--qb-text)]">
             <h3 id="operator-cancel-dialog-title" className="text-[15px] font-semibold">
-              Cancel token{' '}
-              <span className="font-mono-num text-[var(--qb-accent)]">
-                {formatToken(cancelTarget)}
-              </span>
-              ?
+              {isHi ? (
+                <>
+                  टोकन{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(cancelTarget)}
+                  </span>{' '}
+                  रद्द करें?
+                </>
+              ) : (
+                <>
+                  Cancel token{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(cancelTarget)}
+                  </span>
+                  ?
+                </>
+              )}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              This removes the token from the active queue permanently.
+              {isHi
+                ? 'यह टोकन सक्रिय कतार से स्थायी रूप से हट जाएगा।'
+                : 'This removes the token from the active queue permanently.'}
             </p>
             <div className="space-y-1">
               <label htmlFor="cancel-reason-input" className="block text-xs font-semibold">
-                Reason (optional)
+                {pt('Reason (optional)')}
               </label>
               <input
                 id="cancel-reason-input"
                 type="text"
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="e.g. Participant left the waiting area"
+                placeholder={
+                  isHi
+                    ? 'उदा. नागरिक प्रतीक्षा क्षेत्र से चले गए'
+                    : 'e.g. Participant left the waiting area'
+                }
                 className={partnerInput}
               />
             </div>
@@ -1016,7 +1206,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={() => setCancelTarget(null)}
                 className={partnerBtnSm}
               >
-                Keep token
+                {isHi ? 'टोकन बनाए रखें' : 'Keep token'}
               </button>
               <button
                 id="btn-confirm-operator-cancel"
@@ -1025,7 +1215,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={handleConfirmCancel}
                 className={partnerBtnDanger}
               >
-                Confirm cancel
+                {isHi ? 'रद्द करने की पुष्टि करें' : 'Confirm cancel'}
               </button>
             </div>
           </div>
@@ -1042,25 +1232,39 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
         {handoffTarget && (
           <div className="p-6 space-y-4 bg-[var(--qb-surface)] text-[var(--qb-text)]">
             <h3 id="operator-handoff-dialog-title" className="text-[15px] font-semibold">
-              Hand off token{' '}
-              <span className="font-mono-num text-[var(--qb-accent)]">
-                {formatToken(handoffTarget)}
-              </span>
+              {isHi ? (
+                <>
+                  टोकन{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(handoffTarget)}
+                  </span>{' '}
+                  हैंड ऑफ़ करें
+                </>
+              ) : (
+                <>
+                  Hand off token{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {formatToken(handoffTarget)}
+                  </span>
+                </>
+              )}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Transfer this active session to an unoccupied, active counter serving the same
-              service.
+              {isHi
+                ? 'इस सक्रिय सत्र को समान सेवा वाले किसी खाली, सक्रिय काउंटर पर स्थानांतरित करें।'
+                : 'Transfer this active session to an unoccupied, active counter serving the same service.'}
             </p>
             {availableHandoffCounters.length === 0 ? (
               <div className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px]">
-                No unoccupied active destination counters are available for this service. Open or
-                free another counter before handing off.
+                {isHi
+                  ? 'इस सेवा के लिए कोई खाली सक्रिय गंतव्य काउंटर उपलब्ध नहीं है। हैंड ऑफ़ से पहले कोई अन्य काउंटर खोलें या मुक्त करें।'
+                  : 'No unoccupied active destination counters are available for this service. Open or free another counter before handing off.'}
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="space-y-1">
                   <label htmlFor="handoff-dest-select" className="block text-xs font-semibold">
-                    Destination counter *
+                    {isHi ? 'गंतव्य काउंटर *' : 'Destination counter *'}
                   </label>
                   <select
                     id="handoff-dest-select"
@@ -1068,7 +1272,9 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                     onChange={(e) => setHandoffCounterId(e.target.value)}
                     className={`${partnerSelect} w-full h-[38px]`}
                   >
-                    <option value="">-- Select destination counter --</option>
+                    <option value="">
+                      {isHi ? '-- गंतव्य काउंटर चुनें --' : '-- Select destination counter --'}
+                    </option>
                     {availableHandoffCounters.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -1079,14 +1285,18 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="handoff-reason-input" className="block text-xs font-semibold">
-                    Reason
+                    {pt('Reason')}
                   </label>
                   <input
                     id="handoff-reason-input"
                     type="text"
                     value={handoffReason}
                     onChange={(e) => setHandoffReason(e.target.value)}
-                    placeholder="e.g. Moving counter into maintenance"
+                    placeholder={
+                      isHi
+                        ? 'उदा. काउंटर को रखरखाव में भेजा जा रहा है'
+                        : 'e.g. Moving counter into maintenance'
+                    }
                     className={partnerInput}
                   />
                 </div>
@@ -1098,7 +1308,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={() => setHandoffTarget(null)}
                 className={partnerBtnSm}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 id="btn-confirm-handoff"
@@ -1107,7 +1317,7 @@ export const LiveQueueWorkspace: React.FC<LiveQueueWorkspaceProps> = ({
                 onClick={handleConfirmHandoff}
                 className={partnerBtn}
               >
-                Confirm handoff
+                {isHi ? 'हैंड ऑफ़ की पुष्टि करें' : 'Confirm handoff'}
               </button>
             </div>
           </div>

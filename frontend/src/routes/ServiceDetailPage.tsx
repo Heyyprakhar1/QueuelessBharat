@@ -30,6 +30,8 @@ export const ServiceDetailPage: React.FC = () => {
   const copy = CITIZEN_COPY[language].service
   const searchCopy = CITIZEN_COPY[language].search
   const includeSimulated = isDevSimulationAllowed() && searchParams.get('sim') === '1'
+  // Presentation-only hint from printed QR signage; never affects auth, eligibility, or fairness.
+  const openedFromQr = searchParams.get('entry') === 'qr'
   const fromSearch = (location.state as { fromSearch?: string } | null)?.fromSearch ?? ''
   const { currentUser, openAuthModal, handleSelectService, handleJoinQueue, citizenLoading } =
     useAppState()
@@ -127,8 +129,10 @@ export const ServiceDetailPage: React.FC = () => {
       return
     }
     handleSelectService(service.id)
-    await handleJoinQueue()
-    navigate('/tokens')
+    const joined = await handleJoinQueue(service.id)
+    if (joined) {
+      navigate('/tokens')
+    }
   }
 
   const checklist = visitPlan?.document_checklist
@@ -155,6 +159,18 @@ export const ServiceDetailPage: React.FC = () => {
         >
           <AlertTriangleIcon className="w-4 h-4 shrink-0" />
           <span>{copy.simulatedBanner}</span>
+        </div>
+      )}
+
+      {openedFromQr && (
+        <div
+          role="status"
+          className="px-4 py-3 rounded-xl bg-[var(--qb-accent-soft)] border border-[var(--qb-accent)]/35 text-[var(--qb-text)] text-xs sm:text-sm leading-relaxed"
+        >
+          <strong className="font-semibold text-[var(--qb-accent-soft-ink)]">
+            {copy.qrEntryTitle}:
+          </strong>{' '}
+          <span>{copy.qrEntryDesc}</span>
         </div>
       )}
 

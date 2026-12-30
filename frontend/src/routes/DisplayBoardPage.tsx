@@ -573,7 +573,7 @@ export const DisplayBoardPage: React.FC = () => {
                       key={`${item.token_code}-${item.counter_label ?? 'none'}`}
                       className="rounded-[12px] border-2 border-[var(--qb-ok-line)] bg-[var(--qb-accent-soft)]/55 px-5 py-4 lg:px-6 lg:py-5 flex items-center justify-between gap-4"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="font-mono-num font-extrabold text-[32px] sm:text-[40px] lg:text-[40px] xl:text-[46px] 2xl:text-[62px] leading-none tracking-tight text-[var(--qb-text)] whitespace-nowrap">
                           {item.token_code}
                         </div>
@@ -581,11 +581,11 @@ export const DisplayBoardPage: React.FC = () => {
                           {item.service_name}
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
+                      <div className="text-right min-w-0 max-w-[48%]">
                         <div className="text-[11px] xl:text-[12px] 2xl:text-[13px] font-semibold text-[var(--qb-text-muted)]">
                           {copy.proceedTo}
                         </div>
-                        <div className="font-display font-bold text-[20px] sm:text-[24px] lg:text-[22px] xl:text-[26px] 2xl:text-[34px] text-[var(--qb-accent-soft-ink)] leading-tight whitespace-nowrap">
+                        <div className="font-display font-bold text-[18px] sm:text-[22px] lg:text-[20px] xl:text-[24px] 2xl:text-[32px] text-[var(--qb-accent-soft-ink)] leading-tight break-words">
                           {item.counter_label || copy.defaultCounter}
                         </div>
                       </div>
@@ -633,7 +633,7 @@ export const DisplayBoardPage: React.FC = () => {
                       key={`${item.token_code}-${item.counter_label ?? 'none'}`}
                       className="rounded-[11px] border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/55 px-4 py-3.5 lg:px-5 lg:py-4 flex items-center justify-between gap-3"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="font-mono-num font-bold text-[24px] sm:text-[28px] lg:text-[28px] xl:text-[32px] 2xl:text-[40px] leading-none text-[var(--qb-text)] whitespace-nowrap">
                           {item.token_code}
                         </div>
@@ -641,7 +641,7 @@ export const DisplayBoardPage: React.FC = () => {
                           {item.service_name}
                         </div>
                       </div>
-                      <div className="font-display font-semibold text-[16px] lg:text-[18px] 2xl:text-[22px] text-[var(--qb-text-secondary)] shrink-0 text-right whitespace-nowrap">
+                      <div className="font-display font-semibold text-[15px] lg:text-[17px] 2xl:text-[20px] text-[var(--qb-text-secondary)] min-w-0 max-w-[48%] text-right break-words leading-snug">
                         {item.counter_label || copy.defaultCounter}
                       </div>
                     </div>

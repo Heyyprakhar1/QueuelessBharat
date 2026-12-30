@@ -57,8 +57,10 @@ export const ControlFacilityCreatePage: React.FC = () => {
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
 
   useEffect(() => {
-    document.title = 'Create Facility — Startup Control Center — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'नया केंद्र जोड़ें — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Create Facility — Startup Control Center — QueuelessBharat'
+  }, [isHi])
 
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
@@ -121,12 +123,18 @@ export const ControlFacilityCreatePage: React.FC = () => {
         note: note.trim() || null,
       })
       setDirty(false)
-      notify(`Saved draft "${created.name}".`)
+      notify(isHi ? `ड्राफ़्ट "${created.name}" सहेजा गया।` : `Saved draft "${created.name}".`)
       navigate(`/control/directory/facilities/${encodeURIComponent(created.id)}`, {
         state: { justCreated: true },
       })
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Unable to save facility draft')
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'केंद्र ड्राफ़्ट सहेजा नहीं जा सका'
+            : 'Unable to save facility draft'
+      )
     } finally {
       setSubmitting(false)
     }
@@ -183,7 +191,9 @@ export const ControlFacilityCreatePage: React.FC = () => {
                   value={name}
                   aria-invalid={Boolean(errors.name)}
                   onChange={(e) => mark(setName)(e.target.value)}
-                  placeholder="e.g. District Civic Service Center"
+                  placeholder={
+                    isHi ? 'उदा. जिला नागरिक सेवा केंद्र' : 'e.g. District Civic Service Center'
+                  }
                   className={`${ctrlInput} ${errors.name ? '!border-[var(--qb-err-ink)]' : ''}`}
                 />
                 {errors.name && (
@@ -236,14 +246,14 @@ export const ControlFacilityCreatePage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="md:col-span-2 space-y-1">
                 <label htmlFor="cf-address" className="block text-[12.5px] font-semibold">
-                  Street address *
+                  {isHi ? 'सड़क पता *' : 'Street address *'}
                 </label>
                 <input
                   id="cf-address"
                   value={address}
                   aria-invalid={Boolean(errors.address)}
                   onChange={(e) => mark(setAddress)(e.target.value)}
-                  placeholder="Building, road, locality"
+                  placeholder={isHi ? 'भवन, सड़क, क्षेत्र' : 'Building, road, locality'}
                   className={`${ctrlInput} ${errors.address ? '!border-[var(--qb-err-ink)]' : ''}`}
                 />
                 {errors.address && (
@@ -252,14 +262,14 @@ export const ControlFacilityCreatePage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-city" className="block text-[12.5px] font-semibold">
-                  City *
+                  {isHi ? 'शहर *' : 'City *'}
                 </label>
                 <input
                   id="cf-city"
                   value={city}
                   aria-invalid={Boolean(errors.city)}
                   onChange={(e) => mark(setCity)(e.target.value)}
-                  placeholder="City name"
+                  placeholder={isHi ? 'शहर का नाम' : 'City name'}
                   className={`${ctrlInput} ${errors.city ? '!border-[var(--qb-err-ink)]' : ''}`}
                 />
                 {errors.city && (
@@ -268,14 +278,16 @@ export const ControlFacilityCreatePage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-state" className="block text-[12.5px] font-semibold">
-                  State *
+                  {isHi ? 'राज्य *' : 'State *'}
                 </label>
                 <input
                   id="cf-state"
                   value={stateName}
                   aria-invalid={Boolean(errors.state)}
                   onChange={(e) => mark(setStateName)(e.target.value)}
-                  placeholder="State or union territory"
+                  placeholder={
+                    isHi ? 'राज्य या केंद्र शासित प्रदेश' : 'State or union territory'
+                  }
                   className={`${ctrlInput} ${errors.state ? '!border-[var(--qb-err-ink)]' : ''}`}
                 />
                 {errors.state && (
@@ -287,27 +299,31 @@ export const ControlFacilityCreatePage: React.FC = () => {
 
           <div className="p-5 border-b border-[var(--qb-border)] space-y-3.5">
             <div>
-              <h2 className="text-sm font-semibold">Source &amp; Provenance</h2>
+              <h2 className="text-sm font-semibold">
+                {isHi ? 'स्रोत व उत्पत्ति' : 'Source & Provenance'}
+              </h2>
               <p className="text-xs text-[var(--qb-text-muted)]">
-                Attach the official reference supporting this listing.
+                {isHi
+                  ? 'इस सूची का समर्थन करने वाला आधिकारिक संदर्भ संलग्न करें।'
+                  : 'Attach the official reference supporting this listing.'}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="space-y-1">
                 <label htmlFor="cf-source-title" className="block text-[12.5px] font-semibold">
-                  Source title
+                  {isHi ? 'स्रोत शीर्षक' : 'Source title'}
                 </label>
                 <input
                   id="cf-source-title"
                   value={sourceTitle}
                   onChange={(e) => mark(setSourceTitle)(e.target.value)}
-                  placeholder="Official notice or directory"
+                  placeholder={isHi ? 'आधिकारिक सूचना या निर्देशिका' : 'Official notice or directory'}
                   className={ctrlInput}
                 />
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-source-url" className="block text-[12.5px] font-semibold">
-                  Source URL
+                  {isHi ? 'स्रोत URL' : 'Source URL'}
                 </label>
                 <input
                   id="cf-source-url"
@@ -323,7 +339,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-provenance" className="block text-[12.5px] font-semibold">
-                  Information origin
+                  {isHi ? 'जानकारी का स्रोत' : 'Information origin'}
                 </label>
                 <select
                   id="cf-provenance"
@@ -331,20 +347,20 @@ export const ControlFacilityCreatePage: React.FC = () => {
                   onChange={(e) => mark(setProvenance)(e.target.value as DataProvenance)}
                   className={`${ctrlSelect} w-full h-[38px]`}
                 >
-                  <option value="unverified">Unverified</option>
-                  <option value="manually_maintained">Manually maintained</option>
-                  <option value="verified_source">Verified source</option>
+                  <option value="unverified">{pt('Unverified')}</option>
+                  <option value="manually_maintained">{pt('Manually maintained')}</option>
+                  <option value="verified_source">{pt('Verified source')}</option>
                 </select>
               </div>
               <div className="space-y-1">
                 <label htmlFor="cf-note" className="block text-[12.5px] font-semibold">
-                  Note for audit history
+                  {isHi ? 'ऑडिट इतिहास के लिए टिप्पणी' : 'Note for audit history'}
                 </label>
                 <input
                   id="cf-note"
                   value={note}
                   onChange={(e) => mark(setNote)(e.target.value)}
-                  placeholder="Context for reviewers"
+                  placeholder={isHi ? 'समीक्षकों के लिए संदर्भ' : 'Context for reviewers'}
                   className={ctrlInput}
                 />
               </div>
@@ -361,14 +377,14 @@ export const ControlFacilityCreatePage: React.FC = () => {
               <span className={`transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>
                 {CtrlIcon.chevronRight()}
               </span>
-              <span>Advanced optional details</span>
+              <span>{isHi ? 'अतिरिक्त वैकल्पिक विवरण' : 'Advanced optional details'}</span>
             </button>
 
             {showAdvanced && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label htmlFor="cf-slug" className="block text-[12.5px] font-semibold">
-                    Custom URL slug
+                    {isHi ? 'कस्टम URL स्लग' : 'Custom URL slug'}
                   </label>
                   <input
                     id="cf-slug"
@@ -384,7 +400,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="cf-tz" className="block text-[12.5px] font-semibold">
-                    Timezone
+                    {pt('Timezone')}
                   </label>
                   <input
                     id="cf-tz"
@@ -395,7 +411,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="cf-web" className="block text-[12.5px] font-semibold">
-                    Official website
+                    {isHi ? 'आधिकारिक वेबसाइट' : 'Official website'}
                   </label>
                   <input
                     id="cf-web"
@@ -411,7 +427,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="cf-phone" className="block text-[12.5px] font-semibold">
-                    Contact phone
+                    {isHi ? 'संपर्क फ़ोन' : 'Contact phone'}
                   </label>
                   <input
                     id="cf-phone"
@@ -423,7 +439,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="cf-email" className="block text-[12.5px] font-semibold">
-                    Contact email
+                    {isHi ? 'संपर्क ईमेल' : 'Contact email'}
                   </label>
                   <input
                     id="cf-email"
@@ -443,20 +459,32 @@ export const ControlFacilityCreatePage: React.FC = () => {
               {dirty ? (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-[#B87B18]" aria-hidden="true" />
-                  Unsaved changes
+                  {isHi ? 'असहेजे गए बदलाव' : 'Unsaved changes'}
                 </span>
               ) : (
                 <span>
-                  Starts as <strong className="text-[var(--qb-text)]">Draft · Unverified · Unpartnered</strong>
+                  {isHi ? (
+                    <>
+                      प्रारंभिक स्थिति:{' '}
+                      <strong className="text-[var(--qb-text)]">ड्राफ़्ट · असत्यापित · गैर-पार्टनर</strong>
+                    </>
+                  ) : (
+                    <>
+                      Starts as{' '}
+                      <strong className="text-[var(--qb-text)]">Draft · Unverified · Unpartnered</strong>
+                    </>
+                  )}
                 </span>
               )}
             </span>
             <div className="flex gap-2">
               <button type="button" onClick={onCancelClick} className={ctrlBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button type="submit" disabled={submitting} className={ctrlBtnPrimary}>
-                {submitting ? 'Saving…' : 'Save as draft'}
+                {submitting
+                  ? isHi ? 'सहेजा जा रहा है…' : 'Saving…'
+                  : isHi ? 'ड्राफ़्ट के रूप में सहेजें' : 'Save as draft'}
               </button>
             </div>
           </div>
@@ -471,14 +499,16 @@ export const ControlFacilityCreatePage: React.FC = () => {
       >
         <div className="p-5 space-y-4 bg-[var(--qb-surface)]">
           <h2 id="discard-create-title" className="text-[15px] font-semibold">
-            Discard unsaved draft?
+            {isHi ? 'असहेजा गया ड्राफ़्ट छोड़ दें?' : 'Discard unsaved draft?'}
           </h2>
           <p className="text-[13px] text-[var(--qb-text-secondary)]">
-            Changes you entered in the Create Facility form will be lost.
+            {isHi
+              ? 'केंद्र बनाएँ फ़ॉर्म में दर्ज आपके बदलाव खो जाएँगे।'
+              : 'Changes you entered in the Create Facility form will be lost.'}
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setConfirmDiscardOpen(false)} className={ctrlBtn}>
-              Keep editing
+              {isHi ? 'संपादन जारी रखें' : 'Keep editing'}
             </button>
             <button
               type="button"
@@ -489,7 +519,7 @@ export const ControlFacilityCreatePage: React.FC = () => {
               }}
               className={ctrlBtnPrimary}
             >
-              Discard
+              {isHi ? 'बदलाव छोड़ें' : 'Discard'}
             </button>
           </div>
         </div>

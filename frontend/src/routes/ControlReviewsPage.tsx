@@ -72,17 +72,30 @@ export const ControlReviewsPage: React.FC = () => {
           if (!signal?.aborted) setItems(res.items)
         })
         .catch((err) => {
-          if (!signal?.aborted) setError(err instanceof Error ? err.message : 'Unable to load queue')
+          if (!signal?.aborted) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : isHi
+                  ? 'समीक्षा कतार लोड नहीं हो सकी'
+                  : 'Unable to load queue'
+            )
+          }
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false)
         })
     },
-    [isSimulatedScope]
+    [isSimulatedScope, isHi]
   )
 
   useEffect(() => {
-    document.title = 'Verification Queue — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'सत्यापन कतार — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Verification Queue — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const controller = new AbortController()
     loadQueue(controller.signal)
     return () => controller.abort()
@@ -127,9 +140,19 @@ export const ControlReviewsPage: React.FC = () => {
       })
       setItems((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
       setNote('')
-      notify(`Recorded review (${formatLabel(updated.verification_status)}) for "${updated.name}".`)
+      notify(
+        isHi
+          ? `"${updated.name}" के लिए समीक्षा (${formatLabel(updated.verification_status)}) दर्ज की गई।`
+          : `Recorded review (${formatLabel(updated.verification_status)}) for "${updated.name}".`
+      )
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Unable to record review decision')
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'समीक्षा निर्णय दर्ज नहीं हो सका'
+            : 'Unable to record review decision'
+      )
     } finally {
       setSaving(false)
     }
@@ -150,7 +173,7 @@ export const ControlReviewsPage: React.FC = () => {
         {devSimulationEnabled && (
           <div
             role="tablist"
-            aria-label="Review queue dataset scope"
+            aria-label={isHi ? 'समीक्षा कतार डेटासेट' : 'Review queue dataset scope'}
             className="inline-flex p-0.5 rounded-[8px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface-subtle)]"
           >
             <button
@@ -200,24 +223,28 @@ export const ControlReviewsPage: React.FC = () => {
 
       {loading ? (
         <Panel>
-          <SectionLoading label="Loading review queue" rows={5} />
+          <SectionLoading label={pt('Loading review queue')} rows={5} />
         </Panel>
       ) : error ? (
         <Panel>
-          <SectionError title="Unable to load review queue" message={error} onRetry={() => loadQueue()} />
+          <SectionError title={pt('Unable to load review queue')} message={error} onRetry={() => loadQueue()} />
         </Panel>
       ) : items.length === 0 ? (
         <Panel>
           <SectionEmpty
             title={
               isSimulatedScope
-                ? 'No simulated fixtures found'
-                : 'No real facilities in verification queue'
+                ? isHi ? 'कोई सिमुलेटेड रिकॉर्ड नहीं मिला' : 'No simulated fixtures found'
+                : isHi ? 'सत्यापन कतार में कोई वास्तविक केंद्र नहीं है' : 'No real facilities in verification queue'
             }
             description={
               isSimulatedScope
-                ? 'Create or seed simulated fixtures in development to inspect them here.'
-                : 'Create a real draft facility to populate the verification queue.'
+                ? isHi
+                  ? 'इन्हें यहाँ देखने के लिए डेवलपमेंट में सिमुलेटेड रिकॉर्ड बनाएँ।'
+                  : 'Create or seed simulated fixtures in development to inspect them here.'
+                : isHi
+                  ? 'सत्यापन कतार भरने के लिए एक नया ड्राफ़्ट केंद्र जोड़ें।'
+                  : 'Create a real draft facility to populate the verification queue.'
             }
           />
         </Panel>
@@ -226,7 +253,10 @@ export const ControlReviewsPage: React.FC = () => {
           <Panel className="overflow-hidden">
             <div className="px-4 py-3 border-b border-[var(--qb-border)]">
               <h2 className="text-[13.5px] font-semibold">
-                {isSimulatedScope ? 'Simulated fixtures' : 'Real facilities'} ({items.length})
+                {isSimulatedScope
+                  ? isHi ? 'सिमुलेटेड रिकॉर्ड' : 'Simulated fixtures'
+                  : isHi ? 'वास्तविक केंद्र' : 'Real facilities'}{' '}
+                ({items.length})
               </h2>
             </div>
             <div className="max-h-[600px] overflow-y-auto divide-y divide-[var(--qb-border)]">
@@ -275,9 +305,9 @@ export const ControlReviewsPage: React.FC = () => {
 
               <div className="p-5 space-y-5">
                 <dl className="grid grid-cols-1 sm:grid-cols-[140px_1fr] gap-y-2.5 gap-x-4 text-[13px]">
-                  <dt className="text-[var(--qb-text-muted)]">Source title</dt>
-                  <dd>{selected.source_title || 'Missing'}</dd>
-                  <dt className="text-[var(--qb-text-muted)]">Source link</dt>
+                  <dt className="text-[var(--qb-text-muted)]">{isHi ? 'स्रोत शीर्षक' : 'Source title'}</dt>
+                  <dd>{selected.source_title || (isHi ? 'अनुपलब्ध' : 'Missing')}</dd>
+                  <dt className="text-[var(--qb-text-muted)]">{isHi ? 'स्रोत लिंक' : 'Source link'}</dt>
                   <dd className="break-all">
                     {isSafeHttpUrl(selected.source_url) ? (
                       <a
@@ -290,18 +320,18 @@ export const ControlReviewsPage: React.FC = () => {
                         {CtrlIcon.ext()}
                       </a>
                     ) : (
-                      <span className="text-[var(--qb-text-muted)]">Not provided</span>
+                      <span className="text-[var(--qb-text-muted)]">{pt('Not provided')}</span>
                     )}
                   </dd>
-                  <dt className="text-[var(--qb-text-muted)]">Current status</dt>
+                  <dt className="text-[var(--qb-text-muted)]">{isHi ? 'वर्तमान स्थिति' : 'Current status'}</dt>
                   <dd>
                     <VerificationBadge status={selected.verification_status} />
                   </dd>
-                  <dt className="text-[var(--qb-text-muted)]">Partnership</dt>
+                  <dt className="text-[var(--qb-text-muted)]">{pt('Partnership')}</dt>
                   <dd>
                     <PartnershipBadge status={selected.partnership_status} />
                   </dd>
-                  <dt className="text-[var(--qb-text-muted)]">Last reviewed</dt>
+                  <dt className="text-[var(--qb-text-muted)]">{pt('Last reviewed')}</dt>
                   <dd className="font-mono-num">{formatShortDate(selected.last_verified_at)}</dd>
                 </dl>
 
@@ -320,14 +350,16 @@ export const ControlReviewsPage: React.FC = () => {
 
                   {selected.data_provenance === 'simulated' && (
                     <p className="text-xs text-[var(--qb-warn-ink)]">
-                      Simulated fixtures cannot be marked as verified real-world listings.
+                      {isHi
+                        ? 'सिमुलेटेड रिकॉर्ड को सत्यापित वास्तविक केंद्र के रूप में चिह्नित नहीं किया जा सकता।'
+                        : 'Simulated fixtures cannot be marked as verified real-world listings.'}
                     </p>
                   )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     <div className="space-y-1">
                       <label htmlFor="rv-decision" className="block text-[12.5px] font-semibold">
-                        Decision
+                        {isHi ? 'निर्णय' : 'Decision'}
                       </label>
                       <select
                         id="rv-decision"
@@ -335,22 +367,24 @@ export const ControlReviewsPage: React.FC = () => {
                         onChange={(e) => setDecision(e.target.value as VerificationStatus)}
                         className={`${ctrlSelect} w-full h-[38px]`}
                       >
-                        <option value="in_review">In review</option>
+                        <option value="in_review">{pt('In review')}</option>
                         <option
                           value="verified"
                           disabled={selected.data_provenance === 'simulated'}
                         >
-                          Verified source
-                          {selected.data_provenance === 'simulated' ? ' (blocked for simulated)' : ''}
+                          {pt('Verified source')}
+                          {selected.data_provenance === 'simulated'
+                            ? isHi ? ' (सिमुलेटेड के लिए अवरुद्ध)' : ' (blocked for simulated)'
+                            : ''}
                         </option>
-                        <option value="needs_reverification">Needs re-review</option>
-                        <option value="rejected">Rejected</option>
-                        <option value="unverified">Unverified</option>
+                        <option value="needs_reverification">{pt('Needs re-review')}</option>
+                        <option value="rejected">{pt('Rejected')}</option>
+                        <option value="unverified">{pt('Unverified')}</option>
                       </select>
                     </div>
                     <div className="space-y-1">
                       <label htmlFor="rv-src-title" className="block text-[12.5px] font-semibold">
-                        Source title
+                        {isHi ? 'स्रोत शीर्षक' : 'Source title'}
                       </label>
                       <input
                         id="rv-src-title"
@@ -361,7 +395,7 @@ export const ControlReviewsPage: React.FC = () => {
                     </div>
                     <div className="md:col-span-2 space-y-1">
                       <label htmlFor="rv-src-url" className="block text-[12.5px] font-semibold">
-                        Source URL
+                        {isHi ? 'स्रोत URL' : 'Source URL'}
                       </label>
                       <input
                         id="rv-src-url"
@@ -373,21 +407,27 @@ export const ControlReviewsPage: React.FC = () => {
                     </div>
                     <div className="md:col-span-2 space-y-1">
                       <label htmlFor="rv-note" className="block text-[12.5px] font-semibold">
-                        Reviewer note
+                        {isHi ? 'समीक्षक टिप्पणी' : 'Reviewer note'}
                       </label>
                       <textarea
                         id="rv-note"
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                         rows={3}
-                        placeholder="Summarize what you checked against the cited source…"
+                        placeholder={
+                          isHi
+                            ? 'दिए गए स्रोत के विरुद्ध आपने क्या जाँचा, संक्षेप में लिखें…'
+                            : 'Summarize what you checked against the cited source…'
+                        }
                         className="w-full p-2.5 rounded-[7px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-[13px] focus:border-[var(--qb-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--qb-accent-soft)]"
                       />
                     </div>
                   </div>
                   <div className="flex justify-end">
                     <button type="submit" disabled={saving} className={ctrlBtnPrimary}>
-                      {saving ? 'Saving…' : 'Record review decision'}
+                      {saving
+                        ? isHi ? 'सहेजा जा रहा है…' : 'Saving…'
+                        : isHi ? 'समीक्षा निर्णय दर्ज करें' : 'Record review decision'}
                     </button>
                   </div>
                 </form>

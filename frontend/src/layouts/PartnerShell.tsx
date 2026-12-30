@@ -57,6 +57,13 @@ const PartnerShellInner: React.FC = () => {
     facilityOptions,
     selectedFacilityId,
     setSelectedFacilityId,
+    requestedFacilityId,
+    requestedFacilityParam,
+    requestedFacilityStatus,
+    scopeLoading,
+    scopeError,
+    scopeErrorKind,
+    refreshScope,
     callerRole,
     canManageFacility,
     isSimulatedFacility,
@@ -212,6 +219,27 @@ const PartnerShellInner: React.FC = () => {
     .slice(0, 2)
     .toUpperCase()
 
+  const hasExplicitValidTarget = requestedFacilityStatus === 'valid' && Boolean(selectedFacilityId)
+  const facilityQuerySuffix =
+    hasExplicitValidTarget ? `?facility=${encodeURIComponent(selectedFacilityId)}` : ''
+
+  const handleFacilityChange = (nextId: string) => {
+    setSelectedFacilityId(nextId)
+    const params = new URLSearchParams(location.search)
+    if (params.has('facility')) {
+      params.set('facility', nextId)
+      const search = params.toString()
+      navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: false })
+    }
+  }
+
+  const handleResetToDefaultFacility = () => {
+    const params = new URLSearchParams(location.search)
+    params.delete('facility')
+    const search = params.toString()
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: false })
+  }
+
   const navLink = (
     to: string,
     label: string,
@@ -220,7 +248,7 @@ const PartnerShellInner: React.FC = () => {
   ) => (
     <div className="relative group">
       <Link
-        to={to}
+        to={`${to}${facilityQuerySuffix}`}
         aria-current={active ? 'page' : undefined}
         aria-label={label}
         className={`flex items-center ${
@@ -411,7 +439,11 @@ const PartnerShellInner: React.FC = () => {
                   <span
                     data-testid="partner-scoped-role-label"
                     className="text-[11px] font-medium text-[var(--qb-accent-soft-ink)] bg-[var(--qb-accent-soft)] px-1.5 py-[1px] rounded truncate"
-                    title={`Scoped role: ${displayRoleBadge}`}
+                    title={
+                      language === 'hi'
+                        ? `निर्धारित भूमिका: ${displayRoleBadge}`
+                        : `Scoped role: ${displayRoleBadge}`
+                    }
                   >
                     {displayRoleBadge === 'ADMIN'
                       ? wc.partner.roles.admin
@@ -495,10 +527,17 @@ const PartnerShellInner: React.FC = () => {
                   </label>
                   <select
                     id="partner-facility-select"
-                    value={selectedFacilityId}
-                    onChange={(e) => setSelectedFacilityId(e.target.value)}
-                    className={`${partnerSelect} h-8 w-full sm:w-auto sm:max-w-[220px] min-w-0`}
+                    value={requestedFacilityStatus === 'invalid' ? '' : selectedFacilityId}
+                    onChange={(e) => {
+                      if (e.target.value) handleFacilityChange(e.target.value)
+                    }}
+                    className={`${partnerSelect} h-8 w-full sm:w-auto sm:max-w-[280px] min-w-0`}
                   >
+                    {requestedFacilityStatus === 'invalid' && (
+                      <option value="" disabled>
+                        {language === 'hi' ? 'अमान्य केंद्र चयन' : 'Unavailable facility'}
+                      </option>
+                    )}
                     {facilityOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.name} ({opt.city})
@@ -564,9 +603,190 @@ const PartnerShellInner: React.FC = () => {
 
           <main
             id="main-content"
-            className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0"
+            className="flex-1 w-full max-w-[var(--qb-max-workspace)] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 min-w-0"
           >
-            <Outlet />
+            {requestedFacilityStatus === 'resolving' ||
+            (requestedFacilityParam.present &&
+              !requestedFacilityParam.malformed &&
+              requestedFacilityStatus === 'valid' &&
+              selectedFacilityId !== requestedFacilityId) ||
+            (scopeLoading && requestedFacilityParam.present && !requestedFacilityParam.malformed) ? (
+              <div
+                role="status"
+                data-testid="facility-context-resolving"
+                className="p-8 rounded-[10px] border border-[var(--qb-border)] bg-[var(--qb-surface)] text-center text-[14px] text-[var(--qb-text-muted)]"
+              >
+                {language === 'hi'
+                  ? 'अनुरोधित केंद्र की अनुमति और संदर्भ जाँचा जा रहा है…'
+                  : 'Verifying access and loading the requested facility…'}
+              </div>
+            ) : requestedFacilityStatus === 'scope_error' ||
+            (!requestedFacilityParam.present && scopeErrorKind !== 'none' && !scopeLoading) ? (
+              <section
+                role="alert"
+                data-testid="scope-error-banner"
+                data-error-kind={scopeErrorKind}
+                className="max-w-xl mx-auto my-6 p-6 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)]/40 text-[var(--qb-text)] space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <h1 className="font-display text-[19px] font-semibold text-[var(--qb-err-ink)]">
+                    {scopeErrorKind === 'auth_expired'
+                      ? language === 'hi'
+                        ? 'आपका सत्र समाप्त हो गया है'
+                        : 'Your session has expired'
+                      : scopeErrorKind === 'unauthorized'
+                        ? language === 'hi'
+                          ? 'केंद्र अनुमति सत्यापित नहीं हो सकी'
+                          : 'Facility access is unauthorized'
+                        : scopeErrorKind === 'rate_limited'
+                          ? language === 'hi'
+                            ? 'बहुत अधिक अनुरोध भेजे गए हैं'
+                            : 'Too many requests'
+                          : scopeErrorKind === 'unavailable' || scopeErrorKind === 'server'
+                            ? language === 'hi'
+                              ? 'केंद्र सेवा अभी उपलब्ध नहीं है'
+                              : 'Facility service is temporarily unavailable'
+                            : language === 'hi'
+                              ? 'केंद्र जानकारी लोड नहीं हो सकी'
+                              : 'Unable to load facility access'}
+                  </h1>
+                  <p className="text-[14px] text-[var(--qb-text-secondary)] leading-relaxed">
+                    {scopeErrorKind === 'auth_expired'
+                      ? language === 'hi'
+                        ? 'सुरक्षित रूप से केंद्र संदर्भ लोड करने के लिए कृपया फिर से साइन इन करें।'
+                        : 'Please sign in again to verify your authorized facilities.'
+                      : scopeErrorKind === 'unauthorized'
+                        ? language === 'hi'
+                          ? 'आपके खाते को इस पार्टनर पोर्टल दायरे तक पहुँचने की अनुमति नहीं है।'
+                          : 'Your account does not have permission to access this Partner Portal scope.'
+                        : scopeErrorKind === 'rate_limited'
+                          ? retryAfterSeconds && retryAfterSeconds > 0
+                            ? language === 'hi'
+                              ? `कृपया ${retryAfterSeconds} सेकंड प्रतीक्षा करें और फिर प्रयास करें। स्वचालित पुनः प्रयास रोका गया है।`
+                              : `Please wait ${retryAfterSeconds} seconds before retrying. Automatic retries are paused.`
+                            : language === 'hi'
+                              ? 'प्रतीक्षा अवधि पूरी हो गई है। अब आप पुनः प्रयास कर सकते हैं।'
+                              : 'Cooldown complete. You can retry now.'
+                          : scopeError ||
+                            (language === 'hi'
+                              ? 'सर्वर से केंद्र अनुमति प्राप्त करते समय नेटवर्क या सेवा समस्या हुई। सुरक्षा के लिए किसी अन्य केंद्र का डेटा नहीं दिखाया गया।'
+                              : 'A network or service error prevented loading your authorized facilities. No fallback facility data is shown.')}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {scopeErrorKind === 'auth_expired' ? (
+                    <button
+                      type="button"
+                      data-testid="btn-scope-signin"
+                      onClick={() => openAuthModal('staff')}
+                      className="inline-flex items-center px-4 h-10 rounded-[8px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-[14px] font-semibold cursor-pointer transition-colors"
+                    >
+                      {wc.common.signIn}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="btn-retry-scope"
+                      disabled={scopeErrorKind === 'rate_limited' && Boolean(retryAfterSeconds && retryAfterSeconds > 0)}
+                      onClick={() => void refreshScope()}
+                      className="inline-flex items-center px-4 h-10 rounded-[8px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] disabled:opacity-60 disabled:cursor-not-allowed text-[var(--qb-accent-ink)] text-[14px] font-semibold cursor-pointer transition-colors"
+                    >
+                      {scopeErrorKind === 'rate_limited' && retryAfterSeconds
+                        ? language === 'hi'
+                          ? `${retryAfterSeconds} से. में पुनः प्रयास करें`
+                          : `Retry in ${retryAfterSeconds}s`
+                        : language === 'hi'
+                          ? 'पुनः प्रयास करें'
+                          : 'Retry'}
+                    </button>
+                  )}
+                  {currentUser?.role === 'ADMIN' && (
+                    <Link
+                      to="/control/partnerships"
+                      className="inline-flex items-center px-4 h-10 rounded-[8px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text)] text-[14px] font-medium transition-colors"
+                    >
+                      {language === 'hi'
+                        ? 'कंट्रोल साझेदारियों पर लौटें'
+                        : 'Back to Control Partnerships'}
+                    </Link>
+                  )}
+                  <Link
+                    to="/"
+                    className="inline-flex items-center px-4 h-10 rounded-[8px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] text-[14px] font-medium transition-colors"
+                  >
+                    {wc.common.citizenPortal}
+                  </Link>
+                </div>
+              </section>
+            ) : requestedFacilityStatus === 'invalid' ? (
+              <section
+                role="alert"
+                data-testid="invalid-facility-banner"
+                data-reason={requestedFacilityParam.malformed ? requestedFacilityParam.errorCode : 'unauthorized_or_unknown'}
+                className="max-w-xl mx-auto my-6 p-6 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)]/40 text-[var(--qb-text)] space-y-4"
+              >
+                <div className="space-y-1.5">
+                  <h1 className="font-display text-[19px] font-semibold text-[var(--qb-err-ink)]">
+                    {requestedFacilityParam.malformed && requestedFacilityParam.errorCode === 'conflict'
+                      ? language === 'hi'
+                        ? 'परस्पर विरोधी केंद्र चयन'
+                        : 'Conflicting facility parameters'
+                      : requestedFacilityParam.malformed && requestedFacilityParam.errorCode === 'empty'
+                        ? language === 'hi'
+                          ? 'अमान्य या रिक्त केंद्र चयन'
+                          : 'Invalid or empty facility parameter'
+                        : language === 'hi'
+                          ? 'अनुरोधित केंद्र उपलब्ध या अधिकृत नहीं है'
+                          : 'Requested facility is unavailable or unauthorized'}
+                  </h1>
+                  <p className="text-[14px] text-[var(--qb-text-secondary)] leading-relaxed">
+                    {requestedFacilityParam.malformed && requestedFacilityParam.errorCode === 'conflict'
+                      ? language === 'hi'
+                        ? 'URL में एक से अधिक अलग केंद्र ID दिए गए हैं। गलत केंद्र पर बदलाव रोकने के लिए कार्रवाइयाँ अवरुद्ध हैं।'
+                        : 'Multiple conflicting facility IDs were supplied in the URL. Actions are blocked to prevent accidental edits on the wrong facility.'
+                      : requestedFacilityParam.malformed && requestedFacilityParam.errorCode === 'empty'
+                        ? language === 'hi'
+                          ? 'URL में केंद्र पैरामीटर खाली या अमान्य है। गलत केंद्र पर बदलाव रोकने के लिए कार्रवाइयाँ अवरुद्ध हैं।'
+                          : 'The facility parameter in the URL is empty or malformed. Actions are blocked to prevent accidental edits on another facility.'
+                        : language === 'hi'
+                          ? `केंद्र संदर्भ "${requestedFacilityId}" आपके खाते के अधिकृत दायरे में नहीं मिला। गलत केंद्र पर बदलाव रोकने के लिए इस पृष्ठ की कार्रवाइयाँ अवरुद्ध की गई हैं।`
+                          : `Facility reference "${requestedFacilityId}" was not found in your account's authorized scope. Actions are blocked to prevent accidental edits on another facility.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {facilityOptions.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="btn-open-default-facility"
+                      onClick={handleResetToDefaultFacility}
+                      className="inline-flex items-center px-4 h-10 rounded-[8px] bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] text-[14px] font-semibold cursor-pointer transition-colors"
+                    >
+                      {language === 'hi'
+                        ? 'अधिकृत डिफ़ॉल्ट केंद्र खोलें'
+                        : 'Open default authorized facility'}
+                    </button>
+                  )}
+                  {currentUser?.role === 'ADMIN' && (
+                    <Link
+                      to="/control/partnerships"
+                      className="inline-flex items-center px-4 h-10 rounded-[8px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text)] text-[14px] font-medium transition-colors"
+                    >
+                      {language === 'hi'
+                        ? 'कंट्रोल साझेदारियों पर लौटें'
+                        : 'Back to Control Partnerships'}
+                    </Link>
+                  )}
+                  <Link
+                    to="/"
+                    className="inline-flex items-center px-4 h-10 rounded-[8px] border border-[var(--qb-border)] bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] text-[14px] font-medium transition-colors"
+                  >
+                    {wc.common.citizenPortal}
+                  </Link>
+                </div>
+              </section>
+            ) : (
+              <Outlet />
+            )}
           </main>
         </div>
       </div>

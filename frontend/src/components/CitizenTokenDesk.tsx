@@ -1,5 +1,5 @@
 import type React from 'react'
-import { CITIZEN_COPY, useLanguage } from '../i18n'
+import { CITIZEN_COPY, localizeOperationalMessage, useLanguage } from '../i18n'
 import type { User } from '../types/auth'
 import type { Service, UserQueueStatusResponse } from '../types/queue'
 import { Alert, Badge, Button, Card, EmptyState, FieldLabel, Input, Select } from './ui'
@@ -73,12 +73,12 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
     <Card variant="elevated" className="space-y-5 flex flex-col justify-between">
       <div className="space-y-4">
         {/* Panel Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--qb-border)] pb-3">
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#0B2035] dark:text-[#EDF2F6]">
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--qb-text)]">
               {t('tokenPanel.title')}
             </h2>
-            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] mt-0.5">
+            <p className="text-xs text-[var(--qb-text-muted)] mt-0.5">
               {t('tokenDesk.civicSelfService')}
             </p>
           </div>
@@ -89,7 +89,7 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
             </Badge>
           ) : (
             <Badge variant="neutral" size="xs" className="shrink-0">
-              Digital
+              {language === 'hi' ? 'डिजिटल' : 'Digital'}
             </Badge>
           )}
         </div>
@@ -115,7 +115,7 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
         {/* STATE 1: Signed out */}
         {!currentUser ? (
           <div id="token-desk-signed-out" className="py-5 px-2 text-center space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-[#E6F4F2] dark:bg-[#0D3333] border border-[#B7DFDB] dark:border-[#1C5552] mx-auto flex items-center justify-center text-[#087F78] dark:text-[#2BB5AC]">
+            <div className="w-10 h-10 rounded-xl bg-[var(--qb-accent-soft)] border border-[var(--qb-ok-line)] mx-auto flex items-center justify-center text-[var(--qb-accent)]">
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75} aria-hidden="true">
                 <path
                   strokeLinecap="round"
@@ -126,10 +126,10 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+              <h3 className="text-sm font-semibold text-[var(--qb-text)]">
                 {t('tokenDesk.authRequiredHeading')}
               </h3>
-              <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] leading-relaxed">
+              <p className="text-xs text-[var(--qb-text-muted)] leading-relaxed">
                 {t('tokenDesk.authRequiredDesc')}
               </p>
             </div>
@@ -150,14 +150,14 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
         ) : !activeSessionId ? (
           /* STATE 2: Signed in, no active token */
           <div id="token-desk-issue-token" className="space-y-4">
-            <div className="p-3 rounded-lg bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] flex items-center justify-between gap-2 text-xs">
+            <div className="p-3 rounded-lg bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[#5A6778] dark:text-[#8EA3B8] shrink-0">
+                <span className="text-[var(--qb-text-muted)] shrink-0">
                   {t('tokenDesk.verifiedCitizenLabel')}
                 </span>
                 <span
                   id="desk-verified-identity"
-                  className="font-semibold text-[#0B2035] dark:text-[#EDF2F6] truncate"
+                  className="font-semibold text-[var(--qb-text)] truncate"
                 >
                   {currentUser.full_name || currentUser.email}
                 </span>
@@ -229,16 +229,18 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
         ) : userStatus ? (
           /* STATE 3: Active token display */
           <div id="token-desk-active-ticket" className="space-y-4">
-            <div className="p-4 rounded-xl border border-[#B7DFDB] dark:border-[#1C5552] bg-[#F8FAF7] dark:bg-[#12273D]/60 space-y-3">
-              <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#D8E0DC] dark:border-[#1E354D]">
+            <div className="p-4 rounded-xl border border-[var(--qb-ok-line)] bg-[var(--qb-surface-subtle)] space-y-3">
+              <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--qb-border)]">
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[#087F78] dark:text-[#2BB5AC] truncate">
+                  <div className="text-xs font-medium text-[var(--qb-accent)] truncate">
                     {userStatus.service.name}
                   </div>
-                  <h3 className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6] mt-0.5 truncate">
-                    {currentUser.full_name || userStatus.session.user_id || 'Citizen Participant'}
+                  <h3 className="text-base font-semibold text-[var(--qb-text)] mt-0.5 truncate">
+                    {currentUser.full_name ||
+                      userStatus.session.user_id ||
+                      (language === 'hi' ? 'नागरिक आगंतुक' : 'Citizen Participant')}
                   </h3>
-                  <p className="text-[11px] font-mono text-[#5A6778] dark:text-[#8EA3B8] tabular-nums">
+                  <p className="text-[11px] font-mono text-[var(--qb-text-muted)] tabular-nums">
                     {t('tokenDesk.ref', { id: userStatus.session.id })}
                   </p>
                 </div>
@@ -278,21 +280,35 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
               </div>
 
               {operationalStatus?.message && (
-                <p className="text-xs text-[#344054] dark:text-[#C4D1DE] bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] rounded-lg px-2.5 py-1.5">
-                  {operationalStatus.message}
+                <p className="text-xs text-[var(--qb-text-secondary)] bg-[var(--qb-surface)] border border-[var(--qb-border)] rounded-lg px-2.5 py-1.5">
+                  {localizeOperationalMessage(
+                    {
+                      status: operationalStatus.status,
+                      peopleAhead: userStatus.people_ahead,
+                      openCounters:
+                        operationalStatus.open_counters ??
+                        userStatus.queue_state?.active_counters,
+                      occupiedCounters: operationalStatus.occupied_counters,
+                      availableCounters: operationalStatus.available_counters,
+                      counterCapacityVerified: operationalStatus.counter_capacity_verified,
+                      sessionStatus: status,
+                      rawMessage: operationalStatus.message,
+                    },
+                    language
+                  )}
                 </p>
               )}
 
               {/* Metrics Grid */}
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="bg-white dark:bg-[#0D1E30] p-2.5 rounded-lg border border-[#D8E0DC] dark:border-[#1E354D]">
-                  <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] font-medium block">
+                <div className="bg-[var(--qb-surface)] p-2.5 rounded-lg border border-[var(--qb-border)]">
+                  <span className="text-[11px] text-[var(--qb-text-muted)] font-medium block">
                     {t('tokenDesk.yourQueuePosition')}
                   </span>
-                  <div className="text-xl font-semibold text-[#087F78] dark:text-[#2BB5AC] my-0.5 tabular-nums">
+                  <div className="text-xl font-semibold text-[var(--qb-accent)] my-0.5 tabular-nums">
                     {userStatus.position !== null ? `#${userStatus.position}` : '—'}
                   </div>
-                  <span className="text-[10px] text-[#5A6778] dark:text-[#8EA3B8] block leading-tight">
+                  <span className="text-[10px] text-[var(--qb-text-muted)] block leading-tight">
                     {status === 'WAITING'
                       ? t('tokenDesk.inQueueLine')
                       : status === 'IN_SERVICE'
@@ -301,55 +317,57 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                   </span>
                 </div>
 
-                <div className="bg-white dark:bg-[#0D1E30] p-2.5 rounded-lg border border-[#D8E0DC] dark:border-[#1E354D]">
-                  <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] font-medium block">
+                <div className="bg-[var(--qb-surface)] p-2.5 rounded-lg border border-[var(--qb-border)]">
+                  <span className="text-[11px] text-[var(--qb-text-muted)] font-medium block">
                     {t('tokenDesk.peopleAhead')}
                   </span>
-                  <div className="text-xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] my-0.5 tabular-nums">
+                  <div className="text-xl font-semibold text-[var(--qb-text)] my-0.5 tabular-nums">
                     {userStatus.people_ahead}
                   </div>
-                  <span className="text-[10px] text-[#5A6778] dark:text-[#8EA3B8] block leading-tight">
+                  <span className="text-[10px] text-[var(--qb-text-muted)] block leading-tight">
                     {userStatus.people_ahead === 0 && status === 'WAITING'
                       ? t('tokenDesk.nextInLine')
                       : t('tokenDesk.aheadOfYou')}
                   </span>
                 </div>
 
-                <div className="bg-white dark:bg-[#0D1E30] p-2.5 rounded-lg border border-[#D8E0DC] dark:border-[#1E354D]">
-                  <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] font-medium block">
-                    Wait
+                <div className="bg-[var(--qb-surface)] p-2.5 rounded-lg border border-[var(--qb-border)]">
+                  <span className="text-[11px] text-[var(--qb-text-muted)] font-medium block">
+                    {language === 'hi' ? 'प्रतीक्षा' : 'Wait'}
                   </span>
                   <div className="my-0.5 tabular-nums">
                     {userStatus.estimated_wait.is_available ? (
-                      <div className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+                      <div className="text-sm sm:text-base font-semibold text-[var(--qb-text)]">
                         {userStatus.estimated_wait.lower_minutes}&ndash;
                         {userStatus.estimated_wait.upper_minutes}
-                        <span className="text-[11px] font-normal text-[#5A6778]">m</span>
+                        <span className="text-[11px] font-normal text-[var(--qb-text-muted)]">m</span>
                       </div>
                     ) : (
-                      <div className="text-xs font-medium text-[#8A5A12] dark:text-[#F0C878]">
-                        Unavailable
+                      <div className="text-xs font-medium text-[var(--qb-warn-ink)]">
+                        {language === 'hi' ? 'अनुपलब्ध' : 'Unavailable'}
                       </div>
                     )}
                   </div>
-                  <span className="text-[10px] text-[#5A6778] dark:text-[#8EA3B8] truncate block tabular-nums">
+                  <span className="text-[10px] text-[var(--qb-text-muted)] truncate block tabular-nums">
                     {userStatus.estimated_wait.is_available
                       ? `~${userStatus.estimated_wait.expected_minutes ?? 0}m`
-                      : 'Insufficient data'}
+                      : language === 'hi'
+                        ? 'अपर्याप्त डेटा'
+                        : 'Insufficient data'}
                   </span>
                 </div>
               </div>
 
               {/* Lifecycle Timeline (full desk view) */}
               {!compact && (
-                <div className="pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] space-y-2">
-                  <div className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
-                    Lifecycle progress
+                <div className="pt-2 border-t border-[var(--qb-border)] space-y-2">
+                  <div className="text-xs font-medium text-[var(--qb-text-muted)]">
+                    {language === 'hi' ? 'स्थिति प्रगति' : 'Lifecycle progress'}
                   </div>
                   <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
                     <div className="space-y-1">
-                      <div className="h-1.5 rounded-full bg-[#087F78]" />
-                      <span className="font-medium text-[#087F78] dark:text-[#2BB5AC]">
+                      <div className="h-1.5 rounded-full bg-[var(--qb-accent)]" />
+                      <span className="font-medium text-[var(--qb-accent)]">
                         {t('tokenPanel.timelineIssued')}
                       </span>
                     </div>
@@ -359,11 +377,11 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                           status === 'WAITING'
                             ? 'bg-[#D99B45]'
                             : status === 'IN_SERVICE' || status === 'COMPLETED'
-                              ? 'bg-[#087F78]'
-                              : 'bg-[#D8E0DC] dark:bg-[#1E354D]'
+                              ? 'bg-[var(--qb-accent)]'
+                              : 'bg-[var(--qb-surface-inset)]'
                         }`}
                       />
-                      <span className="font-medium text-[#344054] dark:text-[#C4D1DE]">
+                      <span className="font-medium text-[var(--qb-text-secondary)]">
                         {t('tokenPanel.timelineWaiting')}
                       </span>
                     </div>
@@ -373,11 +391,11 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                           status === 'IN_SERVICE'
                             ? 'bg-[#079455]'
                             : status === 'COMPLETED'
-                              ? 'bg-[#087F78]'
-                              : 'bg-[#D8E0DC] dark:bg-[#1E354D]'
+                              ? 'bg-[var(--qb-accent)]'
+                              : 'bg-[var(--qb-surface-inset)]'
                         }`}
                       />
-                      <span className="font-medium text-[#344054] dark:text-[#C4D1DE]">
+                      <span className="font-medium text-[var(--qb-text-secondary)]">
                         {t('tokenPanel.timelineServing')}
                       </span>
                     </div>
@@ -388,11 +406,13 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                             ? 'bg-[#079455]'
                             : status === 'CANCELLED'
                               ? 'bg-[#D92D20]'
-                              : 'bg-[#D8E0DC] dark:bg-[#1E354D]'
+                              : 'bg-[var(--qb-surface-inset)]'
                         }`}
                       />
-                      <span className="font-medium text-[#344054] dark:text-[#C4D1DE]">
-                        {status === 'CANCELLED' ? 'Cancelled' : t('tokenPanel.timelineCompleted')}
+                      <span className="font-medium text-[var(--qb-text-secondary)]">
+                        {status === 'CANCELLED'
+                          ? language === 'hi' ? 'रद्द' : 'Cancelled'
+                          : t('tokenPanel.timelineCompleted')}
                       </span>
                     </div>
                   </div>
@@ -408,14 +428,16 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
                   onClick={onViewFullDesk}
                   className="w-full"
                 >
-                  <span>View full token desk</span>
+                  <span>
+                    {language === 'hi' ? 'पूरा टोकन पेज देखें' : 'View full token desk'}
+                  </span>
                   <span aria-hidden="true">&rarr;</span>
                 </Button>
               )}
 
               {/* Polling & Actions */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] text-xs">
-                <div className="text-[#5A6778] dark:text-[#8EA3B8] flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-2 pt-2 border-t border-[var(--qb-border)] text-xs">
+                <div className="text-[var(--qb-text-muted)] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[11px]">
                     <span
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -475,10 +497,10 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
         ) : (
           <div id="token-desk-loading" className="py-6 text-center space-y-3">
             <div
-              className="w-6 h-6 border-2 border-[#087F78] border-t-transparent rounded-full animate-spin mx-auto"
+              className="w-6 h-6 border-2 border-[var(--qb-accent)] border-t-transparent rounded-full animate-spin mx-auto"
               aria-hidden="true"
             />
-            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+            <p className="text-xs text-[var(--qb-text-muted)]">
               {t('tokenDesk.checkingTokenDetails')}
             </p>
             <Button
@@ -494,8 +516,10 @@ export const CitizenTokenDesk: React.FC<CitizenTokenDeskProps> = ({
         )}
       </div>
 
-      <div className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] border-t border-[#D8E0DC] dark:border-[#1E354D] pt-2.5">
-        QueuelessBharat digital token desk &bull; Deterministic telemetry
+      <div className="text-[11px] text-[var(--qb-text-muted)] border-t border-[var(--qb-border)] pt-2.5">
+        {language === 'hi'
+          ? 'QueuelessBharat डिजिटल टोकन डेस्क • अनुमानित कतार समय'
+          : 'QueuelessBharat digital token desk • Queue wait estimates'}
       </div>
     </Card>
   )

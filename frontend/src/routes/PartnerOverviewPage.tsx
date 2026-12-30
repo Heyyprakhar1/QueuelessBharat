@@ -29,8 +29,10 @@ export const PartnerOverviewPage: React.FC = () => {
   } = usePartner()
 
   useEffect(() => {
-    document.title = 'Overview — Partner Portal — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'सारांश — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Overview — Partner Portal — QueuelessBharat'
+  }, [isHi])
 
   if (scopeLoading) {
     return (
@@ -78,7 +80,7 @@ export const PartnerOverviewPage: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-[22px] sm:text-[24px] font-semibold tracking-[-0.025em] text-[var(--qb-text)] leading-tight truncate">
+            <h1 className="font-display text-[22px] sm:text-[24px] font-semibold tracking-[-0.025em] text-[var(--qb-text)] leading-tight">
               {summary?.facility.name || pt('Facility Operations')}
             </h1>
             {summary && <PartnershipStateBadge status={summary.facility.partnership_status} />}

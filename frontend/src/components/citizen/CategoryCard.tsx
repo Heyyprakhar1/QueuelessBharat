@@ -23,7 +23,7 @@ export const CategoryCard: React.FC<CategoryCardProps> = ({
   return (
     <Link
       to={to}
-      className="group flex flex-col gap-2.5 p-3.5 sm:px-3 sm:py-3.5 min-h-[84px] sm:min-h-[88px] rounded-xl bg-[var(--qb-surface)] sm:bg-transparent border border-[var(--qb-border)] sm:border-transparent hover:bg-[var(--qb-surface)] hover:border-[var(--qb-border)] hover:shadow-[0_4px_16px_rgba(16,20,23,0.06)] dark:hover:shadow-[0_6px_18px_rgba(0,0,0,0.35)] transition-[background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+      className="group flex flex-col gap-2.5 p-3.5 sm:p-4 min-h-[88px] sm:min-h-[96px] rounded-xl bg-[var(--qb-surface)] border border-[var(--qb-border)] hover:border-[var(--qb-accent)]/55 hover:shadow-[var(--qb-shadow-card)] transition-[background-color,border-color,box-shadow] duration-[var(--qb-motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
     >
       <div className="inline-flex items-center gap-2 text-[var(--qb-text-secondary)] group-hover:text-[var(--qb-accent)] transition-colors">
         {icon}

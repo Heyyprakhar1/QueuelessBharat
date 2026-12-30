@@ -77,15 +77,15 @@ export const CitizenHomePage: React.FC = () => {
     <div>
       {/* Calm availability strip */}
       <div className="bg-[var(--qb-surface-subtle)] border-b border-[var(--qb-border)]">
-        <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--qb-text-secondary)]">
-          <span className="inline-flex items-center gap-2">
-            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#B87B18] dark:bg-[#F5D58E] shrink-0" />
-            <span>{copy.availabilityNote}</span>
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--qb-text-secondary)]">
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#B87B18] dark:bg-[#F4D48C] shrink-0" />
+            <span className="leading-snug">{copy.availabilityNote}</span>
           </span>
           {devSimEnabled && (
             <Link
               to="/simulation"
-              className="inline-flex items-center min-h-[44px] sm:min-h-[32px] px-2 -mr-2 rounded-lg font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+              className="inline-flex items-center min-h-[32px] px-1.5 -mr-1.5 rounded-md font-semibold text-[var(--qb-accent)] hover:underline underline-offset-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             >
               {copy.simLink} &rarr;
             </Link>
@@ -94,7 +94,7 @@ export const CitizenHomePage: React.FC = () => {
       </div>
 
       {/* Hybrid Architectural Hero (Civic Path warm pavilion + Wayfinder typography & search) */}
-      <section className="relative overflow-hidden border-b border-[var(--qb-border)] lg:min-h-[492px] lg:flex lg:items-center">
+      <section className="relative overflow-hidden border-b border-[var(--qb-border)] lg:min-h-[452px] lg:flex lg:items-center">
         <picture aria-hidden="true" className="pointer-events-none select-none absolute inset-0 z-0">
           <source media="(max-width: 767px)" srcSet={heroMobileSrc} />
           <img
@@ -109,22 +109,22 @@ export const CitizenHomePage: React.FC = () => {
         </picture>
         <div aria-hidden="true" className="qb-hero-veil absolute inset-0 z-[1]" />
 
-        <div className="relative z-[2] max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-12 lg:py-14 grid grid-cols-1 lg:grid-cols-[1.22fr_0.78fr] gap-8 lg:gap-12 items-center">
+        <div className="relative z-[2] max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 lg:py-11 grid grid-cols-1 lg:grid-cols-[1.24fr_0.76fr] gap-8 lg:gap-12 items-center">
           <div>
-            <div className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[var(--qb-text-secondary)] mb-3.5">
+            <div className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-[var(--qb-text-secondary)] mb-3">
               <span aria-hidden="true" className="w-5 h-[1.5px] bg-[var(--qb-accent)] inline-block" />
               <span>{copy.eyebrow}</span>
             </div>
 
-            <h1 className="font-display text-[32px] sm:text-[44px] lg:text-[52px] font-medium leading-[1.08] lg:leading-[1.04] lg:tracking-[-0.035em] text-[var(--qb-text)] max-w-[16ch]">
+            <h1 className="font-display text-[30px] sm:text-[42px] lg:text-[48px] font-semibold leading-[1.1] lg:leading-[1.06] lg:tracking-[-0.03em] text-[var(--qb-text)] max-w-[17ch]">
               {copy.title}
             </h1>
 
-            <p className="text-[15px] sm:text-base leading-relaxed text-[var(--qb-text-secondary)] mt-4 mb-6 max-w-[48ch]">
+            <p className="text-[15px] sm:text-base leading-relaxed text-[var(--qb-text-secondary)] mt-3.5 mb-5 max-w-[50ch]">
               {copy.subtitle}
             </p>
 
-            <div className="max-w-[612px]">
+            <div className="max-w-[660px]">
               <SearchShell
                 query={query}
                 onQueryChange={setQuery}
@@ -189,7 +189,7 @@ export const CitizenHomePage: React.FC = () => {
                   estimatedWaitText="—"
                   isSample
                 />
-                <p className="mt-2.5 text-[11.5px] leading-snug text-[var(--qb-text)] bg-[var(--qb-bg)]/92 backdrop-blur-sm border border-[var(--qb-border)] rounded-xl px-3.5 py-2.5 shadow-sm">
+                <p className="mt-2.5 text-xs leading-snug text-[var(--qb-text)] bg-[var(--qb-surface)]/92 backdrop-blur-sm border border-[var(--qb-border)] rounded-xl px-3.5 py-2.5">
                   {copy.demoPassCaption}
                 </p>
               </div>
@@ -199,12 +199,12 @@ export const CitizenHomePage: React.FC = () => {
       </section>
 
       {/* Primary Discovery Content: Categories → (Active Token on mobile) → Guide → Pillars */}
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-10">
         <section aria-labelledby="categories-heading" className="sm:pb-6 sm:border-b sm:border-[var(--qb-border)]">
           <div className="flex items-baseline justify-between gap-3 mb-4">
             <h2
               id="categories-heading"
-              className="font-display text-xl font-medium text-[var(--qb-text)]"
+              className="font-display text-xl font-semibold text-[var(--qb-text)]"
             >
               {copy.categoriesHeading}
             </h2>
@@ -215,7 +215,7 @@ export const CitizenHomePage: React.FC = () => {
               {copy.viewAll} &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
             {CATEGORY_LIST.map((cat) => {
               const label = copy.categoryItems[cat.key as keyof typeof copy.categoryItems]
               return (

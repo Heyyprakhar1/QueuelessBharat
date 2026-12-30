@@ -5,12 +5,14 @@ import { usePartner } from '../context/PartnerContext'
 import { usePortalText } from '../i18n'
 
 export const PartnerQueuePage: React.FC = () => {
-  const { pt } = usePortalText()
+  const { pt, isHi } = usePortalText()
   const { isUnassigned } = usePartner()
 
   useEffect(() => {
-    document.title = 'Live Queue — Partner Portal — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'लाइव कतार — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Live Queue — Partner Portal — QueuelessBharat'
+  }, [isHi])
 
   if (isUnassigned) {
     return (

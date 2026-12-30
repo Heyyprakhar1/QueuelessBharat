@@ -51,8 +51,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   authError,
   onClearAuthError,
 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const [isStaffRequestMode, setIsStaffRequestMode] = useState<boolean>(false)
+  const [showPassword, setShowPassword] = useState<boolean>(false)
   const [departmentNote, setDepartmentNote] = useState<string>('')
   const [staffRequestSuccess, setStaffRequestSuccess] = useState<string | null>(null)
   const [staffRequestLoading, setStaffRequestLoading] = useState<boolean>(false)
@@ -62,6 +64,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setIsStaffRequestMode(false)
+      setShowPassword(false)
       setStaffRequestSuccess(null)
       setStaffRequestError(null)
       setGoogleAuthError(null)
@@ -146,7 +149,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Navigation Tabs */}
         <div
           role="tablist"
-          aria-label="Authentication methods"
+          aria-label={t('authModal.authNotice')}
           className="flex items-center gap-4 border-b border-[var(--qb-border)]"
         >
           <button
@@ -227,7 +230,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               onClick={clearAllAuthErrors}
-              aria-label="Dismiss alert"
+              aria-label={t('common.close')}
               className="p-1 rounded opacity-70 hover:opacity-100 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -280,7 +283,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     role="alert"
                     className="p-3 rounded-lg bg-[var(--qb-ok-bg)] border border-[var(--qb-ok-line)] text-[var(--qb-ok-ink)] text-xs space-y-0.5"
                   >
-                    <div className="font-semibold">Request Submitted</div>
+                    <div className="font-semibold">{t('common.notice')}</div>
                     <div>{staffRequestSuccess}</div>
                   </div>
                 )}
@@ -305,7 +308,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     value={authFullName}
                     onChange={(e) => setAuthFullName(e.target.value)}
-                    placeholder="e.g. Ramesh Kulkarni"
+                    placeholder={isHi ? 'उदा. रमेश कुलकर्णी' : 'e.g. Ramesh Kulkarni'}
                     className={modalInputCls}
                   />
                 </div>
@@ -430,15 +433,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <label htmlFor="input-login-password" className={modalLabelCls}>
                     {t('authModal.passwordLabel')}
                   </label>
-                  <input
-                    id="input-login-password"
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={modalInputCls}
-                  />
+                  <div className="relative">
+                    <input
+                      id="input-login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={`${modalInputCls} pr-16`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword
+                          ? isHi ? 'पासवर्ड छिपाएँ' : 'Hide password'
+                          : isHi ? 'पासवर्ड दिखाएँ' : 'Show password'
+                      }
+                      className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                    >
+                      {showPassword ? (isHi ? 'छिपाएँ' : 'Hide') : (isHi ? 'दिखाएँ' : 'Show')}
+                    </button>
+                  </div>
                 </div>
 
                 <button
@@ -486,7 +503,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={authFullName}
                 onChange={(e) => setAuthFullName(e.target.value)}
-                placeholder="e.g. Priya Patel"
+                placeholder={isHi ? 'उदा. प्रिया पटेल' : 'e.g. Priya Patel'}
                 className={modalInputCls}
               />
             </div>
@@ -510,16 +527,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <label htmlFor="input-register-password" className={modalLabelCls}>
                 {t('authModal.passwordMinChars')}
               </label>
-              <input
-                id="input-register-password"
-                type="password"
-                required
-                minLength={8}
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="••••••••"
-                className={modalInputCls}
-              />
+              <div className="relative">
+                <input
+                  id="input-register-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className={`${modalInputCls} pr-16`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? isHi ? 'पासवर्ड छिपाएँ' : 'Hide password'
+                      : isHi ? 'पासवर्ड दिखाएँ' : 'Show password'
+                  }
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded text-xs font-medium text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                >
+                  {showPassword ? (isHi ? 'छिपाएँ' : 'Hide') : (isHi ? 'दिखाएँ' : 'Show')}
+                </button>
+              </div>
             </div>
 
             <button

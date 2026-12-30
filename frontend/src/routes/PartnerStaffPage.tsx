@@ -1,6 +1,6 @@
 import type React from 'react'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listUsers } from '../api/auth'
 import {
   createCounterAssignment,
@@ -70,44 +70,103 @@ export const PartnerStaffPage: React.FC = () => {
   const [revokeTarget, setRevokeTarget] = useState<FacilityMembershipItem | null>(null)
   const [revokeNote, setRevokeNote] = useState('')
 
+  const loadSeqRef = useRef(0)
+  const activeFacilityRef = useRef(selectedFacilityId)
+  const abortRef = useRef<AbortController | null>(null)
+  const isHiRef = useRef(isHi)
+
+  useEffect(() => {
+    activeFacilityRef.current = selectedFacilityId
+  }, [selectedFacilityId])
+
+  useEffect(() => {
+    isHiRef.current = isHi
+  }, [isHi])
+
   const loadAll = useCallback(async () => {
-    if (!selectedFacilityId || !canManageFacility) {
+    abortRef.current?.abort()
+    const targetFacilityId = selectedFacilityId
+    if (!targetFacilityId || !canManageFacility) {
+      setMemberships([])
+      setAssignments([])
+      setServices([])
+      setCounters([])
+      setError(null)
       setLoading(false)
       return
     }
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++loadSeqRef.current
     setLoading(true)
     setError(null)
     try {
       const [mRes, aRes, svcList, ctrList] = await Promise.all([
-        fetchFacilityMemberships(selectedFacilityId, includeInactive),
-        fetchCounterAssignments(selectedFacilityId, false),
-        fetchFacilityServices(selectedFacilityId),
-        fetchFacilityCounters(selectedFacilityId),
+        fetchFacilityMemberships(targetFacilityId, includeInactive, controller.signal),
+        fetchCounterAssignments(targetFacilityId, false, controller.signal),
+        fetchFacilityServices(targetFacilityId, controller.signal),
+        fetchFacilityCounters(targetFacilityId, controller.signal),
       ])
+      if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
       setMemberships(mRes.items)
       setAssignments(aRes.items)
       setServices(svcList)
       setCounters(ctrList)
-      setNewServiceId((prev) => prev || svcList[0]?.id || '')
+      setNewServiceId((prev) => (svcList.some((s) => s.id === prev) ? prev : svcList[0]?.id || ''))
 
       if (isPlatformAdmin) {
         try {
           const allUsers = await listUsers()
+          if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
           setPlatformOperators(allUsers.filter((u) => u.is_active && u.role === 'OPERATOR'))
         } catch {
+          if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
           setPlatformOperators([])
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load staff roster')
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        seq !== loadSeqRef.current ||
+        activeFacilityRef.current !== targetFacilityId
+      ) {
+        return
+      }
+      const isHindi = isHiRef.current
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHindi
+            ? 'स्टाफ़ सूची लोड नहीं हो सकी'
+            : 'Unable to load staff roster'
+      )
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [selectedFacilityId, canManageFacility, includeInactive, isPlatformAdmin])
 
   useEffect(() => {
-    document.title = 'Staff — Partner Portal — QueuelessBharat'
+    document.title = isHi
+      ? 'स्टाफ़ — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Staff — Partner Portal — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
+    setMemberships([])
+    setAssignments([])
+    setServices([])
+    setCounters([])
+    setError(null)
+    setNotice(null)
+    setEditMember(null)
+    setRevokeTarget(null)
+    setAddOpen(false)
     void loadAll()
+    return () => {
+      loadSeqRef.current += 1
+      abortRef.current?.abort()
+    }
   }, [loadAll])
 
   const serviceNameMap = useMemo(() => {
@@ -136,8 +195,9 @@ export const PartnerStaffPage: React.FC = () => {
         role="alert"
         className="p-5 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px]"
       >
-        Facility manager or platform administrator permissions are required to manage staff
-        assignments.
+        {isHi
+          ? 'स्टाफ़ असाइनमेंट प्रबंधित करने के लिए केंद्र प्रबंधक या प्लेटफ़ॉर्म प्रशासक की अनुमति आवश्यक है।'
+          : 'Facility manager or platform administrator permissions are required to manage staff assignments.'}
       </div>
     )
   }
@@ -158,11 +218,19 @@ export const PartnerStaffPage: React.FC = () => {
       })
       setAddOpen(false)
       setNewUserId('')
-      setNotice({ msg: 'Staff membership added to facility.', isError: false })
+      setNotice({
+        msg: isHi ? 'केंद्र में स्टाफ़ सदस्यता जोड़ी गई।' : 'Staff membership added to facility.',
+        isError: false,
+      })
       await Promise.all([loadAll(), refreshSummary()])
     } catch (err) {
       setNotice({
-        msg: err instanceof Error ? err.message : 'Unable to add staff membership',
+        msg:
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'स्टाफ़ सदस्यता जोड़ी नहीं जा सकी'
+              : 'Unable to add staff membership',
         isError: true,
       })
     } finally {
@@ -391,11 +459,13 @@ export const PartnerStaffPage: React.FC = () => {
                   if (ca && m.is_active && !m.revoked_at) {
                     menuItems.push({
                       id: 'release',
-                      label: 'Release counter',
+                      label: isHi ? 'काउंटर मुक्त करें' : 'Release counter',
                       description: assignedCounter ? assignedCounter.name : undefined,
                       disabled: isOccupied,
                       disabledReason: isOccupied
-                        ? `Occupied with ${assignedCounter?.active_session?.token_code}. Complete or hand off first.`
+                        ? isHi
+                          ? `टोकन ${assignedCounter?.active_session?.token_code} के साथ व्यस्त है। पहले पूर्ण या हैंड ऑफ़ करें।`
+                          : `Occupied with ${assignedCounter?.active_session?.token_code}. Complete or hand off first.`
                         : undefined,
                       destructive: !isOccupied,
                       onSelect: () => void handleReleaseCounter(m, ca.id),
@@ -404,11 +474,15 @@ export const PartnerStaffPage: React.FC = () => {
                   if (canRevoke) {
                     menuItems.push({
                       id: 'revoke',
-                      label: 'Revoke access',
-                      description: 'Ends facility access and releases unassigned counter.',
+                      label: isHi ? 'पहुँच रद्द करें' : 'Revoke access',
+                      description: isHi
+                        ? 'केंद्र की पहुँच समाप्त करता है और खाली काउंटर मुक्त करता है।'
+                        : 'Ends facility access and releases unassigned counter.',
                       disabled: isOccupied,
                       disabledReason: isOccupied
-                        ? `Counter occupied with ${assignedCounter?.active_session?.token_code}. Hand off or complete first.`
+                        ? isHi
+                          ? `काउंटर टोकन ${assignedCounter?.active_session?.token_code} के साथ व्यस्त है। पहले हैंड ऑफ़ या पूर्ण करें।`
+                          : `Counter occupied with ${assignedCounter?.active_session?.token_code}. Hand off or complete first.`
                         : undefined,
                       destructive: !isOccupied,
                       onSelect: () => {
@@ -469,7 +543,7 @@ export const PartnerStaffPage: React.FC = () => {
                             )}
                           </div>
                         ) : (
-                          <span className="text-[var(--qb-text-muted)]">Unassigned</span>
+                          <span className="text-[var(--qb-text-muted)]">{pt('Unassigned')}</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -486,12 +560,16 @@ export const PartnerStaffPage: React.FC = () => {
                                 }}
                                 className={partnerBtnSm}
                               >
-                                Manage
+                                {pt('Manage')}
                               </button>
                             )}
                             {menuItems.length > 0 && (
                               <ActionMenu
-                                ariaLabel={`More actions for ${m.user_full_name}`}
+                                ariaLabel={
+                                  isHi
+                                    ? `${m.user_full_name} के लिए अधिक कार्रवाइयाँ`
+                                    : `More actions for ${m.user_full_name}`
+                                }
                                 disabled={isBusy}
                                 items={menuItems}
                               />
@@ -519,18 +597,19 @@ export const PartnerStaffPage: React.FC = () => {
       >
         <form onSubmit={(e) => void handleAddMember(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
           <h3 id="add-staff-modal-title" className="text-[15px] font-semibold">
-            Add staff membership
+            {isHi ? 'स्टाफ़ सदस्यता जोड़ें' : 'Add staff membership'}
           </h3>
           {availableUsersToAdd.length === 0 ? (
             <p className="text-[12.5px] text-[var(--qb-warn-ink)] p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)]">
-              All active operator accounts already have memberships in this facility. Provision a
-              new staff account in Control Center &rarr; Staff first.
+              {isHi
+                ? 'सभी सक्रिय ऑपरेटर खातों के पास इस केंद्र की सदस्यता पहले से है। पहले कंट्रोल सेंटर → स्टाफ़ में नया स्टाफ़ खाता बनाएँ।'
+                : 'All active operator accounts already have memberships in this facility. Provision a new staff account in Control Center → Staff first.'}
             </p>
           ) : (
             <>
               <div className="space-y-1">
                 <label htmlFor="add-member-user" className="block text-xs font-semibold">
-                  Active staff account *
+                  {isHi ? 'सक्रिय स्टाफ़ खाता *' : 'Active staff account *'}
                 </label>
                 <select
                   id="add-member-user"
@@ -538,7 +617,9 @@ export const PartnerStaffPage: React.FC = () => {
                   onChange={(e) => setNewUserId(e.target.value)}
                   className={`${partnerSelect} w-full h-[38px]`}
                 >
-                  <option value="">-- Select staff account --</option>
+                  <option value="">
+                    {isHi ? '-- स्टाफ़ खाता चुनें --' : '-- Select staff account --'}
+                  </option>
                   {availableUsersToAdd.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name || u.email} ({u.email})
@@ -548,7 +629,7 @@ export const PartnerStaffPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="add-member-role" className="block text-xs font-semibold">
-                  Facility role *
+                  {isHi ? 'केंद्र भूमिका *' : 'Facility role *'}
                 </label>
                 <select
                   id="add-member-role"
@@ -556,14 +637,14 @@ export const PartnerStaffPage: React.FC = () => {
                   onChange={(e) => setNewRole(e.target.value as FacilityRole)}
                   className={`${partnerSelect} w-full h-[38px]`}
                 >
-                  <option value="OPERATOR">Operator</option>
-                  <option value="FACILITY_MANAGER">Facility Manager</option>
+                  <option value="OPERATOR">{pt('Operator')}</option>
+                  <option value="FACILITY_MANAGER">{pt('Facility Manager')}</option>
                 </select>
               </div>
               {newRole === 'OPERATOR' && (
                 <div className="space-y-1">
                   <label htmlFor="add-member-service" className="block text-xs font-semibold">
-                    Assigned service *
+                    {isHi ? 'निर्धारित सेवा *' : 'Assigned service *'}
                   </label>
                   <select
                     id="add-member-service"
@@ -583,14 +664,14 @@ export const PartnerStaffPage: React.FC = () => {
           )}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setAddOpen(false)} className={partnerBtn}>
-              Cancel
+              {pt('Cancel')}
             </button>
             <button
               type="submit"
               disabled={!newUserId || busyId === 'add'}
               className={partnerBtnPrimary}
             >
-              Add membership
+              {isHi ? 'सदस्यता जोड़ें' : 'Add membership'}
             </button>
           </div>
         </form>
@@ -606,12 +687,14 @@ export const PartnerStaffPage: React.FC = () => {
         {editMember && (
           <form onSubmit={(e) => void handleSaveEdit(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="edit-staff-modal-title" className="text-[15px] font-semibold">
-              Manage assignment — {editMember.user_full_name}
+              {isHi
+                ? `असाइनमेंट प्रबंधित करें — ${editMember.user_full_name}`
+                : `Manage assignment — ${editMember.user_full_name}`}
             </h3>
             {editMember.facility_role === 'OPERATOR' && (
               <div className="space-y-1">
                 <label htmlFor="edit-member-service" className="block text-xs font-semibold">
-                  Assigned service
+                  {isHi ? 'निर्धारित सेवा' : 'Assigned service'}
                 </label>
                 <select
                   id="edit-member-service"
@@ -632,7 +715,7 @@ export const PartnerStaffPage: React.FC = () => {
             )}
             <div className="space-y-1">
               <label htmlFor="edit-member-counter" className="block text-xs font-semibold">
-                Assigned counter
+                {isHi ? 'निर्धारित काउंटर' : 'Assigned counter'}
               </label>
               <select
                 id="edit-member-counter"
@@ -640,7 +723,9 @@ export const PartnerStaffPage: React.FC = () => {
                 onChange={(e) => setAssignCounterId(e.target.value)}
                 className={`${partnerSelect} w-full h-[38px]`}
               >
-                <option value="">-- No counter change --</option>
+                <option value="">
+                  {isHi ? '-- काउंटर में कोई बदलाव नहीं --' : '-- No counter change --'}
+                </option>
                 {counters
                   .filter(
                     (c) =>
@@ -657,16 +742,17 @@ export const PartnerStaffPage: React.FC = () => {
                   })}
               </select>
               <p className="text-[11px] text-[var(--qb-text-muted)]">
-                Counters assigned to another operator or holding active sessions are disabled to
-                prevent displacement.
+                {isHi
+                  ? 'विस्थापन रोकने के लिए अन्य ऑपरेटर को असाइन या सक्रिय सत्र वाले काउंटर अक्षम हैं।'
+                  : 'Counters assigned to another operator or holding active sessions are disabled to prevent displacement.'}
               </p>
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setEditMember(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button type="submit" disabled={busyId === editMember.id} className={partnerBtnPrimary}>
-                Save assignment
+                {isHi ? 'असाइनमेंट सहेजें' : 'Save assignment'}
               </button>
             </div>
           </form>
@@ -683,28 +769,31 @@ export const PartnerStaffPage: React.FC = () => {
         {revokeTarget && (
           <div className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="revoke-staff-modal-title" className="text-[15px] font-semibold">
-              Revoke access for {revokeTarget.user_full_name}?
+              {isHi
+                ? `${revokeTarget.user_full_name} की पहुँच रद्द करें?`
+                : `Revoke access for ${revokeTarget.user_full_name}?`}
             </h3>
             <p className="text-[12.5px] text-[var(--qb-text-muted)]">
-              Access to this facility is revoked immediately and any active counter assignment is
-              released non-destructively.
+              {isHi
+                ? 'इस केंद्र की पहुँच तुरंत रद्द हो जाती है और कोई भी सक्रिय काउंटर असाइनमेंट सुरक्षित रूप से मुक्त कर दिया जाता है।'
+                : 'Access to this facility is revoked immediately and any active counter assignment is released non-destructively.'}
             </p>
             <div className="space-y-1">
               <label htmlFor="revoke-reason-input" className="block text-xs font-semibold">
-                Reason (optional)
+                {pt('Reason (optional)')}
               </label>
               <input
                 id="revoke-reason-input"
                 type="text"
                 value={revokeNote}
                 onChange={(e) => setRevokeNote(e.target.value)}
-                placeholder="e.g. Shift transfer completed"
+                placeholder={isHi ? 'उदा. शिफ्ट ट्रांसफ़र पूरा हुआ' : 'e.g. Shift transfer completed'}
                 className={partnerInput}
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setRevokeTarget(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="button"
@@ -712,7 +801,7 @@ export const PartnerStaffPage: React.FC = () => {
                 onClick={() => void handleConfirmRevoke()}
                 className={partnerBtnDanger}
               >
-                Confirm revoke
+                {isHi ? 'रद्द करने की पुष्टि करें' : 'Confirm revoke'}
               </button>
             </div>
           </div>

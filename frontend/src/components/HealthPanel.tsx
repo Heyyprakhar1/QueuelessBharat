@@ -18,7 +18,8 @@ export const HealthPanel: React.FC<HealthPanelProps> = ({
   lastChecked,
   onCheckHealth,
 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const isHealthy = health?.status === 'ok' && health?.database === 'connected'
 
   return (
@@ -91,14 +92,19 @@ export const HealthPanel: React.FC<HealthPanelProps> = ({
             {t('health.env')}
           </span>
           <div className="text-sm font-semibold text-[#0B2035] dark:text-[#EDF2F6] capitalize">
-            {health?.environment || 'Unknown'}
+            {health?.environment || (isHi ? 'अज्ञात' : 'Unknown')}
           </div>
         </div>
       </div>
 
       {healthError && (
-        <Alert variant="error" title="Connection error">
-          {healthError}. Ensure backend is running.
+        <Alert
+          variant="error"
+          title={isHi ? 'कनेक्शन समस्या' : 'Connection error'}
+        >
+          {isHi
+            ? 'सर्वर से संपर्क नहीं हो पाया। कृपया जाँचें कि बैकएंड सेवा चालू है।'
+            : `${healthError}. Ensure backend is running.`}
         </Alert>
       )}
 

@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { fetchVisitPlan } from '../api/planner'
-import { useLanguage } from '../i18n'
+import {
+  formatLocaleDateTime,
+  localizeEnum,
+  localizeError,
+  localizeEstimateReason,
+  localizePlannerAssumption,
+  localizeSuggestedArrivalText,
+  useLanguage,
+} from '../i18n'
 import type { VisitPlanResponse } from '../types/planner'
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState } from './ui'
 
@@ -17,10 +25,11 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
   facilityName,
   cityName,
 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const [plan, setPlan] = useState<VisitPlanResponse | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
+  const [errorObj, setErrorObj] = useState<unknown>(null)
 
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
     if (!serviceId) return {}
@@ -35,12 +44,12 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
   useEffect(() => {
     if (!serviceId) {
       setPlan(null)
-      setError(null)
+      setErrorObj(null)
       return
     }
     let isMounted = true
     setLoading(true)
-    setError(null)
+    setErrorObj(null)
 
     try {
       const saved = localStorage.getItem(`queless_checklist_${serviceId}`)
@@ -58,7 +67,7 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
       })
       .catch((err) => {
         if (isMounted) {
-          setError(err instanceof Error ? err.message : 'Failed to load visit plan')
+          setErrorObj(err)
           setLoading(false)
         }
       })
@@ -156,19 +165,19 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
             <CardTitle className="text-lg sm:text-xl flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span>{t('planner.title')}</span>
               {serviceName && (
-                <span className="text-sm font-normal text-[#5A6778] dark:text-[#8EA3B8]">
+                <span className="text-sm font-normal text-[var(--qb-text-muted)]">
                   — {serviceName}
                 </span>
               )}
             </CardTitle>
-            <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8]">
+            <p className="text-xs sm:text-sm text-[var(--qb-text-muted)]">
               {t('planner.subtitle')}
             </p>
           </div>
 
           {(facilityName || cityName) && (
-            <div className="text-left sm:text-right text-xs text-[#5A6778] dark:text-[#8EA3B8] shrink-0">
-              <div className="font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+            <div className="text-left sm:text-right text-xs text-[var(--qb-text-muted)] shrink-0">
+              <div className="font-semibold text-[var(--qb-text)]">
                 {facilityName}
               </div>
               <div>{cityName}</div>
@@ -182,21 +191,29 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
           <EmptyState
             compact
             title={t('planner.selectServicePrompt')}
-            description="Deterministic arrival windows and document checklists load when a service counter is selected."
+            description={
+              isHi
+                ? 'सेवा चुनने पर सुझाया गया आगमन समय और दस्तावेज़ सूची दिखेगी।'
+                : 'Arrival windows and document checklists load when a service counter is selected.'
+            }
           />
         )}
 
         {loading && (
           <LoadingState
             title={t('common.loading')}
-            description="Evaluating deterministic queue bounds and document catalog..."
+            description={
+              isHi
+                ? 'कतार की स्थिति और दस्तावेज़ सूची लोड हो रही है...'
+                : 'Evaluating queue wait range and document catalog...'
+            }
           />
         )}
 
-        {error && !loading && (
+        {errorObj !== null && !loading && (
           <Alert variant="error" title={t('common.error')}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span>{error}</span>
+              <span>{localizeError(errorObj, language)}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -204,14 +221,14 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                 onClick={() => {
                   if (serviceId) {
                     setLoading(true)
-                    setError(null)
+                    setErrorObj(null)
                     fetchVisitPlan(serviceId)
                       .then((d) => {
                         setPlan(d)
                         setLoading(false)
                       })
                       .catch((e) => {
-                        setError(e.message)
+                        setErrorObj(e)
                         setLoading(false)
                       })
                   }
@@ -226,9 +243,9 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
         {plan && !loading && (
           <div className="space-y-5">
             {/* Arrival Window */}
-            <div className="rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/50 p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
-                <h4 className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+            <div className="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--qb-border)] pb-3">
+                <h4 className="text-sm sm:text-base font-semibold text-[var(--qb-text)]">
                   {t('planner.arrivalWindowHeading')}
                 </h4>
                 {isArrivalWindowRecommended && plan.arrival_window.confidence && (
@@ -242,28 +259,36 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                     }
                     size="xs"
                   >
-                    {t('planner.confidenceLabel')}: {plan.arrival_window.confidence}
+                    {t('planner.confidenceLabel')}:{' '}
+                    {localizeEnum('confidence', plan.arrival_window.confidence, language)}
                   </Badge>
                 )}
               </div>
 
               {isArrivalWindowRecommended ? (
                 <div className="space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white dark:bg-[#0D1E30] border border-[#B7DFDB] dark:border-[#1C5552]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-[var(--qb-surface)] border border-[var(--qb-ok-line)]">
                     <div>
-                      <div className="text-xs font-medium text-[#087F78] dark:text-[#2BB5AC]">
+                      <div className="text-xs font-medium text-[var(--qb-accent)]">
                         {t('planner.suggestedArrival')}
                       </div>
-                      <div className="text-xl sm:text-2xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] mt-0.5 tabular-nums">
-                        {plan.arrival_window.suggested_arrival_text}
+                      <div className="text-xl sm:text-2xl font-semibold text-[var(--qb-text)] mt-0.5 tabular-nums">
+                        {localizeSuggestedArrivalText(
+                          plan.arrival_window.window_start_minutes,
+                          plan.arrival_window.window_end_minutes,
+                          plan.arrival_window.suggested_arrival_text,
+                          language
+                        )}
                       </div>
-                      <div className="text-xs text-[#5A6778] dark:text-[#8EA3B8] mt-1">
-                        Bounded target window derived from recent counter throughput
+                      <div className="text-xs text-[var(--qb-text-muted)] mt-1">
+                        {isHi
+                          ? 'हाल की काउंटर गति पर आधारित अनुमानित आगमन समय'
+                          : 'Bounded target window derived from recent counter throughput'}
                       </div>
                     </div>
                     {plan.arrival_window.data_freshness_seconds !== null &&
                       plan.arrival_window.data_freshness_seconds !== undefined && (
-                        <div className="text-left sm:text-right text-xs text-[#5A6778] dark:text-[#8EA3B8] tabular-nums shrink-0">
+                        <div className="text-left sm:text-right text-xs text-[var(--qb-text-muted)] tabular-nums shrink-0">
                           {t('planner.telemetryFreshness', {
                             seconds: plan.arrival_window.data_freshness_seconds,
                           })}
@@ -272,21 +297,21 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                   </div>
 
                   {plan.arrival_window.assumptions.length > 0 && (
-                    <details className="group rounded-lg border border-[#D8E0DC] dark:border-[#1E354D] bg-white dark:bg-[#0D1E30] p-3 text-xs">
-                      <summary className="font-medium text-[#344054] dark:text-[#C4D1DE] cursor-pointer select-none flex items-center justify-between gap-2">
+                    <details className="group rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] p-3 text-xs">
+                      <summary className="font-medium text-[var(--qb-text-secondary)] cursor-pointer select-none flex items-center justify-between gap-2">
                         <span className="tabular-nums">
                           {t('planner.assumptionsHeading')} ({plan.arrival_window.assumptions.length})
                         </span>
-                        <span className="text-[11px] text-[#087F78] dark:text-[#2BB5AC] group-open:hidden">
-                          View details &darr;
+                        <span className="text-[11px] text-[var(--qb-accent)] group-open:hidden">
+                          {isHi ? 'विवरण देखें' : 'View details'} &darr;
                         </span>
-                        <span className="text-[11px] text-[#5A6778] hidden group-open:inline">
-                          Hide details &uarr;
+                        <span className="text-[11px] text-[var(--qb-text-muted)] hidden group-open:inline">
+                          {isHi ? 'विवरण छिपाएँ' : 'Hide details'} &uarr;
                         </span>
                       </summary>
-                      <ul className="pt-2.5 mt-2 border-t border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#5A6778] dark:text-[#8EA3B8] space-y-1 list-disc list-inside">
+                      <ul className="pt-2.5 mt-2 border-t border-[var(--qb-border)] text-xs text-[var(--qb-text-muted)] space-y-1 list-disc list-inside">
                         {plan.arrival_window.assumptions.map((asm, idx) => (
-                          <li key={idx}>{asm}</li>
+                          <li key={idx}>{localizePlannerAssumption(asm, language)}</li>
                         ))}
                       </ul>
                     </details>
@@ -294,18 +319,23 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
 
                   <Alert variant="warning">
                     <span className="font-semibold">{t('planner.disclaimerHeading')}: </span>
-                    {plan.arrival_window.disclaimer}
+                    {isHi
+                      ? 'यह अनुमान हाल की काउंटर गति पर आधारित है — यह अपॉइंटमेंट या सेवा की गारंटी नहीं है और वास्तविक प्रतीक्षा समय बदल सकता है।'
+                      : plan.arrival_window.disclaimer}
                   </Alert>
                 </div>
               ) : (
                 <Alert variant="warning" title={t('planner.arrivalWindowHeading')}>
                   <div className="space-y-1">
                     <p className="font-medium">
-                      {plan.arrival_window.reason || t('planner.staleDataNotice')}
+                      {plan.arrival_window.reason
+                        ? localizeEstimateReason(plan.arrival_window.reason, language)
+                        : t('planner.staleDataNotice')}
                     </p>
                     <p className="text-xs opacity-90">
-                      QueuelessBharat strictly reports unavailable states rather than fabricating arrival
-                      precision without validated live telemetry.
+                      {isHi
+                        ? 'ताज़ा लाइव डेटा न होने पर QueuelessBharat अंदाज़े से समय नहीं बताता, बल्कि सीधे अनुपलब्ध दिखाता है।'
+                        : 'QueuelessBharat strictly reports unavailable states rather than fabricating arrival estimates without validated live telemetry.'}
                     </p>
                   </div>
                 </Alert>
@@ -313,11 +343,11 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
             </div>
 
             {/* Document Readiness Checklist */}
-            <div className="rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/50 p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-3">
+            <div className="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--qb-border)] pb-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+                    <h4 className="text-sm sm:text-base font-semibold text-[var(--qb-text)]">
                       {t('planner.checklistHeading')}
                     </h4>
                     {(() => {
@@ -358,10 +388,10 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                     )}
                   </div>
                   {plan.document_checklist.has_verified_checklist && (
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--qb-text-muted)]">
                       <span>
                         {t('planner.verifiedSourceLabel')}:{' '}
-                        <strong className="text-[#344054] dark:text-[#C4D1DE] font-medium">
+                        <strong className="text-[var(--qb-text-secondary)] font-medium">
                           {plan.document_checklist.source_title}
                         </strong>
                       </span>
@@ -369,7 +399,11 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                         <span>
                           &bull;{' '}
                           {t('planner.verificationDateLabel', {
-                            date: plan.document_checklist.verification_date,
+                            date: formatLocaleDateTime(
+                              plan.document_checklist.verification_date,
+                              language,
+                              { dateStyle: 'medium' }
+                            ),
                           })}
                         </span>
                       )}
@@ -380,7 +414,7 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                             href={plan.document_checklist.source_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[#087F78] dark:text-[#2BB5AC] hover:underline font-medium"
+                            className="text-[var(--qb-accent)] hover:underline font-medium"
                           >
                             {t('planner.viewOfficialPortal')} &rarr;
                           </a>
@@ -399,14 +433,18 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
 
               {plan.document_checklist.has_verified_checklist ? (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-lg bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#5A6778] dark:text-[#8EA3B8]">
-                    <strong className="text-[#344054] dark:text-[#C4D1DE]">Notice: </strong>
-                    {plan.document_checklist.disclaimer}
+                  <div className="p-3 rounded-lg bg-[var(--qb-surface)] border border-[var(--qb-border)] text-xs text-[var(--qb-text-muted)]">
+                    <strong className="text-[var(--qb-text-secondary)]">
+                      {t('common.notice')}:{' '}
+                    </strong>
+                    {isHi
+                      ? 'यह सूची केवल आपकी तैयारी के लिए है — इससे सेवा या मंजूरी की गारंटी नहीं मिलती।'
+                      : plan.document_checklist.disclaimer}
                   </div>
 
                   {plan.document_checklist.verification_status === 'PARTIALLY_VERIFIED' && (
                     <Alert variant="warning">
-                      <strong>Advisory: </strong>
+                      <strong>{t('tokenDesk.advisoryHeading')} </strong>
                       {t('planner.partiallyVerifiedNotice')}
                     </Alert>
                   )}
@@ -421,8 +459,8 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                           htmlFor={`doc-check-${item.id}`}
                           className={`p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 select-none ${
                             isChecked
-                              ? 'bg-[#ECFDF3] dark:bg-[#0B2E20]/50 border-[#ABEFC6] dark:border-[#165438]'
-                              : 'bg-white dark:bg-[#0D1E30] border-[#D8E0DC] dark:border-[#1E354D] hover:border-[#087F78]/50'
+                              ? 'bg-[var(--qb-ok-bg)] border-[var(--qb-ok-line)]'
+                              : 'bg-[var(--qb-surface)] border-[var(--qb-border)] hover:border-[var(--qb-accent)]/50'
                           }`}
                         >
                           <input
@@ -430,16 +468,18 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                             id={`doc-check-${item.id}`}
                             checked={isChecked}
                             onChange={() => toggleItem(item.id)}
-                            className="mt-0.5 w-4 h-4 rounded accent-[#087F78] border-[#C9D3CE] focus:ring-[#087F78] cursor-pointer shrink-0"
-                            aria-label={`Mark ${item.name} as ready`}
+                            className="mt-0.5 w-4 h-4 rounded accent-[#087F78] border-[#C9D3CE] focus:ring-[var(--qb-ring)] cursor-pointer shrink-0"
+                            aria-label={
+                              isHi ? `${item.name} को तैयार चिह्नित करें` : `Mark ${item.name} as ready`
+                            }
                           />
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span
                                 className={`text-xs sm:text-sm font-semibold ${
                                   isChecked
-                                    ? 'line-through text-[#5A6778] dark:text-[#8EA3B8]'
-                                    : 'text-[#0B2035] dark:text-[#EDF2F6]'
+                                    ? 'line-through text-[var(--qb-text-muted)]'
+                                    : 'text-[var(--qb-text)]'
                                 }`}
                               >
                                 {item.name}
@@ -461,17 +501,17 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                                 )}
                               </div>
                             </div>
-                            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8] leading-relaxed">
+                            <p className="text-xs text-[var(--qb-text-muted)] leading-relaxed">
                               {item.description}
                             </p>
                             {item.condition_description && (
-                              <p className="text-[11px] text-[#8A5A12] dark:text-[#F0C878] font-medium bg-[#FBF4E6] dark:bg-[#2F230E]/60 px-2.5 py-1 rounded-md border border-[#EAD09B] dark:border-[#5C441A]">
-                                Condition: {item.condition_description}
+                              <p className="text-[11px] text-[var(--qb-warn-ink)] font-medium bg-[var(--qb-warn-bg)] px-2.5 py-1 rounded-md border border-[var(--qb-warn-line)]">
+                                {isHi ? 'शर्त:' : 'Condition:'} {item.condition_description}
                               </p>
                             )}
                             {item.notes && (
-                              <p className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
-                                Note: {item.notes}
+                              <p className="text-[11px] text-[var(--qb-text-muted)]">
+                                {isHi ? 'टिप्पणी:' : 'Note:'} {item.notes}
                               </p>
                             )}
                           </div>
@@ -481,7 +521,12 @@ export const SmartVisitPlanner: React.FC<SmartVisitPlannerProps> = ({
                   </div>
                 </div>
               ) : (
-                <Alert variant="info" title="Official checklist status">
+                <Alert
+                  variant="info"
+                  title={
+                    isHi ? 'आधिकारिक दस्तावेज़ सूची की स्थिति' : 'Official checklist status'
+                  }
+                >
                   <p className="text-xs leading-relaxed">
                     {t('planner.unverifiedChecklistNotice')}
                   </p>

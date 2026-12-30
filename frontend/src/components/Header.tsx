@@ -98,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({ portalLabel }) => {
         {/* Center: Portal Switcher (strictly for Operator / Admin roles) */}
         {(isAdmin || isOperator) && (
           <nav
-            aria-label="Workspace Navigation"
+            aria-label={language === 'hi' ? 'पोर्टल नेविगेशन' : 'Workspace Navigation'}
             className="hidden md:flex items-center bg-[#F1F4F0] dark:bg-[#12273D] p-1 rounded-lg border border-[#D8E0DC] dark:border-[#1E354D] text-xs font-medium"
           >
             <button

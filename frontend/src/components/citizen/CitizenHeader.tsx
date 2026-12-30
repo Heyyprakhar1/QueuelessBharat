@@ -35,15 +35,16 @@ export const CitizenHeader: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--qb-bg)]/92 backdrop-blur-md border-b border-[var(--qb-border)] transition-colors">
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-1.5 sm:gap-4">
         {/* Left: Brand + Desktop Navigation */}
-        <div className="flex items-center gap-5 min-w-0">
+        <div className="flex items-center gap-4 lg:gap-5 min-w-0">
           <Link
             to="/"
-            className="flex items-center gap-2 rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            aria-label="QueuelessBharat"
+            className="flex items-center gap-1.5 sm:gap-2 rounded-lg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
           >
-            <WayfinderMark size={28} />
-            <span className="font-display font-semibold text-[15px] sm:text-[17px] text-[var(--qb-text)] tracking-tight whitespace-nowrap">
+            <WayfinderMark size={26} />
+            <span className="hidden min-[380px]:inline font-display font-semibold text-[14px] min-[420px]:text-[15px] sm:text-[17px] text-[var(--qb-text)] tracking-tight whitespace-nowrap">
               QueuelessBharat
             </span>
           </Link>
@@ -101,7 +102,7 @@ export const CitizenHeader: React.FC = () => {
         </div>
 
         {/* Right: Role switchers (staff only), Language, Theme, Auth */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {(isOperator || isAdmin) && (
             <div className="hidden lg:flex items-center gap-1 pr-1 border-r border-[var(--qb-border)]">
               <button
@@ -118,7 +119,7 @@ export const CitizenHeader: React.FC = () => {
                 onClick={() => navigate('/partner')}
                 className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] hover:text-[var(--qb-text)] cursor-pointer"
               >
-                Partner
+                {language === 'hi' ? 'पार्टनर' : 'Partner'}
               </button>
               {isAdmin && (
                 <button
@@ -127,7 +128,7 @@ export const CitizenHeader: React.FC = () => {
                   onClick={() => navigate('/control')}
                   className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-[var(--qb-text-secondary)] hover:bg-[var(--qb-surface-subtle)] hover:text-[var(--qb-text)] cursor-pointer"
                 >
-                  Control
+                  {language === 'hi' ? 'कंट्रोल' : 'Control'}
                 </button>
               )}
             </div>
@@ -141,7 +142,7 @@ export const CitizenHeader: React.FC = () => {
             value={language}
             onChange={(e) => setLanguage(e.target.value as Language)}
             aria-label={cc.chooseLanguage}
-            className="min-h-9 sm:min-h-9 rounded-lg border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] px-2 py-1 text-xs sm:text-[13px] font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+            className="min-h-9 rounded-lg border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] px-1.5 sm:px-2 py-1 text-xs sm:text-[13px] font-medium text-[var(--qb-text)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
           >
             <option value="en">EN</option>
             <option value="hi">हिं</option>
@@ -167,10 +168,10 @@ export const CitizenHeader: React.FC = () => {
               >
                 {currentUser.full_name?.trim() ||
                   (currentUser.role === 'OPERATOR'
-                    ? 'Operator'
+                    ? language === 'hi' ? 'ऑपरेटर' : 'Operator'
                     : currentUser.role === 'ADMIN'
-                      ? 'Administrator'
-                      : currentUser.email || 'Citizen')}
+                      ? language === 'hi' ? 'प्रशासक' : 'Administrator'
+                      : currentUser.email || (language === 'hi' ? 'नागरिक' : 'Citizen'))}
               </Link>
               <span
                 id="auth-role-badge"
@@ -186,7 +187,7 @@ export const CitizenHeader: React.FC = () => {
                 id="btn-logout"
                 type="button"
                 onClick={() => void handleLogout()}
-                className="min-h-9 px-3 rounded-lg border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-xs font-semibold text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                className="min-h-9 px-2.5 sm:px-3 rounded-lg border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-xs font-semibold text-[var(--qb-text)] hover:bg-[var(--qb-surface-subtle)] cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
               >
                 {cc.signOut}
               </button>
@@ -196,7 +197,7 @@ export const CitizenHeader: React.FC = () => {
               id="btn-open-citizen-access"
               type="button"
               onClick={() => openAuthModal('citizen')}
-              className="min-h-9 px-3 sm:px-3.5 rounded-lg bg-[var(--qb-btn-dark-bg)] text-[var(--qb-btn-dark-ink)] text-xs sm:text-[13px] font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--qb-ring-offset)]"
+              className="min-h-9 px-2.5 sm:px-3.5 rounded-lg bg-[var(--qb-btn-dark-bg)] text-[var(--qb-btn-dark-ink)] text-xs sm:text-[13px] font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--qb-ring-offset)]"
             >
               {cc.signIn}
             </button>

@@ -25,28 +25,28 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    'inline-flex items-center justify-center transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78] dark:focus-visible:ring-[#2BB5AC] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#0D1E30]'
+    'inline-flex items-center justify-center transition-[background-color,border-color,color,transform] duration-[var(--qb-motion-fast)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--qb-ring-offset)]'
 
   const sizeStyles = {
-    xs: 'text-[11px] px-2.5 py-1 rounded-md gap-1 font-medium',
-    sm: 'text-xs px-3 py-1.5 rounded-lg gap-1.5 font-medium',
-    md: 'text-sm px-4 py-2 rounded-lg gap-2 font-semibold',
-    lg: 'text-base px-5 py-2.5 rounded-xl gap-2 font-semibold',
+    xs: 'text-xs px-2.5 py-1 rounded-[7px] gap-1 font-medium',
+    sm: 'text-xs sm:text-[13px] px-3 py-1.5 rounded-[8px] gap-1.5 font-medium',
+    md: 'text-sm px-4 py-2 rounded-[9px] gap-2 font-semibold min-h-[38px]',
+    lg: 'text-[15px] px-5 py-2.5 rounded-[10px] gap-2 font-semibold min-h-[44px]',
   }[size]
 
   const variantStyles = {
     primary:
-      'bg-[#087F78] hover:bg-[#066761] active:bg-[#05524D] text-white border border-transparent shadow-2xs dark:bg-[#0F9A91] dark:hover:bg-[#14B0A6]',
+      'bg-[var(--qb-accent)] hover:bg-[var(--qb-accent-hover)] text-[var(--qb-accent-ink)] border border-transparent shadow-2xs',
     secondary:
-      'bg-[#F1F4F0] hover:bg-[#E5EBE6] active:bg-[#D8E0DC] text-[#0B2035] border border-[#D8E0DC] dark:bg-[#12273D] dark:hover:bg-[#19314A] dark:text-[#EDF2F6] dark:border-[#1E354D]',
+      'bg-[var(--qb-surface-subtle)] hover:bg-[var(--qb-surface-inset)] text-[var(--qb-text)] border border-[var(--qb-border)]',
     outline:
-      'bg-white hover:bg-[#F8FAF7] active:bg-[#F1F4F0] text-[#344054] border border-[#C9D3CE] dark:bg-[#0D1E30] dark:hover:bg-[#12273D] dark:text-[#C4D1DE] dark:border-[#2D4A66]',
+      'bg-[var(--qb-surface)] hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text)] border border-[var(--qb-border-strong)]',
     danger:
-      'bg-[#B42318] hover:bg-[#912018] active:bg-[#7A1B14] text-white border border-transparent shadow-2xs dark:bg-[#D92D20] dark:hover:bg-[#B42318]',
+      'bg-[var(--qb-err-ink)] hover:brightness-95 text-white dark:bg-[#d9584d] dark:text-[#121518] border border-transparent shadow-2xs',
     success:
-      'bg-[#067647] hover:bg-[#05603A] active:bg-[#054F31] text-white border border-transparent shadow-2xs dark:bg-[#079455] dark:hover:bg-[#067647]',
+      'bg-[var(--qb-ok-ink)] hover:brightness-95 text-white dark:bg-[#47c5ad] dark:text-[#071714] border border-transparent shadow-2xs',
     ghost:
-      'bg-transparent hover:bg-[#F1F4F0] active:bg-[#E5EBE6] text-[#344054] hover:text-[#0B2035] dark:text-[#9FB2C5] dark:hover:text-[#EDF2F6] dark:hover:bg-[#12273D]',
+      'bg-transparent hover:bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)] hover:text-[var(--qb-text)] border border-transparent',
   }[variant]
 
   return (

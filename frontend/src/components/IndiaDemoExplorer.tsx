@@ -1,5 +1,10 @@
 import type React from 'react'
-import { useLanguage } from '../i18n'
+import {
+  localizeEnum,
+  localizeEstimateReason,
+  localizeOperationalMessage,
+  useLanguage,
+} from '../i18n'
 import type { Location, OperationalStatus, QueueStatusResponse, Service } from '../types/queue'
 import { Alert, Badge, Button, Card, EmptyState, FieldLabel, LoadingState, Select } from './ui'
 
@@ -66,21 +71,29 @@ function getOperationalBadgeVariant(
   }
 }
 
-function getFacilityStatusBadge(status?: string): {
+function getFacilityStatusBadge(
+  status: string | undefined,
+  lang: 'en' | 'hi'
+): {
   label: string
   variant: 'success' | 'warning' | 'danger' | 'neutral'
 } {
   const normalized = (status || '').trim().toUpperCase()
+  const label = status
+    ? localizeEnum('location_status', status, lang)
+    : lang === 'hi'
+      ? 'स्थिति अपुष्ट'
+      : 'Status unverified'
   if (normalized === 'ACTIVE' || normalized === 'OPEN' || normalized === 'OPERATIONAL') {
-    return { label: status || 'Active', variant: 'success' }
+    return { label, variant: 'success' }
   }
   if (normalized === 'PAUSED' || normalized === 'LIMITED' || normalized === 'MAINTENANCE') {
-    return { label: status || 'Limited', variant: 'warning' }
+    return { label, variant: 'warning' }
   }
   if (normalized === 'CLOSED' || normalized === 'INACTIVE') {
-    return { label: status || 'Inactive', variant: 'danger' }
+    return { label, variant: 'danger' }
   }
-  return { label: status || 'Status unverified', variant: 'neutral' }
+  return { label, variant: 'neutral' }
 }
 
 export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
@@ -102,7 +115,8 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
   facilitiesError = null,
   onRetryFacilities,
 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const selectedFacility = facilities.find((f) => f.id === selectedFacilityId)
   const selectedDemoService = facilityServices.find((s) => s.id === selectedDemoServiceId)
   const otherFacilityServices = facilityServices.filter((s) => s.id !== selectedDemoServiceId)
@@ -111,11 +125,11 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
     cities.length > 0 ? Array.from(new Set([...cities, ...ALL_20_CITIES])) : ALL_20_CITIES
 
   const categoryLabel = selectedFacility?.category
-    ? t(`categories.${selectedFacility.category}`) || selectedFacility.category.replace(/_/g, ' ')
+    ? localizeEnum('category', selectedFacility.category, language)
     : ''
 
   const facilityStatus = selectedFacility
-    ? getFacilityStatusBadge(selectedFacility.status)
+    ? getFacilityStatusBadge(selectedFacility.status, language)
     : null
 
   const osmUrl =
@@ -129,15 +143,15 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
     <section aria-labelledby="service-discovery-heading" className="space-y-5">
       <Card className="space-y-5">
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[var(--qb-border)] pb-4">
           <div className="space-y-1">
             <h2
               id="service-discovery-heading"
-              className="text-xl sm:text-2xl font-semibold tracking-tight text-[#0B2035] dark:text-[#EDF2F6]"
+              className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--qb-text)]"
             >
               {t('discovery.heading')}
             </h2>
-            <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8] max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-[var(--qb-text-muted)] max-w-2xl leading-relaxed">
               {t('discovery.description')}
             </p>
           </div>
@@ -163,7 +177,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
 
         {/* Selector Row: City -> Facility -> Service + aligned Check Queue action */}
         <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-end">
             <div className="min-w-0">
               <FieldLabel htmlFor="city-select" className="truncate">
                 {t('discovery.step1City')}
@@ -185,11 +199,11 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
               <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <label
                   htmlFor="facility-select"
-                  className="text-xs font-medium text-[#344054] dark:text-[#C4D1DE] truncate"
+                  className="text-xs font-medium text-[var(--qb-text-secondary)] truncate"
                 >
                   {t('discovery.step2Facility')}
                 </label>
-                <span className="text-[11px] font-medium text-[#5A6778] dark:text-[#8EA3B8] tabular-nums shrink-0 whitespace-nowrap">
+                <span className="text-[11px] font-medium text-[var(--qb-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
                   {facilitiesLoading
                     ? t('common.loading')
                     : t('discovery.availableCount', { count: facilities.length })}
@@ -221,11 +235,11 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
               <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <label
                   htmlFor="service-select"
-                  className="text-xs font-medium text-[#344054] dark:text-[#C4D1DE] truncate"
+                  className="text-xs font-medium text-[var(--qb-text-secondary)] truncate"
                 >
                   {t('discovery.step3Service')}
                 </label>
-                <span className="text-[11px] font-medium text-[#5A6778] dark:text-[#8EA3B8] tabular-nums shrink-0 whitespace-nowrap">
+                <span className="text-[11px] font-medium text-[var(--qb-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
                   {t('discovery.countersCount', { count: facilityServices.length })}
                 </span>
               </div>
@@ -266,7 +280,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
               disabled={!selectedDemoServiceId || demoQueueLoading}
               className="w-full sm:w-auto whitespace-nowrap"
             >
-              {demoQueueLoading ? t('common.loading') : 'Check Queue'}
+              {demoQueueLoading ? t('common.loading') : isHi ? 'कतार देखें' : 'Check Queue'}
             </Button>
           </div>
         </div>
@@ -276,8 +290,16 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
           <div id="empty-facilities-notice">
             <EmptyState
               compact
-              title={`No registered public facilities in ${selectedCity}`}
-              description="Please select another city jurisdiction (such as Pune) to explore public offices, queue estimates, and document checklists."
+              title={
+                isHi
+                  ? `${selectedCity} में अभी कोई पंजीकृत सेवा केंद्र नहीं है`
+                  : `No registered public facilities in ${selectedCity}`
+              }
+              description={
+                isHi
+                  ? 'अन्य शहर (जैसे पुणे) चुनकर सेवा केंद्र, प्रतीक्षा अनुमान और दस्तावेज़ सूची देखें।'
+                  : 'Please select another city jurisdiction (such as Pune) to explore public offices, queue estimates, and document checklists.'
+              }
             />
           </div>
         )}
@@ -286,12 +308,12 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
         {selectedFacility && (
           <div
             id="facility-spatial-card"
-            className="rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] bg-[#F8FAF7] dark:bg-[#12273D]/60 p-4 space-y-3"
+            className="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-subtle)] p-4 space-y-3"
           >
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="space-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+                  <h3 className="text-sm sm:text-base font-semibold text-[var(--qb-text)]">
                     {selectedFacility.name}
                   </h3>
                   {categoryLabel && (
@@ -309,7 +331,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-start gap-1.5 text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+                <div className="flex items-start gap-1.5 text-xs text-[var(--qb-text-muted)]">
                   <svg
                     className="w-3.5 h-3.5 mt-0.5 shrink-0"
                     fill="none"
@@ -335,7 +357,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {selectedFacility.latitude && selectedFacility.longitude && (
-                  <span className="text-[#344054] dark:text-[#C4D1DE] font-mono text-[11px] bg-white dark:bg-[#0D1E30] border border-[#D8E0DC] dark:border-[#1E354D] px-2.5 py-1 rounded-lg tabular-nums">
+                  <span className="text-[var(--qb-text-secondary)] font-mono text-[11px] bg-[var(--qb-surface)] border border-[var(--qb-border)] px-2.5 py-1 rounded-lg tabular-nums">
                     {selectedFacility.latitude.toFixed(4)}&deg; N,{' '}
                     {selectedFacility.longitude.toFixed(4)}&deg; E
                   </span>
@@ -345,8 +367,10 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                     href={osmUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#087F78] dark:text-[#2BB5AC] hover:underline underline-offset-2 bg-white dark:bg-[#0D1E30] border border-[#B7DFDB] dark:border-[#1C5552] px-2.5 py-1 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
-                    title="Open coordinates in OpenStreetMap"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--qb-accent)] hover:underline underline-offset-2 bg-[var(--qb-surface)] border border-[var(--qb-ok-line)] px-2.5 py-1 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
+                    title={
+                      isHi ? 'OpenStreetMap में स्थान खोलें' : 'Open coordinates in OpenStreetMap'
+                    }
                   >
                     <span>{t('discovery.viewMap')}</span>
                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -358,8 +382,8 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
             </div>
 
             {otherFacilityServices.length > 0 && (
-              <div className="pt-3 border-t border-[#D8E0DC] dark:border-[#1E354D] space-y-2">
-                <div className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+              <div className="pt-3 border-t border-[var(--qb-border)] space-y-2">
+                <div className="text-xs font-medium text-[var(--qb-text-muted)]">
                   {t('discovery.otherDesks', { count: otherFacilityServices.length })}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -368,7 +392,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                       key={otherSvc.id}
                       type="button"
                       onClick={() => onSelectDemoService(otherSvc.id)}
-                      className="text-xs bg-white dark:bg-[#0D1E30] hover:bg-[#E6F4F2] dark:hover:bg-[#0D3333] text-[#344054] dark:text-[#C4D1DE] hover:text-[#087F78] dark:hover:text-[#7CE0D9] border border-[#D8E0DC] dark:border-[#1E354D] hover:border-[#B7DFDB] dark:hover:border-[#1C5552] px-2.5 py-1 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087F78]"
+                      className="text-xs bg-[var(--qb-surface)] hover:bg-[var(--qb-accent-soft)] text-[var(--qb-text-secondary)] hover:text-[var(--qb-accent)] border border-[var(--qb-border)] hover:border-[var(--qb-ok-line)] px-2.5 py-1 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--qb-ring)]"
                     >
                       {otherSvc.name} &rarr;
                     </button>
@@ -396,7 +420,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
       ) : demoQueueStatus && selectedDemoService ? (
         <Card id="demo-wait-projection" className="space-y-5">
           {/* Header & Operational Status */}
-          <div className="flex flex-col gap-2 border-b border-[#D8E0DC] dark:border-[#1E354D] pb-4">
+          <div className="flex flex-col gap-2 border-b border-[var(--qb-border)] pb-4">
             <div className="flex flex-wrap items-center gap-2">
               {demoQueueStatus.estimated_wait.is_available ? (
                 <Badge variant="success" size="xs" dot>
@@ -413,78 +437,105 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                   variant={getOperationalBadgeVariant(operationalStatus)}
                   size="xs"
                 >
-                  {operationalStatus.status.replace(/_/g, ' ')}
+                  {localizeEnum('operational_status', operationalStatus.status, language)}
                 </Badge>
               )}
             </div>
 
-            <h3 className="text-lg sm:text-xl font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+            <h3 className="text-lg sm:text-xl font-semibold text-[var(--qb-text)]">
               {selectedDemoService.name}
             </h3>
             {selectedDemoService.description && (
-              <p className="text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8]">
+              <p className="text-xs sm:text-sm text-[var(--qb-text-muted)]">
                 {selectedDemoService.description}
               </p>
             )}
             {operationalStatus?.message && (
-              <p className="text-xs text-[#344054] dark:text-[#C4D1DE] bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] rounded-lg px-3 py-2 mt-1">
-                {operationalStatus.message}
+              <p className="text-xs text-[var(--qb-text-secondary)] bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] rounded-lg px-3 py-2 mt-1">
+                {localizeOperationalMessage(
+                  {
+                    status: operationalStatus.status,
+                    peopleAhead: demoQueueStatus.people_ahead,
+                    openCounters:
+                      operationalStatus.open_counters ?? demoQueueStatus.active_counters,
+                    occupiedCounters: operationalStatus.occupied_counters,
+                    availableCounters: operationalStatus.available_counters,
+                    counterCapacityVerified: operationalStatus.counter_capacity_verified,
+                    rawMessage: operationalStatus.message,
+                  },
+                  language
+                )}
               </p>
             )}
           </div>
 
           {/* Core Metrics Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] flex flex-col justify-between gap-1.5">
-              <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+            <div className="bg-[var(--qb-surface-subtle)] p-4 rounded-xl border border-[var(--qb-border)] flex flex-col justify-between gap-1.5">
+              <span className="text-xs font-medium text-[var(--qb-text-muted)]">
                 {t('queue.peopleAheadLabel')}
               </span>
               <div
                 id="demo-people-ahead"
-                className="text-3xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] tracking-tight tabular-nums"
+                className="text-3xl font-semibold text-[var(--qb-text)] tracking-tight tabular-nums"
               >
                 {demoQueueStatus.people_ahead}
               </div>
-              <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+              <span className="text-xs text-[var(--qb-text-muted)]">
                 {t('queue.waitingParticipants')}
               </span>
             </div>
 
-            <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] flex flex-col justify-between gap-1.5">
-              <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+            <div className="bg-[var(--qb-surface-subtle)] p-4 rounded-xl border border-[var(--qb-border)] flex flex-col justify-between gap-1.5">
+              <span className="text-xs font-medium text-[var(--qb-text-muted)]">
                 {t('queue.activeCountersLabel')}
               </span>
               <div
                 id="demo-active-counters"
                 className={`text-3xl font-semibold tracking-tight tabular-nums ${
                   demoQueueStatus.active_counters > 0
-                    ? 'text-[#087F78] dark:text-[#2BB5AC]'
-                    : 'text-[#667085] dark:text-[#5C738A]'
+                    ? 'text-[var(--qb-accent)]'
+                    : 'text-[var(--qb-text-muted)]'
                 }`}
               >
                 {demoQueueStatus.active_counters}
               </div>
-              <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
-                {t('queue.servingDesksActive')}
+              <span className="text-xs text-[var(--qb-text-muted)]">
+                {isHi
+                  ? 'सक्रिय (खोले गए) काउंटर — स्टाफ़-युक्त काउंटरों से भिन्न हो सकते हैं'
+                  : 'Configured active desks (distinct from staffed desks)'}
               </span>
             </div>
 
-            <div className="bg-[#F8FAF7] dark:bg-[#12273D]/60 p-4 rounded-xl border border-[#D8E0DC] dark:border-[#1E354D] flex flex-col justify-between gap-1.5">
-              <span className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+            <div className="bg-[var(--qb-surface-subtle)] p-4 rounded-xl border border-[var(--qb-border)] flex flex-col justify-between gap-1.5">
+              <span className="text-xs font-medium text-[var(--qb-text-muted)]">
                 {t('queue.deterministicProjection')}
               </span>
 
               <div>
                 {demoQueueStatus.estimated_wait?.is_available ? (
-                  <div className="space-y-1">
-                    <div className="text-2xl sm:text-3xl font-semibold text-[#0B2035] dark:text-[#EDF2F6] tracking-tight tabular-nums">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {demoQueueStatus.is_simulated && (
+                        <Badge variant="warning" size="xs">
+                          {isHi ? 'सिमुलेटेड अनुमान' : 'Simulated estimate'}
+                        </Badge>
+                      )}
+                      {demoQueueStatus.estimated_wait.freshness_seconds != null &&
+                        demoQueueStatus.estimated_wait.freshness_seconds > 1800 && (
+                          <Badge variant="warning" size="xs">
+                            {isHi ? 'पुराना / ऐतिहासिक डेटा' : 'Stale / historical'}
+                          </Badge>
+                        )}
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-semibold text-[var(--qb-text)] tracking-tight tabular-nums">
                       {demoQueueStatus.estimated_wait.lower_minutes}&ndash;
                       {demoQueueStatus.estimated_wait.upper_minutes}{' '}
-                      <span className="text-sm font-medium text-[#5A6778] dark:text-[#8EA3B8]">
+                      <span className="text-sm font-medium text-[var(--qb-text-muted)]">
                         {t('queue.minutes')}
                       </span>
                     </div>
-                    <div className="text-xs text-[#5A6778] dark:text-[#8EA3B8] flex flex-wrap items-center gap-1.5 tabular-nums">
+                    <div className="text-xs text-[var(--qb-text-muted)] flex flex-wrap items-center gap-1.5 tabular-nums">
                       <span>
                         {t('queue.expected', {
                           mins: demoQueueStatus.estimated_wait.expected_minutes ?? 0,
@@ -502,33 +553,42 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                           size="xs"
                         >
                           {t('queue.confidence', {
-                            level:
-                              demoQueueStatus.estimated_wait.confidence === 'HIGH'
-                                ? t('queue.confidenceHigh')
-                                : demoQueueStatus.estimated_wait.confidence === 'MEDIUM'
-                                  ? t('queue.confidenceMedium')
-                                  : t('queue.confidenceLow'),
+                            level: localizeEnum(
+                              'confidence',
+                              demoQueueStatus.estimated_wait.confidence,
+                              language
+                            ),
                           })}
                         </Badge>
                       )}
                     </div>
+                    {demoQueueStatus.estimated_wait.freshness_seconds != null &&
+                      demoQueueStatus.estimated_wait.freshness_seconds > 1800 && (
+                        <p className="text-[11px] leading-snug text-[var(--qb-warn-ink)]">
+                          {isHi
+                            ? 'नवीनतम डेटा 30 मिनट से पुराना है। यह केवल पिछला ऐतिहासिक अनुमान है; इसलिए स्मार्ट विज़िट प्लानर आगमन सुझाव नहीं दिखा रहा।'
+                            : 'Latest session telemetry is over 30 minutes old. This reflects historical throughput only, so Smart Visit Planner pauses arrival recommendations.'}
+                        </p>
+                      )}
                   </div>
                 ) : (
                   <div id="demo-unavailable-msg" className="space-y-1 py-0.5">
-                    <div className="text-sm font-semibold text-[#8A5A12] dark:text-[#F0C878]">
+                    <div className="text-sm font-semibold text-[var(--qb-warn-ink)]">
                       {t('queue.estimateUnavailable')}
                     </div>
-                    <p className="text-xs text-[#6B4610] dark:text-[#F0C878]/90">
-                      {demoQueueStatus.estimated_wait?.reason || t('queue.zeroFabricationSubtitle')}
+                    <p className="text-xs text-[var(--qb-warn-ink)]">
+                      {demoQueueStatus.estimated_wait?.reason
+                        ? localizeEstimateReason(demoQueueStatus.estimated_wait.reason, language)
+                        : t('queue.zeroFabricationSubtitle')}
                     </p>
-                    <p className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+                    <p className="text-[11px] text-[var(--qb-text-muted)]">
                       {t('queue.policyNote')}
                     </p>
                   </div>
                 )}
               </div>
 
-              <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
+              <span className="text-[11px] text-[var(--qb-text-muted)]">
                 {demoQueueStatus.estimated_wait?.is_available
                   ? t('queue.mathRangeSubtitle')
                   : t('queue.zeroFabricationSubtitle')}
@@ -538,24 +598,24 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
 
           {/* Mathematical Signals */}
           {demoQueueStatus.estimated_wait?.is_available && (
-            <details className="group p-3.5 rounded-xl bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] text-xs text-[#344054] dark:text-[#C4D1DE]">
-              <summary className="font-medium text-[#0B2035] dark:text-[#EDF2F6] flex items-center justify-between cursor-pointer select-none">
+            <details className="group p-3.5 rounded-xl bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] text-xs text-[var(--qb-text-secondary)]">
+              <summary className="font-medium text-[var(--qb-text)] flex items-center justify-between cursor-pointer select-none">
                 <span className="tabular-nums">
                   {t('queue.sampleBaseline', {
                     count: demoQueueStatus.estimated_wait.sample_size ?? 0,
                   })}
                 </span>
-                <span className="text-[11px] text-[#087F78] dark:text-[#2BB5AC] group-open:hidden">
-                  View details &darr;
+                <span className="text-[11px] text-[var(--qb-accent)] group-open:hidden">
+                  {isHi ? 'विवरण देखें' : 'View details'} &darr;
                 </span>
-                <span className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8] hidden group-open:inline">
-                  Hide details &uarr;
+                <span className="text-[11px] text-[var(--qb-text-muted)] hidden group-open:inline">
+                  {isHi ? 'विवरण छिपाएँ' : 'Hide details'} &uarr;
                 </span>
               </summary>
-              <div className="pt-2.5 mt-2.5 border-t border-[#D8E0DC] dark:border-[#1E354D] space-y-1 tabular-nums">
+              <div className="pt-2.5 mt-2.5 border-t border-[var(--qb-border)] space-y-1 tabular-nums">
                 {typeof demoQueueStatus.estimated_wait.supporting_signals?.service_rate_per_hour ===
                   'number' && (
-                  <div className="text-[#5A6778] dark:text-[#8EA3B8]">
+                  <div className="text-[var(--qb-text-muted)]">
                     {t('queue.counterThroughput', {
                       rate: (
                         demoQueueStatus.estimated_wait.supporting_signals
@@ -566,9 +626,11 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
                 )}
                 {typeof demoQueueStatus.estimated_wait.supporting_signals?.simulation_notice ===
                   'string' && (
-                  <div className="text-[11px] text-[#8A5A12] dark:text-[#F0C878] font-medium">
+                  <div className="text-[11px] text-[var(--qb-warn-ink)] font-medium">
                     {t('queue.notice')}{' '}
-                    {String(demoQueueStatus.estimated_wait.supporting_signals.simulation_notice)}
+                    {isHi
+                      ? 'यह केवल परीक्षण के लिए सिमुलेटेड डेटा है — वास्तविक केंद्र की लाइव स्थिति नहीं है।'
+                      : String(demoQueueStatus.estimated_wait.supporting_signals.simulation_notice)}
                   </div>
                 )}
               </div>
@@ -576,8 +638,8 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
           )}
 
           {/* Primary Actions */}
-          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#D8E0DC] dark:border-[#1E354D]">
-            <span className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--qb-border)]">
+            <span className="text-xs text-[var(--qb-text-muted)]">
               {t('queue.readyToTakeSpot')}
             </span>
             <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
@@ -612,14 +674,16 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
       ) : selectedDemoService ? (
         <Card className="text-center space-y-4">
           <div className="max-w-md mx-auto space-y-1">
-            <h3 className="text-lg font-semibold text-[#0B2035] dark:text-[#EDF2F6]">
+            <h3 className="text-lg font-semibold text-[var(--qb-text)]">
               {selectedDemoService.name}
             </h3>
-            <p className="text-xs text-[#5A6778] dark:text-[#8EA3B8]">
+            <p className="text-xs text-[var(--qb-text-muted)]">
               {selectedFacility?.name} &bull; {selectedCity}
             </p>
-            <p className="text-xs text-[#344054] dark:text-[#C4D1DE] pt-1">
-              Check current queue status or review the document checklist for this counter.
+            <p className="text-xs text-[var(--qb-text-secondary)] pt-1">
+              {isHi
+                ? 'इस काउंटर की वर्तमान कतार स्थिति देखें या आवश्यक दस्तावेज़ सूची जाँचें।'
+                : 'Check current queue status or review the document checklist for this counter.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -629,7 +693,7 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
               size="sm"
               onClick={() => onCheckQueue?.()}
             >
-              Check Queue Status
+              {isHi ? 'कतार की स्थिति देखें' : 'Check Queue Status'}
             </Button>
             <Button
               id="btn-plan-visit"
@@ -651,7 +715,11 @@ export const IndiaDemoExplorer: React.FC<IndiaDemoExplorerProps> = ({
           <EmptyState
             compact
             title={t('discovery.emptyPrompt')}
-            description="Select a city, facility, and service counter above to view wait projections."
+            description={
+              isHi
+                ? 'अनुमानित प्रतीक्षा समय देखने के लिए ऊपर से शहर, केंद्र और सेवा चुनें।'
+                : 'Select a city, facility, and service counter above to view wait projections.'
+            }
           />
         </Card>
       )}

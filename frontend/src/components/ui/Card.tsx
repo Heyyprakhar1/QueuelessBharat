@@ -18,23 +18,23 @@ export const Card: React.FC<CardProps> = ({
 }) => {
   const variantStyles = {
     elevated:
-      'bg-white border border-[#D8E0DC] shadow-2xs dark:bg-[#0D1E30] dark:border-[#1E354D]',
-    flat: 'bg-white border border-[#D8E0DC] dark:bg-[#0D1E30] dark:border-[#1E354D]',
-    outline: 'bg-transparent border border-[#C9D3CE] dark:border-[#2D4A66]',
+      'bg-[var(--qb-surface)] border border-[var(--qb-border)] shadow-[var(--qb-shadow-card)]',
+    flat: 'bg-[var(--qb-surface)] border border-[var(--qb-border)]',
+    outline: 'bg-transparent border border-[var(--qb-border-strong)]',
     subtle:
-      'bg-[#F1F4F0] border border-[#E7ECE9] dark:bg-[#12273D] dark:border-[#1E354D]',
+      'bg-[var(--qb-surface-subtle)] border border-[var(--qb-border-subtle)]',
   }[variant]
 
   const paddingStyles = {
     none: 'p-0',
     sm: 'p-4',
     md: 'p-5 sm:p-6',
-    lg: 'p-6 sm:p-8',
+    lg: 'p-6 sm:p-7',
   }[padding]
 
   const interactiveStyles = interactive
-    ? 'cursor-pointer hover:border-[#087F78] dark:hover:border-[#2BB5AC] transition-colors duration-150'
-    : 'transition-colors duration-150'
+    ? 'cursor-pointer hover:border-[var(--qb-accent)] transition-colors duration-[var(--qb-motion-fast)]'
+    : 'transition-colors duration-[var(--qb-motion-fast)]'
 
   return (
     <div
@@ -52,7 +52,7 @@ export const CardHeader: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   ...props
 }) => (
   <div
-    className={`space-y-1 pb-4 border-b border-[#E7ECE9] dark:border-[#1E354D] ${className}`}
+    className={`space-y-1 pb-4 border-b border-[var(--qb-border)] ${className}`}
     {...props}
   >
     {children}
@@ -65,7 +65,7 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement>> = ({
   ...props
 }) => (
   <h3
-    className={`text-base sm:text-lg font-semibold text-[#0B2035] dark:text-[#EDF2F6] tracking-tight ${className}`}
+    className={`text-base sm:text-[17px] font-semibold text-[var(--qb-text)] tracking-tight ${className}`}
     {...props}
   >
     {children}
@@ -78,7 +78,7 @@ export const CardDescription: React.FC<React.HTMLAttributes<HTMLParagraphElement
   ...props
 }) => (
   <p
-    className={`text-xs sm:text-sm text-[#5A6778] dark:text-[#8EA3B8] ${className}`}
+    className={`text-[13px] sm:text-sm text-[var(--qb-text-secondary)] leading-relaxed ${className}`}
     {...props}
   >
     {children}
@@ -101,7 +101,7 @@ export const CardFooter: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   ...props
 }) => (
   <div
-    className={`pt-4 mt-4 border-t border-[#E7ECE9] dark:border-[#1E354D] flex items-center justify-between gap-3 ${className}`}
+    className={`pt-4 mt-4 border-t border-[var(--qb-border)] flex items-center justify-between gap-3 ${className}`}
     {...props}
   >
     {children}

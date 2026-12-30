@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type React from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ApiError } from '../api/client'
 import {
   fetchDirectoryCities,
   fetchDirectoryFacilities,
@@ -15,7 +14,7 @@ import {
   LoadingSkeleton,
   SearchShell,
 } from '../components/citizen'
-import { CITIZEN_COPY, useLanguage } from '../i18n'
+import { CITIZEN_COPY, localizeError, useLanguage } from '../i18n'
 import type {
   DirectoryCitySummary,
   DirectoryFacilityPublic,
@@ -48,7 +47,7 @@ export const CitizenDiscoverPage: React.FC = () => {
   const [items, setItems] = useState<DirectoryFacilityPublic[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [errorObj, setErrorObj] = useState<unknown>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
 
   useEffect(() => {
@@ -85,7 +84,7 @@ export const CitizenDiscoverPage: React.FC = () => {
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setError(null)
+    setErrorObj(null)
 
     fetchDirectoryFacilities(
       {
@@ -108,11 +107,7 @@ export const CitizenDiscoverPage: React.FC = () => {
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
-        if (err instanceof ApiError && err.status === 429) {
-          setError(copy.rateLimitDesc)
-        } else {
-          setError(copy.errorDesc)
-        }
+        setErrorObj(err)
         setItems([])
         setTotal(0)
         setLoading(false)
@@ -129,9 +124,10 @@ export const CitizenDiscoverPage: React.FC = () => {
     urlOffset,
     includeSimulated,
     reloadNonce,
-    copy.errorDesc,
-    copy.rateLimitDesc,
   ])
+
+  const errorMessage =
+    errorObj === null || errorObj === undefined ? null : localizeError(errorObj, language)
 
   const hasActiveFilters = Boolean(
     urlQuery || urlCity || urlCategory || urlOwnership || urlVerification || urlPartnership
@@ -160,7 +156,7 @@ export const CitizenDiscoverPage: React.FC = () => {
             {copy.subtitle}
           </p>
         </div>
-        {!loading && !error && (
+        {!loading && !errorMessage && (
           <span className="text-xs sm:text-[13px] font-medium text-[var(--qb-text-muted)] tabular-nums">
             {language === 'en'
               ? `${total} ${total === 1 ? 'listing' : 'listings'}`
@@ -218,10 +214,10 @@ export const CitizenDiscoverPage: React.FC = () => {
       <div className="border-t border-[var(--qb-border)]">
         {loading ? (
           <LoadingSkeleton label={copy.loadingTitle} rows={4} />
-        ) : error ? (
+        ) : errorMessage ? (
           <ErrorState
             title={copy.errorTitle}
-            description={error}
+            description={errorMessage}
             retryLabel={copy.retryBtn}
             onRetry={() => setReloadNonce((n) => n + 1)}
           />
@@ -255,9 +251,9 @@ export const CitizenDiscoverPage: React.FC = () => {
         )}
       </div>
 
-      {!loading && !error && total > 0 && (
+      {!loading && !errorMessage && total > 0 && (
         <nav
-          aria-label="Pagination"
+          aria-label={language === 'hi' ? 'पृष्ठ संख्या' : 'Pagination'}
           className="flex items-center justify-between gap-3 pt-2 text-xs sm:text-[13px] text-[var(--qb-text-muted)]"
         >
           <span className="tabular-nums">

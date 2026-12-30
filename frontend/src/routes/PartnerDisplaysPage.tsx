@@ -44,18 +44,18 @@ function formatDateTime(iso: string | null | undefined): string {
   })
 }
 
-function statusBadge(status: DisplayTokenItem['status']) {
+function statusBadge(status: DisplayTokenItem['status'], isHi: boolean) {
   if (status === 'active') {
     return (
       <PartnerBadge tone="ok" dot>
-        Active
+        {isHi ? 'सक्रिय' : 'Active'}
       </PartnerBadge>
     )
   }
   if (status === 'expired') {
-    return <PartnerBadge tone="warn">Expired</PartnerBadge>
+    return <PartnerBadge tone="warn">{isHi ? 'समाप्त' : 'Expired'}</PartnerBadge>
   }
-  return <PartnerBadge tone="err">Revoked</PartnerBadge>
+  return <PartnerBadge tone="err">{isHi ? 'रद्द' : 'Revoked'}</PartnerBadge>
 }
 
 export const PartnerDisplaysPage: React.FC = () => {
@@ -100,8 +100,10 @@ export const PartnerDisplaysPage: React.FC = () => {
   const seqRef = useRef(0)
 
   useEffect(() => {
-    document.title = 'Displays — Partner Portal — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'डिस्प्ले — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Displays — Partner Portal — QueuelessBharat'
+  }, [isHi])
 
   // Clear one-time secrets and facility-specific form state when facility changes or unmounts.
   useEffect(() => {
@@ -139,12 +141,18 @@ export const PartnerDisplaysPage: React.FC = () => {
       if (err instanceof ApiError) {
         setError(err.detail || err.message)
       } else {
-        setError(err instanceof Error ? err.message : 'Unable to load display credentials.')
+        setError(
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'डिस्प्ले क्रेडेंशियल लोड नहीं हो सके।'
+              : 'Unable to load display credentials.'
+        )
       }
     } finally {
       if (seq === seqRef.current) setLoading(false)
     }
-  }, [selectedFacilityId, canManageFacility, includeInactive])
+  }, [selectedFacilityId, canManageFacility, includeInactive, isHi])
 
   useEffect(() => {
     void loadInventory()
@@ -171,7 +179,12 @@ export const PartnerDisplaysPage: React.FC = () => {
     if (!selectedFacilityId || !inventory || !canCreateForMode || creating) return
     const trimmed = label.trim()
     if (!trimmed) {
-      setNotice({ msg: 'Enter a clear screen label (for example, Main Lobby TV).', isError: true })
+      setNotice({
+        msg: isHi
+          ? 'एक स्पष्ट स्क्रीन लेबल दर्ज करें (उदाहरण के लिए, मुख्य लॉबी TV)।'
+          : 'Enter a clear screen label (for example, Main Lobby TV).',
+        isError: true,
+      })
       return
     }
     setCreating(true)
@@ -197,13 +210,20 @@ export const PartnerDisplaysPage: React.FC = () => {
       setSelectedServiceIds([])
       setExpiresInDays(inventory.default_expiry_days)
       setNotice({
-        msg: `Created display credential for "${res.credential.label}". Copy the display link now — it cannot be viewed again.`,
+        msg: isHi
+          ? `"${res.credential.label}" के लिए डिस्प्ले क्रेडेंशियल बनाया गया। अभी लिंक कॉपी करें — यह दोबारा नहीं दिखेगा।`
+          : `Created display credential for "${res.credential.label}". Copy the display link now — it cannot be viewed again.`,
         isError: false,
       })
       await loadInventory()
     } catch (err) {
       setNotice({
-        msg: err instanceof ApiError ? err.detail || err.message : 'Unable to create display screen.',
+        msg:
+          err instanceof ApiError
+            ? err.detail || err.message
+            : isHi
+              ? 'डिस्प्ले स्क्रीन नहीं बन सकी।'
+              : 'Unable to create display screen.',
         isError: true,
       })
     } finally {
@@ -231,7 +251,9 @@ export const PartnerDisplaysPage: React.FC = () => {
         setSecretRevealed(false)
         setCopiedUrl(false)
         setNotice({
-          msg: `Rotated "${res.credential.label}". The previous screen link is now revoked immediately.`,
+          msg: isHi
+            ? `"${res.credential.label}" रोटेट किया गया। पिछला स्क्रीन लिंक तुरंत रद्द हो गया है।`
+            : `Rotated "${res.credential.label}". The previous screen link is now revoked immediately.`,
           isError: false,
         })
       } else {
@@ -241,7 +263,9 @@ export const PartnerDisplaysPage: React.FC = () => {
           revokeReason.trim() || undefined
         )
         setNotice({
-          msg: `Revoked "${pendingAction.item.label}". Any connected screen will clear its queue on the next refresh.`,
+          msg: isHi
+            ? `"${pendingAction.item.label}" रद्द किया गया। अगली रिफ्रेश पर जुड़ी स्क्रीन से कतार डेटा हट जाएगा।`
+            : `Revoked "${pendingAction.item.label}". Any connected screen will clear its queue on the next refresh.`,
           isError: false,
         })
       }
@@ -253,7 +277,9 @@ export const PartnerDisplaysPage: React.FC = () => {
         msg:
           err instanceof ApiError
             ? err.detail || err.message
-            : 'Unable to complete screen credential action.',
+            : isHi
+              ? 'स्क्रीन क्रेडेंशियल कार्रवाई पूरी नहीं हो सकी।'
+              : 'Unable to complete screen credential action.',
         isError: true,
       })
     } finally {
@@ -268,7 +294,9 @@ export const PartnerDisplaysPage: React.FC = () => {
       setCopiedUrl(true)
     } catch {
       setNotice({
-        msg: 'Clipboard copy was blocked by the browser. Select the URL field and copy it manually.',
+        msg: isHi
+          ? 'ब्राउज़र ने क्लिपबोर्ड कॉपी रोक दी। URL फ़ील्ड चुनकर मैन्युअल रूप से कॉपी करें।'
+          : 'Clipboard copy was blocked by the browser. Select the URL field and copy it manually.',
         isError: true,
       })
     }
@@ -277,7 +305,7 @@ export const PartnerDisplaysPage: React.FC = () => {
   if (scopeLoading) {
     return (
       <PartnerPanel className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-        Checking authorized facility scope…
+        {isHi ? 'अधिकृत केंद्र सीमा जाँची जा रही है…' : 'Checking authorized facility scope…'}
       </PartnerPanel>
     )
   }
@@ -376,16 +404,20 @@ export const PartnerDisplaysPage: React.FC = () => {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[14px] font-semibold text-[var(--qb-text)]">
-                    One-time display link {oneTimeSecret.action}: {oneTimeSecret.label}
+                    {isHi
+                      ? `एक बार वाला डिस्प्ले लिंक ${oneTimeSecret.action === 'rotated' ? 'रोटेट हुआ' : 'बना'}: ${oneTimeSecret.label}`
+                      : `One-time display link ${oneTimeSecret.action}: ${oneTimeSecret.label}`}
                   </span>
                   <PartnerBadge tone={oneTimeSecret.mode === 'preview' ? 'warn' : 'ok'}>
-                    {oneTimeSecret.mode === 'preview' ? 'Simulated Preview' : 'Live Display'}
+                    {oneTimeSecret.mode === 'preview'
+                      ? isHi ? 'सिमुलेटेड प्रीव्यू' : 'Simulated Preview'
+                      : isHi ? 'लाइव डिस्प्ले' : 'Live Display'}
                   </PartnerBadge>
                 </div>
                 <p className="text-[12px] text-[var(--qb-text-secondary)]">
-                  Copy this link now and open it on the display device. For security, only a
-                  cryptographic hash is stored and this link will never be shown again. Reloading a
-                  display screen clears the in-memory credential and requires reopening this link.
+                  {isHi
+                    ? 'इस लिंक को अभी कॉपी करें और डिस्प्ले डिवाइस पर खोलें। सुरक्षा के लिए केवल क्रिप्टोग्राफ़िक हैश सहेजा जाता है और यह लिंक दोबारा नहीं दिखाया जाएगा। डिस्प्ले स्क्रीन रीलोड करने पर मेमोरी से क्रेडेंशियल हट जाता है और इस लिंक को फिर से खोलना होता है।'
+                    : 'Copy this link now and open it on the display device. For security, only a cryptographic hash is stored and this link will never be shown again. Reloading a display screen clears the in-memory credential and requires reopening this link.'}
                 </p>
               </div>
               <button
@@ -395,16 +427,16 @@ export const PartnerDisplaysPage: React.FC = () => {
                   setSecretRevealed(false)
                   setCopiedUrl(false)
                 }}
-                aria-label="Dismiss one-time display link"
+                aria-label={isHi ? 'एक बार वाला डिस्प्ले लिंक बंद करें' : 'Dismiss one-time display link'}
                 className={partnerBtnSm}
               >
-                Dismiss
+                {isHi ? 'हटाएँ' : 'Dismiss'}
               </button>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
               <label htmlFor="onetime-display-url" className="sr-only">
-                One-time copyable display URL
+                {isHi ? 'एक बार कॉपी करने योग्य डिस्प्ले URL' : 'One-time copyable display URL'}
               </label>
               <input
                 id="onetime-display-url"
@@ -424,7 +456,9 @@ export const PartnerDisplaysPage: React.FC = () => {
                   onClick={() => setSecretRevealed((prev) => !prev)}
                   className={partnerBtn}
                 >
-                  {secretRevealed ? 'Hide' : 'Reveal'}
+                  {secretRevealed
+                    ? isHi ? 'छिपाएँ' : 'Hide'
+                    : isHi ? 'दिखाएँ' : 'Reveal'}
                 </button>
                 <button
                   type="button"
@@ -433,36 +467,57 @@ export const PartnerDisplaysPage: React.FC = () => {
                   className={partnerBtnPrimary}
                 >
                   {copiedUrl ? PartnerIcon.check('w-4 h-4') : PartnerIcon.copy('w-4 h-4')}
-                  {copiedUrl ? 'Copied' : 'Copy link'}
+                  {copiedUrl ? (isHi ? 'कॉपी हुआ' : 'Copied') : pt('Copy link')}
                 </button>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
               {isLocalOnlyDisplayUrl(oneTimeSecret.url) ? (
-                <PartnerBadge tone="warn">Local-only link</PartnerBadge>
+                <PartnerBadge tone="warn">
+                  {isHi ? 'केवल लोकल लिंक' : 'Local-only link'}
+                </PartnerBadge>
               ) : oneTimeSecret.url.startsWith('https://') ? (
-                <PartnerBadge tone="ok">Shareable HTTPS link</PartnerBadge>
+                <PartnerBadge tone="ok">
+                  {isHi ? 'सुरक्षित HTTPS लिंक' : 'Shareable HTTPS link'}
+                </PartnerBadge>
               ) : (
-                <PartnerBadge tone="warn">Unencrypted HTTP link</PartnerBadge>
+                <PartnerBadge tone="warn">
+                  {isHi ? 'असुरक्षित HTTP लिंक' : 'Unencrypted HTTP link'}
+                </PartnerBadge>
               )}
               <span className="text-[var(--qb-text-muted)]">
                 {isLocalOnlyDisplayUrl(oneTimeSecret.url)
-                  ? 'Works only on this machine — configure DISPLAY_BASE_URL with HTTPS to open on waiting-room TVs or tablets.'
+                  ? isHi
+                    ? 'यह केवल इसी मशीन पर चलता है — प्रतीक्षा कक्ष के TV या टैबलेट पर खोलने के लिए HTTPS के साथ DISPLAY_BASE_URL कॉन्फ़िगर करें।'
+                    : 'Works only on this machine — configure DISPLAY_BASE_URL with HTTPS to open on waiting-room TVs or tablets.'
                   : oneTimeSecret.originWarning ||
-                    `Expires ${formatDateTime(oneTimeSecret.expiresAt)}. Uses URL fragment (#) so browsers omit it from HTTP requests and referrers.`}
+                    (isHi
+                      ? `समाप्ति: ${formatDateTime(oneTimeSecret.expiresAt)}। इसमें URL फ़्रैगमेंट (#) का उपयोग होता है ताकि ब्राउज़र इसे HTTP अनुरोध और रेफ़रर में न भेजें।`
+                      : `Expires ${formatDateTime(oneTimeSecret.expiresAt)}. Uses URL fragment (#) so browsers omit it from HTTP requests and referrers.`)}
               </span>
             </div>
             {!isLocalOnlyDisplayUrl(oneTimeSecret.url) && oneTimeSecret.originWarning && (
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                Expires {formatDateTime(oneTimeSecret.expiresAt)}. Uses URL fragment (
-                <code>#</code>) so browsers do not send it in HTTP requests or referrers.
+                {isHi ? (
+                  <>
+                    समाप्ति: {formatDateTime(oneTimeSecret.expiresAt)}। इसमें URL फ़्रैगमेंट (
+                    <code>#</code>) का उपयोग होता है ताकि ब्राउज़र इसे HTTP अनुरोध या रेफ़रर में न
+                    भेजें।
+                  </>
+                ) : (
+                  <>
+                    Expires {formatDateTime(oneTimeSecret.expiresAt)}. Uses URL fragment (
+                    <code>#</code>) so browsers do not send it in HTTP requests or referrers.
+                  </>
+                )}
               </p>
             )}
             {isLocalOnlyDisplayUrl(oneTimeSecret.url) && (
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                Expires {formatDateTime(oneTimeSecret.expiresAt)}. Hidden by default to prevent
-                accidental screen exposure.
+                {isHi
+                  ? `समाप्ति: ${formatDateTime(oneTimeSecret.expiresAt)}। स्क्रीन पर अनजाने में दिखने से बचाने के लिए यह डिफ़ॉल्ट रूप से छिपा है।`
+                  : `Expires ${formatDateTime(oneTimeSecret.expiresAt)}. Hidden by default to prevent accidental screen exposure.`}
               </p>
             )}
           </div>
@@ -546,7 +601,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                   htmlFor="display-label-input"
                   className="block text-[12px] font-medium text-[var(--qb-text-secondary)]"
                 >
-                  Screen label
+                  {isHi ? 'स्क्रीन लेबल' : 'Screen label'}
                 </label>
                 <input
                   id="display-label-input"
@@ -555,7 +610,9 @@ export const PartnerDisplaysPage: React.FC = () => {
                   maxLength={120}
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  placeholder="e.g., Main Lobby TV or OPD Waiting Room"
+                  placeholder={
+                    isHi ? 'उदा. मुख्य लॉबी TV या OPD प्रतीक्षा कक्ष' : 'e.g., Main Lobby TV or OPD Waiting Room'
+                  }
                   className={partnerInput}
                   required
                 />
@@ -566,7 +623,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                   htmlFor="display-expiry-select"
                   className="block text-[12px] font-medium text-[var(--qb-text-secondary)]"
                 >
-                  Validity
+                  {isHi ? 'वैधता' : 'Validity'}
                 </label>
                 <select
                   id="display-expiry-select"
@@ -575,17 +632,17 @@ export const PartnerDisplaysPage: React.FC = () => {
                   onChange={(e) => setExpiresInDays(Number(e.target.value))}
                   className={`${partnerSelect} w-full min-h-[38px]`}
                 >
-                  <option value={1}>1 day</option>
-                  <option value={7}>7 days (recommended)</option>
-                  <option value={14}>14 days</option>
-                  <option value={30}>30 days (maximum)</option>
+                  <option value={1}>{isHi ? '1 दिन' : '1 day'}</option>
+                  <option value={7}>{isHi ? '7 दिन (अनुशंसित)' : '7 days (recommended)'}</option>
+                  <option value={14}>{isHi ? '14 दिन' : '14 days'}</option>
+                  <option value={30}>{isHi ? '30 दिन (अधिकतम)' : '30 days (maximum)'}</option>
                 </select>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <span className="block text-[12px] font-medium text-[var(--qb-text-secondary)]">
-                Display mode
+                {isHi ? 'डिस्प्ले मोड' : 'Display mode'}
               </span>
               <div className="flex flex-wrap gap-2">
                 <label
@@ -603,7 +660,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                     checked={mode === 'live'}
                     onChange={() => handleModeChange('live')}
                   />
-                  Live queue display
+                  {isHi ? 'लाइव कतार डिस्प्ले' : 'Live queue display'}
                 </label>
 
                 {inventory.preview_environment_allowed && (
@@ -622,7 +679,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                       checked={mode === 'preview'}
                       onChange={() => handleModeChange('preview')}
                     />
-                    Simulated preview (dev/test only)
+                    {isHi ? 'सिमुलेटेड प्रीव्यू (केवल डेव/टेस्ट)' : 'Simulated preview (dev/test only)'}
                   </label>
                 )}
               </div>
@@ -633,22 +690,29 @@ export const PartnerDisplaysPage: React.FC = () => {
               )}
               {mode === 'live' && !inventory.live_eligible && (
                 <p className="text-[11.5px] text-[var(--qb-warn-ink)]">
-                  Resolve the live eligibility blockers above before creating a live screen.
+                  {isHi
+                    ? 'लाइव स्क्रीन बनाने से पहले ऊपर दिए गए लाइव पात्रता अवरोधों को हल करें।'
+                    : 'Resolve the live eligibility blockers above before creating a live screen.'}
                 </p>
               )}
             </div>
 
             <fieldset className="space-y-1.5">
               <legend className="text-[12px] font-medium text-[var(--qb-text-secondary)]">
-                Services shown on this screen (optional)
+                {isHi
+                  ? 'इस स्क्रीन पर दिखने वाली सेवाएँ (वैकल्पिक)'
+                  : 'Services shown on this screen (optional)'}
               </legend>
               <p className="text-[11.5px] text-[var(--qb-text-muted)]">
-                Leave all unchecked to display every eligible service in this facility.
+                {isHi
+                  ? 'इस केंद्र की सभी पात्र सेवाएँ दिखाने के लिए सब कुछ अनचेक रहने दें।'
+                  : 'Leave all unchecked to display every eligible service in this facility.'}
               </p>
               {modeServices.length === 0 ? (
                 <p className="text-[12px] text-[var(--qb-text-muted)] italic">
-                  No eligible {mode === 'preview' ? 'simulated preview' : 'live'} services available
-                  for this facility yet.
+                  {isHi
+                    ? `इस केंद्र के लिए अभी कोई पात्र ${mode === 'preview' ? 'सिमुलेटेड प्रीव्यू' : 'लाइव'} सेवा उपलब्ध नहीं है।`
+                    : `No eligible ${mode === 'preview' ? 'simulated preview' : 'live'} services available for this facility yet.`}
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -684,12 +748,15 @@ export const PartnerDisplaysPage: React.FC = () => {
                 className={partnerBtnPrimary}
               >
                 {PartnerIcon.plus('w-4 h-4')}
-                {creating ? 'Creating…' : 'Create display link'}
+                {creating
+                  ? isHi ? 'बन रहा है…' : 'Creating…'
+                  : isHi ? 'डिस्प्ले लिंक बनाएँ' : 'Create display link'}
               </button>
               {inventory.active_count >= inventory.max_active_tokens && (
                 <span className="text-[12px] text-[var(--qb-warn-ink)]">
-                  Active limit reached ({inventory.max_active_tokens}). Revoke or rotate a screen
-                  first.
+                  {isHi
+                    ? `सक्रिय सीमा पूर्ण (${inventory.max_active_tokens})। पहले किसी स्क्रीन को रद्द या रोटेट करें।`
+                    : `Active limit reached (${inventory.max_active_tokens}). Revoke or rotate a screen first.`}
                 </span>
               )}
             </div>
@@ -711,13 +778,21 @@ export const PartnerDisplaysPage: React.FC = () => {
               className="font-display text-[17px] font-semibold text-[var(--qb-text)]"
             >
               {pendingAction.kind === 'rotate'
-                ? `Rotate "${pendingAction.item.label}"?`
-                : `Revoke "${pendingAction.item.label}"?`}
+                ? isHi
+                  ? `"${pendingAction.item.label}" रोटेट करें?`
+                  : `Rotate "${pendingAction.item.label}"?`
+                : isHi
+                  ? `"${pendingAction.item.label}" रद्द करें?`
+                  : `Revoke "${pendingAction.item.label}"?`}
             </h3>
             <p className="text-[13px] text-[var(--qb-text-secondary)] leading-relaxed">
               {pendingAction.kind === 'rotate'
-                ? 'The current display link will stop working immediately and a new one-time link will be issued. Reopen the new link on the screen device.'
-                : 'This screen link will be permanently disabled. Any connected TV or tablet will clear its queue data on the next refresh.'}
+                ? isHi
+                  ? 'वर्तमान डिस्प्ले लिंक तुरंत बंद हो जाएगा और एक नया एक बार वाला लिंक जारी होगा। स्क्रीन डिवाइस पर नया लिंक खोलें।'
+                  : 'The current display link will stop working immediately and a new one-time link will be issued. Reopen the new link on the screen device.'
+                : isHi
+                  ? 'यह स्क्रीन लिंक स्थायी रूप से अक्षम हो जाएगा। कोई भी जुड़ा TV या टैबलेट अगली रिफ्रेश पर अपना कतार डेटा हटा देगा।'
+                  : 'This screen link will be permanently disabled. Any connected TV or tablet will clear its queue data on the next refresh.'}
             </p>
             {pendingAction.kind === 'revoke' && (
               <div className="space-y-1">
@@ -725,7 +800,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                   htmlFor="revoke-reason-input"
                   className="block text-[12px] font-medium text-[var(--qb-text-secondary)]"
                 >
-                  Reason (optional)
+                  {pt('Reason (optional)')}
                 </label>
                 <input
                   id="revoke-reason-input"
@@ -733,7 +808,11 @@ export const PartnerDisplaysPage: React.FC = () => {
                   maxLength={255}
                   value={revokeReason}
                   onChange={(e) => setRevokeReason(e.target.value)}
-                  placeholder="e.g., Screen replaced or link shared unintentionally"
+                  placeholder={
+                    isHi
+                      ? 'उदा. स्क्रीन बदली गई या लिंक गलती से साझा हो गया'
+                      : 'e.g., Screen replaced or link shared unintentionally'
+                  }
                   className={partnerInput}
                 />
               </div>
@@ -748,7 +827,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                 }}
                 className={partnerBtn}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="button"
@@ -758,10 +837,10 @@ export const PartnerDisplaysPage: React.FC = () => {
                 className={pendingAction.kind === 'revoke' ? partnerBtnDanger : partnerBtnPrimary}
               >
                 {acting
-                  ? 'Working…'
+                  ? isHi ? 'प्रक्रिया जारी…' : 'Working…'
                   : pendingAction.kind === 'rotate'
-                    ? 'Rotate & issue new link'
-                    : 'Revoke credential'}
+                    ? isHi ? 'रोटेट कर नया लिंक जारी करें' : 'Rotate & issue new link'
+                    : isHi ? 'क्रेडेंशियल रद्द करें' : 'Revoke credential'}
               </button>
             </div>
           </div>
@@ -772,10 +851,13 @@ export const PartnerDisplaysPage: React.FC = () => {
       <PartnerPanel className="p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">Screen Inventory</h2>
+            <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
+              {isHi ? 'स्क्रीन सूची' : 'Screen Inventory'}
+            </h2>
             <p className="text-[12px] text-[var(--qb-text-muted)]">
-              Issued display links cannot be viewed again after creation. Rotate any screen whose
-              link needs replacement.
+              {isHi
+                ? 'बनाए गए डिस्प्ले लिंक दोबारा नहीं दिखाए जा सकते। किसी लिंक को बदलना हो तो उसे रोटेट करें।'
+                : 'Issued display links cannot be viewed again after creation. Rotate any screen whose link needs replacement.'}
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-[12px] text-[var(--qb-text-secondary)] cursor-pointer">
@@ -784,20 +866,22 @@ export const PartnerDisplaysPage: React.FC = () => {
               checked={includeInactive}
               onChange={(e) => setIncludeInactive(e.target.checked)}
             />
-            Show expired &amp; revoked
+            {isHi ? 'समाप्त और रद्द लिंक दिखाएँ' : 'Show expired & revoked'}
           </label>
         </div>
 
         {loading && !inventory ? (
           <div className="py-8 text-center text-[13px] text-[var(--qb-text-muted)]">
-            Loading display screens…
+            {isHi ? 'डिस्प्ले स्क्रीन लोड हो रही हैं…' : 'Loading display screens…'}
           </div>
         ) : !inventory || inventory.items.length === 0 ? (
           <div
             data-testid="displays-empty"
             className="py-8 text-center text-[13px] text-[var(--qb-text-muted)] border border-dashed border-[var(--qb-border)] rounded-[8px]"
           >
-            No {includeInactive ? '' : 'active '}display credentials issued for this facility yet.
+            {isHi
+              ? `इस केंद्र के लिए अभी कोई ${includeInactive ? '' : 'सक्रिय '}डिस्प्ले लिंक जारी नहीं हुआ है।`
+              : `No ${includeInactive ? '' : 'active '}display credentials issued for this facility yet.`}
           </div>
         ) : (
           <div className="space-y-2.5" data-testid="displays-inventory-list">
@@ -813,25 +897,33 @@ export const PartnerDisplaysPage: React.FC = () => {
                       {item.label}
                     </span>
                     <PartnerBadge tone={item.mode === 'preview' ? 'warn' : 'info'}>
-                      {item.mode === 'preview' ? 'Preview · Simulated' : 'Live'}
+                      {item.mode === 'preview'
+                        ? isHi ? 'प्रीव्यू · सिमुलेटेड' : 'Preview · Simulated'
+                        : isHi ? 'लाइव' : 'Live'}
                     </PartnerBadge>
-                    {statusBadge(item.status)}
+                    {statusBadge(item.status, isHi)}
                   </div>
                   <div className="text-[12px] text-[var(--qb-text-secondary)]">
-                    Services:{' '}
+                    {isHi ? 'सेवाएँ:' : 'Services:'}{' '}
                     {item.allowed_service_names.length > 0
                       ? item.allowed_service_names.join(', ')
-                      : 'All eligible facility services'}
+                      : isHi ? 'केंद्र की सभी पात्र सेवाएँ' : 'All eligible facility services'}
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[var(--qb-text-muted)] font-mono-num">
-                    <span>Expires: {formatDateTime(item.expires_at)}</span>
                     <span>
-                      Last seen:{' '}
+                      {isHi ? 'समाप्ति:' : 'Expires:'} {formatDateTime(item.expires_at)}
+                    </span>
+                    <span>
+                      {isHi ? 'अंतिम सक्रिय:' : 'Last seen:'}{' '}
                       {item.last_seen_at
                         ? `${formatDateTime(item.last_seen_at)} (${formatClockTime(item.last_seen_at)})`
-                        : 'Never'}
+                        : isHi ? 'कभी नहीं' : 'Never'}
                     </span>
-                    {item.revoked_at && <span>Revoked: {formatDateTime(item.revoked_at)}</span>}
+                    {item.revoked_at && (
+                      <span>
+                        {isHi ? 'रद्द:' : 'Revoked:'} {formatDateTime(item.revoked_at)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -844,7 +936,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                       className={partnerBtnSm}
                     >
                       {PartnerIcon.swap('w-3.5 h-3.5')}
-                      Rotate
+                      {isHi ? 'रोटेट करें' : 'Rotate'}
                     </button>
                     <button
                       type="button"
@@ -852,7 +944,7 @@ export const PartnerDisplaysPage: React.FC = () => {
                       onClick={() => setPendingAction({ kind: 'revoke', item })}
                       className={`${partnerBtnSm} border-[var(--qb-err-line)] text-[var(--qb-err-ink)] hover:bg-[var(--qb-err-bg)]`}
                     >
-                      Revoke
+                      {isHi ? 'रद्द करें' : 'Revoke'}
                     </button>
                   </div>
                 )}

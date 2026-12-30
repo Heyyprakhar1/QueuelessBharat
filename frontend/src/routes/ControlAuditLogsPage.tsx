@@ -23,7 +23,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const ControlAuditLogsPage: React.FC = () => {
   const { language } = useLanguage()
-  const { pt } = usePortalText()
+  const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].control.pages
   const [items, setItems] = useState<DirectoryAuditLog[]>([])
   const [total, setTotal] = useState(0)
@@ -58,17 +58,28 @@ export const ControlAuditLogsPage: React.FC = () => {
         })
         .catch((err) => {
           if (signal?.aborted) return
-          setError(err instanceof Error ? err.message : 'Unable to load audit logs')
+          setError(
+            err instanceof Error
+              ? err.message
+              : isHi
+                ? 'ऑडिट लॉग लोड नहीं हो सके'
+                : 'Unable to load audit logs'
+          )
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false)
         })
     },
-    [entityType, appliedEntityId, offset]
+    [entityType, appliedEntityId, offset, isHi]
   )
 
   useEffect(() => {
-    document.title = 'Audit Logs — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'ऑडिट लॉग — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Audit Logs — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const controller = new AbortController()
     load(controller.signal)
     return () => controller.abort()
@@ -78,7 +89,11 @@ export const ControlAuditLogsPage: React.FC = () => {
     e.preventDefault()
     const trimmed = entityIdInput.trim()
     if (trimmed && !UUID_RE.test(trimmed)) {
-      setIdValidationMsg('Enter a complete UUID record ID (e.g. 8-4-4-4-12 hex format).')
+      setIdValidationMsg(
+        isHi
+          ? 'कृपया सही UUID रिकॉर्ड ID दर्ज करें (8-4-4-4-12 प्रारूप)।'
+          : 'Enter a complete UUID record ID (e.g. 8-4-4-4-12 hex format).'
+      )
       return
     }
     setIdValidationMsg(null)
@@ -171,13 +186,21 @@ export const ControlAuditLogsPage: React.FC = () => {
         </form>
 
         {loading ? (
-          <SectionLoading label="Loading audit logs" rows={5} />
+          <SectionLoading label={isHi ? 'ऑडिट लॉग लोड हो रहे हैं' : 'Loading audit logs'} rows={5} />
         ) : error ? (
-          <SectionError title="Unable to load audit logs" message={error} onRetry={() => load()} />
+          <SectionError
+            title={isHi ? 'ऑडिट लॉग लोड नहीं हो सके' : 'Unable to load audit logs'}
+            message={error}
+            onRetry={() => load()}
+          />
         ) : items.length === 0 ? (
           <SectionEmpty
-            title="No audit events found"
-            description="Administrative directory mutations are recorded automatically as read-only events."
+            title={isHi ? 'कोई ऑडिट घटना नहीं मिली' : 'No audit events found'}
+            description={
+              isHi
+                ? 'प्रशासनिक निर्देशिका बदलाव केवल पढ़ने योग्य घटनाओं के रूप में अपने आप दर्ज होते हैं।'
+                : 'Administrative directory mutations are recorded automatically as read-only events.'
+            }
           />
         ) : (
           <>
@@ -210,14 +233,18 @@ export const ControlAuditLogsPage: React.FC = () => {
                             className="inline-flex items-center gap-1.5"
                             title={
                               a.provenance_source === 'event'
-                                ? 'Recorded in immutable event payload'
-                                : 'Inferred from current record state (not recorded at event time)'
+                                ? isHi
+                                  ? 'अपरिवर्तनीय घटना पेलोड में दर्ज'
+                                  : 'Recorded in immutable event payload'
+                                : isHi
+                                  ? 'वर्तमान रिकॉर्ड स्थिति से अनुमानित (घटना के समय दर्ज नहीं)'
+                                  : 'Inferred from current record state (not recorded at event time)'
                             }
                           >
                             <ProvenanceBadgeCtrl status="simulated" />
                             {a.provenance_source === 'current_record' && (
                               <span className="text-[10.5px] text-[var(--qb-text-muted)]">
-                                current
+                                {isHi ? 'वर्तमान' : 'current'}
                               </span>
                             )}
                           </span>
@@ -228,15 +255,21 @@ export const ControlAuditLogsPage: React.FC = () => {
                             <span
                               title={
                                 a.provenance_source === 'event'
-                                  ? 'Recorded in immutable event payload'
-                                  : 'Inferred from current record state (not recorded at event time)'
+                                  ? isHi
+                                    ? 'अपरिवर्तनीय घटना पेलोड में दर्ज'
+                                    : 'Recorded in immutable event payload'
+                                  : isHi
+                                    ? 'वर्तमान रिकॉर्ड स्थिति से अनुमानित (घटना के समय दर्ज नहीं)'
+                                    : 'Inferred from current record state (not recorded at event time)'
                               }
                             >
-                              {a.provenance_source === 'event' ? 'Real (event)' : 'Real (current)'}
+                              {a.provenance_source === 'event'
+                                ? isHi ? 'वास्तविक (घटना)' : 'Real (event)'
+                                : isHi ? 'वास्तविक (वर्तमान)' : 'Real (current)'}
                             </span>
                           </CtrlBadge>
                         ) : (
-                          <CtrlBadge tone="neutral">Unknown</CtrlBadge>
+                          <CtrlBadge tone="neutral">{pt('Unknown')}</CtrlBadge>
                         )}
                       </td>
                       <td className="px-4 py-3 font-mono-num text-xs text-[var(--qb-text-secondary)]">
@@ -285,7 +318,9 @@ export const ControlAuditLogsPage: React.FC = () => {
 
             <div className="px-4 py-3 border-t border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--qb-text-muted)]">
               <span className="font-mono-num">
-                Showing {startRow}–{endRow} of {total}
+                {isHi
+                  ? `${total} में से ${startRow}–${endRow} दिखाए जा रहे हैं`
+                  : `Showing ${startRow}–${endRow} of ${total}`}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -294,7 +329,7 @@ export const ControlAuditLogsPage: React.FC = () => {
                   onClick={() => setOffset(Math.max(0, offset - limit))}
                   className={ctrlBtnSm}
                 >
-                  Previous
+                  {pt('Previous')}
                 </button>
                 <button
                   type="button"
@@ -302,7 +337,7 @@ export const ControlAuditLogsPage: React.FC = () => {
                   onClick={() => setOffset(offset + limit)}
                   className={ctrlBtnSm}
                 >
-                  Next
+                  {pt('Next')}
                 </button>
               </div>
             </div>
@@ -312,54 +347,58 @@ export const ControlAuditLogsPage: React.FC = () => {
 
       <ControlDrawer
         isOpen={Boolean(selected)}
-        title={selected ? `Audit Event — ${selected.id.slice(0, 8)}` : 'Audit Event'}
+        title={
+          selected
+            ? `${isHi ? 'ऑडिट घटना' : 'Audit Event'} — ${selected.id.slice(0, 8)}`
+            : isHi ? 'ऑडिट घटना' : 'Audit Event'
+        }
         onClose={() => setSelected(null)}
       >
         {selected && (
           <>
             <dl className="grid grid-cols-[120px_1fr] gap-y-2 gap-x-3 text-[13px]">
-              <dt className="text-[var(--qb-text-muted)]">Event ID</dt>
+              <dt className="text-[var(--qb-text-muted)]">{isHi ? 'घटना ID' : 'Event ID'}</dt>
               <dd className="font-mono-num text-xs break-all">{selected.id}</dd>
-              <dt className="text-[var(--qb-text-muted)]">Timestamp</dt>
+              <dt className="text-[var(--qb-text-muted)]">{isHi ? 'समय' : 'Timestamp'}</dt>
               <dd className="font-mono-num">{formatUtcDateTime(selected.created_at)}</dd>
-              <dt className="text-[var(--qb-text-muted)]">Action</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Action')}</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 <CtrlBadge tone="info" className="font-mono-num">
                   {selected.action}
                 </CtrlBadge>
                 {selected.is_simulated === true && <ProvenanceBadgeCtrl status="simulated" />}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Origin</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Origin')}</dt>
               <dd className="space-y-0.5">
                 <div>
                   {selected.is_simulated === true
-                    ? 'Simulated fixture (dev only)'
+                    ? isHi ? 'सिमुलेटेड रिकॉर्ड (केवल डेव)' : 'Simulated fixture (dev only)'
                     : selected.is_simulated === false
-                      ? 'Real directory record'
-                      : 'Not recorded / unknown'}
+                      ? isHi ? 'वास्तविक निर्देशिका रिकॉर्ड' : 'Real directory record'
+                      : isHi ? 'दर्ज नहीं / अज्ञात' : 'Not recorded / unknown'}
                 </div>
                 <div className="text-[11.5px] text-[var(--qb-text-muted)]">
                   {selected.provenance_source === 'event'
-                    ? 'Source: recorded in immutable event payload.'
+                    ? isHi ? 'स्रोत: अपरिवर्तनीय घटना रिकॉर्ड में दर्ज।' : 'Source: recorded in immutable event payload.'
                     : selected.provenance_source === 'current_record'
-                      ? 'Source: inferred from current record state (not recorded at event time).'
-                      : 'Source: unavailable.'}
+                      ? isHi ? 'स्रोत: वर्तमान रिकॉर्ड स्थिति से अनुमानित।' : 'Source: inferred from current record state (not recorded at event time).'
+                      : isHi ? 'स्रोत: अनुपलब्ध।' : 'Source: unavailable.'}
                 </div>
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Record</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Record')}</dt>
               <dd className="font-mono-num text-xs break-all">
                 {selected.entity_type}:{selected.entity_id}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Actor ID</dt>
+              <dt className="text-[var(--qb-text-muted)]">{isHi ? 'कर्ता ID' : 'Actor ID'}</dt>
               <dd className="font-mono-num text-xs break-all">
                 {selected.actor_user_id || 'system'}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Note</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Note')}</dt>
               <dd>{selected.note || '—'}</dd>
             </dl>
             <div>
               <div className="text-xs font-medium text-[var(--qb-text-muted)] mb-1.5">
-                Change Payload (Read-Only)
+                {isHi ? 'बदलाव विवरण (केवल पढ़ने योग्य)' : 'Change Payload (Read-Only)'}
               </div>
               <pre className="p-3 rounded-lg bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] font-mono-num text-xs overflow-x-auto whitespace-pre-wrap break-words">
                 {JSON.stringify(selected.changes, null, 2)}

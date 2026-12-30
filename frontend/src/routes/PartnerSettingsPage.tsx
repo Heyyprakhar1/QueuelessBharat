@@ -1,6 +1,7 @@
 import type React from 'react'
+import { Link } from 'react-router-dom'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchFacilityReadinessScoped,
   fetchFacilitySettings,
@@ -8,7 +9,6 @@ import {
 } from '../api/operations'
 import {
   formatProvenanceLabel,
-  formatReadinessDetail,
   PartnerBadge,
   PartnerIcon,
   PartnerPanel,
@@ -22,24 +22,35 @@ import type {
   OperatingWindow,
   PartnershipReadinessResponse,
 } from '../types/operations'
+import { presentReadinessCheck } from '../utils/readinessPresentation'
 
 const DAYS = [
-  { key: 'mon', label: 'Monday' },
-  { key: 'tue', label: 'Tuesday' },
-  { key: 'wed', label: 'Wednesday' },
-  { key: 'thu', label: 'Thursday' },
-  { key: 'fri', label: 'Friday' },
-  { key: 'sat', label: 'Saturday' },
-  { key: 'sun', label: 'Sunday' },
+  { key: 'mon', enLabel: 'Monday', hiLabel: 'सोमवार' },
+  { key: 'tue', enLabel: 'Tuesday', hiLabel: 'मंगलवार' },
+  { key: 'wed', enLabel: 'Wednesday', hiLabel: 'बुधवार' },
+  { key: 'thu', enLabel: 'Thursday', hiLabel: 'गुरुवार' },
+  { key: 'fri', enLabel: 'Friday', hiLabel: 'शुक्रवार' },
+  { key: 'sat', enLabel: 'Saturday', hiLabel: 'शनिवार' },
+  { key: 'sun', enLabel: 'Sunday', hiLabel: 'रविवार' },
 ] as const
 
 export const PartnerSettingsPage: React.FC = () => {
   const { language } = useLanguage()
   const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].partner.pages
-  const { selectedFacilityId, canManageFacility, summary, refreshSummary } = usePartner()
+  const { selectedFacilityId, callerRole, canManageFacility, summary, refreshSummary } = usePartner()
+  const isPlatformAdmin = callerRole === 'ADMIN'
 
   const [readiness, setReadiness] = useState<PartnershipReadinessResponse | null>(null)
+  const loadSeqRef = useRef(0)
+  const activeFacilityRef = useRef(selectedFacilityId)
+  const isHiRef = useRef(isHi)
+  useEffect(() => {
+    activeFacilityRef.current = selectedFacilityId
+  }, [selectedFacilityId])
+  useEffect(() => {
+    isHiRef.current = isHi
+  }, [isHi])
   const [timezone, setTimezone] = useState('Asia/Kolkata')
   const [advisoryMinutes, setAdvisoryMinutes] = useState('')
   const [supportContact, setSupportContact] = useState('')
@@ -51,17 +62,22 @@ export const PartnerSettingsPage: React.FC = () => {
   const [notice, setNotice] = useState<{ msg: string; isError: boolean } | null>(null)
 
   const loadAll = useCallback(async () => {
-    if (!selectedFacilityId || !canManageFacility) {
+    const targetFacilityId = selectedFacilityId
+    if (!targetFacilityId || !canManageFacility) {
+      setReadiness(null)
+      setError(null)
       setLoading(false)
       return
     }
+    const seq = ++loadSeqRef.current
     setLoading(true)
     setError(null)
     try {
       const [settings, ready] = await Promise.all([
-        fetchFacilitySettings(selectedFacilityId),
-        fetchFacilityReadinessScoped(selectedFacilityId),
+        fetchFacilitySettings(targetFacilityId),
+        fetchFacilityReadinessScoped(targetFacilityId),
       ])
+      if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
       setTimezone(settings.timezone || 'Asia/Kolkata')
       setAdvisoryMinutes(
         settings.advisory_no_show_minutes != null ? String(settings.advisory_no_show_minutes) : ''
@@ -79,15 +95,34 @@ export const PartnerSettingsPage: React.FC = () => {
       setHours(mapped)
       setReadiness(ready)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load facility settings')
+      if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
+      const isHindi = isHiRef.current
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHindi
+            ? 'केंद्र सेटिंग्स लोड नहीं हो सकीं'
+            : 'Unable to load facility settings'
+      )
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [selectedFacilityId, canManageFacility])
 
   useEffect(() => {
-    document.title = 'Settings — Partner Portal — QueuelessBharat'
+    document.title = isHi
+      ? 'सेटिंग्स — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Settings — Partner Portal — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
+    setReadiness(null)
+    setError(null)
+    setNotice(null)
     void loadAll()
+    return () => {
+      loadSeqRef.current += 1
+    }
   }, [loadAll])
 
   if (!canManageFacility) {
@@ -96,8 +131,9 @@ export const PartnerSettingsPage: React.FC = () => {
         role="alert"
         className="p-5 rounded-[10px] border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)] text-[var(--qb-err-ink)] text-[13px]"
       >
-        Facility manager or platform administrator permissions are required to view or update
-        operational settings.
+        {isHi
+          ? 'संचालन सेटिंग्स देखने या अपडेट करने के लिए केंद्र प्रबंधक या प्लेटफ़ॉर्म प्रशासक की अनुमति आवश्यक है।'
+          : 'Facility manager or platform administrator permissions are required to view or update operational settings.'}
       </div>
     )
   }
@@ -235,32 +271,64 @@ export const PartnerSettingsPage: React.FC = () => {
                         {pt('Why this active partner is not yet eligible for public citizen live queues:')}
                       </div>
                       <ul className="list-disc pl-5 space-y-0.5">
-                        {pendingPublicChecks.map((pc) => (
-                          <li key={pc.code}>
-                            {pc.label} — {formatReadinessDetail(pc.code, pc.detail)}
-                          </li>
-                        ))}
+                        {pendingPublicChecks.map((pc) => {
+                          const pres = presentReadinessCheck(pc, {
+                            isHi,
+                            facilityId: selectedFacilityId || undefined,
+                            isAdmin: isPlatformAdmin,
+                            canManageFacility,
+                          })
+                          return (
+                            <li key={pc.code}>
+                              <span className="font-medium">{pres.label}</span> — {pres.detail}
+                              {pres.remediation && (
+                                <Link
+                                  to={pres.remediation.to}
+                                  className="ml-2 font-semibold underline underline-offset-2"
+                                >
+                                  {pres.remediation.label} &rarr;
+                                </Link>
+                              )}
+                            </li>
+                          )
+                        })}
                       </ul>
                     </div>
                   )}
 
                 <ul className="divide-y divide-[var(--qb-border)] border border-[var(--qb-border)] rounded-lg overflow-hidden">
-                  {readiness.checks.map((chk) => (
-                    <li
-                      key={chk.code}
-                      className="px-3.5 py-2.5 flex items-start justify-between gap-3 text-[12.5px] bg-[var(--qb-surface)]"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[var(--qb-text)]">{chk.label}</div>
-                        <div className="text-[11.5px] text-[var(--qb-text-muted)] mt-0.5">
-                          {formatReadinessDetail(chk.code, chk.detail)}
+                  {readiness.checks.map((chk) => {
+                    const pres = presentReadinessCheck(chk, {
+                      isHi,
+                      facilityId: selectedFacilityId || undefined,
+                      isAdmin: isPlatformAdmin,
+                      canManageFacility,
+                    })
+                    return (
+                      <li
+                        key={chk.code}
+                        className="px-3.5 py-2.5 flex items-start justify-between gap-3 text-[12.5px] bg-[var(--qb-surface)]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--qb-text)]">{pres.label}</div>
+                          <div className="text-[11.5px] text-[var(--qb-text-muted)] mt-0.5">
+                            {pres.detail}
+                            {pres.remediation && (
+                              <Link
+                                to={pres.remediation.to}
+                                className="ml-2 font-semibold text-[var(--qb-accent)] hover:underline"
+                              >
+                                {pres.remediation.label} &rarr;
+                              </Link>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <PartnerBadge tone={chk.passed ? 'ok' : 'warn'} className="shrink-0">
-                        {chk.passed ? (isHi ? 'पूर्ण' : 'Pass') : isHi ? 'लंबित' : 'Pending'}
-                      </PartnerBadge>
-                    </li>
-                  ))}
+                        <PartnerBadge tone={chk.passed ? 'ok' : 'warn'} className="shrink-0">
+                          {chk.passed ? (isHi ? 'पूर्ण' : 'Pass') : isHi ? 'लंबित' : 'Pending'}
+                        </PartnerBadge>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             )}
@@ -351,7 +419,7 @@ export const PartnerSettingsPage: React.FC = () => {
                       >
                         <div className="w-24 flex items-center gap-2 shrink-0">
                           <span className="text-[12px] font-medium text-[var(--qb-text)]">
-                            {d.label}
+                            {isHi ? d.hiLabel : d.enLabel}
                           </span>
                         </div>
                         {isClosed ? (
@@ -374,7 +442,7 @@ export const PartnerSettingsPage: React.FC = () => {
                           <div className="flex items-center gap-1.5 flex-1 min-w-0">
                             <input
                               type="time"
-                              aria-label={`${d.label} open time`}
+                              aria-label={isHi ? `${d.hiLabel} खुलने का समय` : `${d.enLabel} open time`}
                               value={val.open}
                               onChange={(e) =>
                                 setHours((prev) => ({
@@ -387,7 +455,7 @@ export const PartnerSettingsPage: React.FC = () => {
                             <span className="text-[11px] text-[var(--qb-text-muted)]">{pt('to')}</span>
                             <input
                               type="time"
-                              aria-label={`${d.label} close time`}
+                              aria-label={isHi ? `${d.hiLabel} बंद होने का समय` : `${d.enLabel} close time`}
                               value={val.close}
                               onChange={(e) =>
                                 setHours((prev) => ({
@@ -399,7 +467,7 @@ export const PartnerSettingsPage: React.FC = () => {
                             />
                             <button
                               type="button"
-                              aria-label={`Mark ${d.label} closed`}
+                              aria-label={isHi ? `${d.hiLabel} बंद चिह्नित करें` : `Mark ${d.enLabel} closed`}
                               onClick={() =>
                                 setHours((prev) => {
                                   const next = { ...prev }

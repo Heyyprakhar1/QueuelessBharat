@@ -158,7 +158,12 @@ export const ControlOverviewPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    document.title = 'Overview — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'सारांश — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Overview — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const controller = new AbortController()
     loadAll(controller.signal)
     return () => controller.abort()
@@ -218,13 +223,18 @@ export const ControlOverviewPage: React.FC = () => {
       {/* Segmented Operational KPI Strip (independent error state) */}
       {summaryLoading ? (
         <Panel>
-          <SectionLoading label="Loading directory summary" rows={2} />
+          <SectionLoading label={isHi ? 'निर्देशिका सारांश लोड हो रहा है' : 'Loading directory summary'} rows={2} />
         </Panel>
       ) : summaryError || !summary ? (
         <Panel>
           <SectionError
-            title="Summary metrics unavailable"
-            message={summaryError || 'Could not load aggregate directory metrics.'}
+            title={isHi ? 'सारांश आँकड़े अनुपलब्ध' : 'Summary metrics unavailable'}
+            message={
+              summaryError ||
+              (isHi
+                ? 'समग्र निर्देशिका आँकड़े लोड नहीं हो सके।'
+                : 'Could not load aggregate directory metrics.')
+            }
             onRetry={() => loadAll()}
           />
         </Panel>
@@ -340,28 +350,34 @@ export const ControlOverviewPage: React.FC = () => {
               </Link>
             </div>
             {workloadLoading ? (
-              <SectionLoading label="Loading review workload" rows={3} />
+              <SectionLoading label={isHi ? 'समीक्षा कार्यभार लोड हो रहा है' : 'Loading review workload'} rows={3} />
             ) : workloadError ? (
               <SectionError
-                title="Unable to load review workload"
+                title={isHi ? 'समीक्षा कार्यभार लोड नहीं हो सका' : 'Unable to load review workload'}
                 message={workloadError}
                 onRetry={() => loadAll()}
               />
             ) : workload.length === 0 ? (
               <SectionEmpty
-                title="Review queue is clear"
-                description="No real facilities currently await verification."
+                title={isHi ? 'समीक्षा कतार खाली है' : 'Review queue is clear'}
+                description={
+                  isHi
+                    ? 'अभी सत्यापन के लिए कोई वास्तविक केंद्र प्रतीक्षारत नहीं है।'
+                    : 'No real facilities currently await verification.'
+                }
                 action={
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <Link to="/control/directory/facilities/new" className={ctrlBtnSm}>
-                      Create facility
+                      {pt('Create facility')}
                     </Link>
                     {devSimulationEnabled && summary && summary.simulated_facilities > 0 && (
                       <Link
                         to="/control/directory/reviews?scope=simulated"
                         className={ctrlBtnSm}
                       >
-                        Inspect simulated ({summary.simulated_facilities}, dev)
+                        {isHi
+                          ? `सिमुलेटेड देखें (${summary.simulated_facilities}, डेव)`
+                          : `Inspect simulated (${summary.simulated_facilities}, dev)`}
                       </Link>
                     )}
                   </div>
@@ -389,7 +405,7 @@ export const ControlOverviewPage: React.FC = () => {
                       to={`/control/directory/reviews?facility=${encodeURIComponent(f.id)}`}
                       className={`${ctrlBtnSm} self-start sm:self-center`}
                     >
-                      Review
+                      {isHi ? 'समीक्षा करें' : 'Review'}
                     </Link>
                   </div>
                 ))}
@@ -410,17 +426,21 @@ export const ControlOverviewPage: React.FC = () => {
               </Link>
             </div>
             {activityLoading ? (
-              <SectionLoading label="Loading audit activity" rows={3} />
+              <SectionLoading label={isHi ? 'ऑडिट गतिविधि लोड हो रही है' : 'Loading audit activity'} rows={3} />
             ) : activityError ? (
               <SectionError
-                title="Unable to load recent activity"
+                title={isHi ? 'हाल की गतिविधि लोड नहीं हो सकी' : 'Unable to load recent activity'}
                 message={activityError}
                 onRetry={() => loadAll()}
               />
             ) : activity.length === 0 ? (
               <SectionEmpty
-                title="No administrative activity yet"
-                description="Directory creations, reviews, and publication updates appear here automatically."
+                title={isHi ? 'अभी कोई प्रशासनिक गतिविधि नहीं' : 'No administrative activity yet'}
+                description={
+                  isHi
+                    ? 'केंद्र जोड़ने, समीक्षा और प्रकाशन के अपडेट यहाँ अपने आप दिखाई देते हैं।'
+                    : 'Directory creations, reviews, and publication updates appear here automatically.'
+                }
               />
             ) : (
               <div>
@@ -448,16 +468,23 @@ export const ControlOverviewPage: React.FC = () => {
                             {item.provenance_source === 'current_record' && (
                               <span
                                 className="text-[10.5px] text-[var(--qb-text-muted)]"
-                                title="Derived from current record state; not recorded at event time."
+                                title={
+                                  isHi
+                                    ? 'वर्तमान रिकॉर्ड स्थिति से अनुमानित; घटना के समय दर्ज नहीं।'
+                                    : 'Derived from current record state; not recorded at event time.'
+                                }
                               >
-                                (current record)
+                                {isHi ? '(वर्तमान रिकॉर्ड)' : '(current record)'}
                               </span>
                             )}
                           </>
                         )}
                       </div>
                       <div className="text-xs text-[var(--qb-text-muted)] truncate">
-                        {item.note || `${formatLabel(item.entity_type)} record updated`}
+                        {item.note ||
+                          (isHi
+                            ? `${formatLabel(item.entity_type)} रिकॉर्ड अपडेट किया गया`
+                            : `${formatLabel(item.entity_type)} record updated`)}
                       </div>
                     </div>
                     <span className="col-start-2 sm:col-start-auto font-mono-num text-[11.5px] text-[var(--qb-text-muted)] whitespace-nowrap">
@@ -474,56 +501,66 @@ export const ControlOverviewPage: React.FC = () => {
           <Panel>
             <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
               <h2 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                Reported Health
+                {pt('Reported Health')}
               </h2>
               <Link
                 to="/control/system-health"
                 className="text-[12.5px] font-semibold text-[var(--qb-accent)] hover:underline whitespace-nowrap"
               >
-                Details &rarr;
+                {pt('Details →')}
               </Link>
             </div>
             <div className="divide-y divide-[var(--qb-border)] text-[13px]">
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">API service</span>
+                <span className="text-[var(--qb-text-secondary)]">{pt('API service')}</span>
                 {healthError ? (
-                  <CtrlBadge tone="err">Unreachable</CtrlBadge>
+                  <CtrlBadge tone="err">{pt('Unreachable')}</CtrlBadge>
                 ) : health?.status === 'ok' ? (
-                  <CtrlBadge tone="ok">Operational</CtrlBadge>
+                  <CtrlBadge tone="ok">{pt('Operational')}</CtrlBadge>
                 ) : health ? (
-                  <CtrlBadge tone="warn">Degraded</CtrlBadge>
+                  <CtrlBadge tone="warn">{pt('Degraded')}</CtrlBadge>
                 ) : (
-                  <CtrlBadge tone="neutral">Checking</CtrlBadge>
+                  <CtrlBadge tone="neutral">{pt('Checking')}</CtrlBadge>
                 )}
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">PostgreSQL database</span>
+                <span className="text-[var(--qb-text-secondary)]">{pt('PostgreSQL database')}</span>
                 {healthError ? (
-                  <CtrlBadge tone="err">Unreachable</CtrlBadge>
+                  <CtrlBadge tone="err">{pt('Unreachable')}</CtrlBadge>
                 ) : health?.database === 'connected' ? (
-                  <CtrlBadge tone="ok">Connected</CtrlBadge>
+                  <CtrlBadge tone="ok">{pt('Connected')}</CtrlBadge>
                 ) : health ? (
-                  <CtrlBadge tone="err">Disconnected</CtrlBadge>
+                  <CtrlBadge tone="err">{pt('Disconnected')}</CtrlBadge>
                 ) : (
-                  <CtrlBadge tone="neutral">Checking</CtrlBadge>
+                  <CtrlBadge tone="neutral">{pt('Checking')}</CtrlBadge>
                 )}
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
                 <span className="text-[var(--qb-text-secondary)]">
-                  Cache / rate limiter (Valkey)
+                  {pt('Cache / rate limiter (Valkey)')}
                 </span>
-                <CtrlBadge tone="neutral">Not checked</CtrlBadge>
+                <CtrlBadge tone="neutral">{pt('Not checked')}</CtrlBadge>
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">Environment</span>
+                <span className="text-[var(--qb-text-secondary)]">{pt('Environment')}</span>
                 <span className="font-mono-num text-xs text-[var(--qb-text-muted)]">
                   {health?.environment || '—'}
                 </span>
               </div>
               <p className="px-4 py-2.5 text-[11.5px] text-[var(--qb-text-muted)] leading-relaxed">
-                Only API liveness and database connectivity are reported by{' '}
-                <code className="font-mono-num">/api/v1/health</code>. Valkey and full deployment
-                health are not verified here.
+                {isHi ? (
+                  <>
+                    यहाँ केवल <code className="font-mono-num">/api/v1/health</code> से API और डेटाबेस
+                    कनेक्शन की जाँच दिखाई जाती है। Valkey और संपूर्ण सिस्टम स्थिति की जाँच यहाँ नहीं
+                    होती।
+                  </>
+                ) : (
+                  <>
+                    Only API liveness and database connectivity are reported by{' '}
+                    <code className="font-mono-num">/api/v1/health</code>. Valkey and full
+                    deployment health are not verified here.
+                  </>
+                )}
               </p>
             </div>
           </Panel>
@@ -531,18 +568,18 @@ export const ControlOverviewPage: React.FC = () => {
           <Panel>
             <div className="px-4 py-3 border-b border-[var(--qb-border)]">
               <h2 className="text-[13.5px] font-semibold text-[var(--qb-text)]">
-                Operational Summary
+                {pt('Operational Summary')}
               </h2>
             </div>
             <div className="p-4 space-y-2.5 text-[13px]">
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">Real directory records</span>
+                <span className="text-[var(--qb-text-secondary)]">{pt('Real directory records')}</span>
                 <span className="font-mono-num text-[var(--qb-text)]">
                   {summary ? summary.total_facilities : '—'}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">Pending staff approvals</span>
+                <span className="text-[var(--qb-text-secondary)]">{pt('Pending staff approvals')}</span>
                 <Link
                   to="/control/team"
                   className="font-semibold text-[var(--qb-accent)] hover:underline font-mono-num"
@@ -551,13 +588,17 @@ export const ControlOverviewPage: React.FC = () => {
                 </Link>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">Archived records</span>
+                <span className="text-[var(--qb-text-secondary)]">
+                  {isHi ? 'संग्रहीत रिकॉर्ड' : 'Archived records'}
+                </span>
                 <span className="font-mono-num text-[var(--qb-text-muted)]">
                   {summary ? summary.archived_facilities : '—'}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--qb-text-secondary)]">Simulated (isolated)</span>
+                <span className="text-[var(--qb-text-secondary)]">
+                  {isHi ? 'सिमुलेटेड (अलग रखा गया)' : 'Simulated (isolated)'}
+                </span>
                 <span className="flex items-center gap-2">
                   <span className="font-mono-num text-[var(--qb-warn-ink)]">
                     {summary ? summary.simulated_facilities : '—'}
@@ -567,14 +608,15 @@ export const ControlOverviewPage: React.FC = () => {
                       to="/control/directory/facilities?provenance=simulated"
                       className="text-xs font-semibold text-[var(--qb-accent)] hover:underline whitespace-nowrap"
                     >
-                      Inspect (dev) &rarr;
+                      {isHi ? 'जाँचें (डेव) →' : 'Inspect (dev) →'}
                     </Link>
                   )}
                 </span>
               </div>
               <p className="pt-2.5 border-t border-[var(--qb-border)] text-xs text-[var(--qb-text-muted)] leading-relaxed">
-                Real metrics exclude simulated fixtures. Directory verification confirms metadata
-                accuracy only and never enables online queues.
+                {isHi
+                  ? 'वास्तविक आँकड़ों में सिमुलेटेड रिकॉर्ड शामिल नहीं होते। निर्देशिका सत्यापन केवल जानकारी की पुष्टि करता है — इससे ऑनलाइन कतारें चालू नहीं होतीं।'
+                  : 'Real metrics exclude simulated fixtures. Directory verification confirms metadata accuracy only and never enables online queues.'}
               </p>
             </div>
           </Panel>
@@ -583,52 +625,56 @@ export const ControlOverviewPage: React.FC = () => {
 
       <ControlDrawer
         isOpen={Boolean(selectedAudit)}
-        title={selectedAudit ? `Audit Event — ${selectedAudit.id.slice(0, 8)}` : 'Audit Event'}
+        title={
+          selectedAudit
+            ? `${isHi ? 'ऑडिट घटना' : 'Audit Event'} — ${selectedAudit.id.slice(0, 8)}`
+            : isHi ? 'ऑडिट घटना' : 'Audit Event'
+        }
         onClose={() => setSelectedAudit(null)}
       >
         {selectedAudit && (
           <>
             <dl className="grid grid-cols-[120px_1fr] gap-y-2 gap-x-3 text-[13px]">
-              <dt className="text-[var(--qb-text-muted)]">Timestamp</dt>
+              <dt className="text-[var(--qb-text-muted)]">{isHi ? 'समय' : 'Timestamp'}</dt>
               <dd className="font-mono-num">{formatUtcDateTime(selectedAudit.created_at)}</dd>
-              <dt className="text-[var(--qb-text-muted)]">Action</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Action')}</dt>
               <dd className="flex flex-wrap items-center gap-1.5">
                 <CtrlBadge tone="info" className="font-mono-num">
                   {selectedAudit.action}
                 </CtrlBadge>
                 {selectedAudit.is_simulated && <ProvenanceBadgeCtrl status="simulated" />}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Origin</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Origin')}</dt>
               <dd className="space-y-0.5">
                 <div>
                   {selectedAudit.is_simulated === true
-                    ? 'Simulated fixture (dev only)'
+                    ? isHi ? 'सिमुलेटेड रिकॉर्ड (केवल डेव)' : 'Simulated fixture (dev only)'
                     : selectedAudit.is_simulated === false
-                      ? 'Real directory record'
-                      : 'Not recorded / unknown'}
+                      ? isHi ? 'वास्तविक निर्देशिका रिकॉर्ड' : 'Real directory record'
+                      : isHi ? 'दर्ज नहीं / अज्ञात' : 'Not recorded / unknown'}
                 </div>
                 <div className="text-[11.5px] text-[var(--qb-text-muted)]">
                   {selectedAudit.provenance_source === 'event'
-                    ? 'Source: recorded in immutable event payload.'
+                    ? isHi ? 'स्रोत: अपरिवर्तनीय घटना रिकॉर्ड में दर्ज।' : 'Source: recorded in immutable event payload.'
                     : selectedAudit.provenance_source === 'current_record'
-                      ? 'Source: inferred from current record state (not recorded at event time).'
-                      : 'Source: unavailable.'}
+                      ? isHi ? 'स्रोत: वर्तमान रिकॉर्ड स्थिति से अनुमानित।' : 'Source: inferred from current record state (not recorded at event time).'
+                      : isHi ? 'स्रोत: अनुपलब्ध।' : 'Source: unavailable.'}
                 </div>
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Record</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Record')}</dt>
               <dd className="font-mono-num break-all">
                 {selectedAudit.entity_type}:{selectedAudit.entity_id}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Actor ID</dt>
+              <dt className="text-[var(--qb-text-muted)]">{isHi ? 'कर्ता ID' : 'Actor ID'}</dt>
               <dd className="font-mono-num break-all">
                 {selectedAudit.actor_user_id || 'system'}
               </dd>
-              <dt className="text-[var(--qb-text-muted)]">Note</dt>
+              <dt className="text-[var(--qb-text-muted)]">{pt('Note')}</dt>
               <dd>{selectedAudit.note || '—'}</dd>
             </dl>
             <div>
               <div className="text-xs font-medium text-[var(--qb-text-muted)] mb-1.5">
-                Change Details (Read-Only)
+                {isHi ? 'बदलाव विवरण (केवल पढ़ने योग्य)' : 'Change Details (Read-Only)'}
               </div>
               <pre className="p-3 rounded-lg bg-[var(--qb-surface-subtle)] border border-[var(--qb-border)] font-mono-num text-xs overflow-x-auto whitespace-pre-wrap break-words">
                 {JSON.stringify(selectedAudit.changes, null, 2)}

@@ -1,8 +1,8 @@
 import type React from 'react'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { fetchAdminFacilities } from '../api/adminDirectory'
+import { Link, useSearchParams } from 'react-router-dom'
+import { fetchAdminFacilities, fetchAdminFacility } from '../api/adminDirectory'
 import { isDevSimulationAllowed } from '../api/directory'
 import {
   CtrlIcon,
@@ -29,6 +29,11 @@ export const ControlPublicationPage: React.FC = () => {
   const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].control.pages
   const devSimulationEnabled = isDevSimulationAllowed()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const targetFacilityId = (searchParams.get('facility') || '').trim()
+  const [targetFacility, setTargetFacility] = useState<AdminFacility | null>(null)
+  const [targetError, setTargetError] = useState<string | null>(null)
+  const [targetLoading, setTargetLoading] = useState(false)
   const [items, setItems] = useState<AdminFacility[]>([])
   const [total, setTotal] = useState(0)
   const [searchInput, setSearchInput] = useState('')
@@ -73,21 +78,70 @@ export const ControlPublicationPage: React.FC = () => {
         })
         .catch((err) => {
           if (signal?.aborted) return
-          setError(err instanceof Error ? err.message : 'Unable to load publication list')
+          setError(
+            err instanceof Error
+              ? err.message
+              : isHi
+                ? 'प्रकाशन सूची लोड नहीं हो सकी'
+                : 'Unable to load publication list'
+          )
         })
         .finally(() => {
           if (!signal?.aborted) setLoading(false)
         })
     },
-    [query, pubFilter, includeArchived, devSimulationEnabled, includeSimulated, offset]
+    [query, pubFilter, includeArchived, devSimulationEnabled, includeSimulated, offset, isHi]
   )
 
   useEffect(() => {
-    document.title = 'Publication — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'प्रकाशन — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Publication — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const controller = new AbortController()
     load(controller.signal)
     return () => controller.abort()
   }, [load])
+
+  useEffect(() => {
+    if (!targetFacilityId) {
+      setTargetFacility(null)
+      setTargetError(null)
+      setTargetLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setTargetFacility(null)
+    setTargetError(null)
+    setTargetLoading(true)
+    fetchAdminFacility(targetFacilityId, controller.signal)
+      .then((fac) => {
+        if (controller.signal.aborted) return
+        setTargetFacility(fac)
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        setTargetError(
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'लक्षित केंद्र नहीं मिल सका।'
+              : 'Unable to load the requested facility.'
+        )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTargetLoading(false)
+      })
+    return () => controller.abort()
+  }, [targetFacilityId, isHi])
+
+  const clearTargetFacility = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('facility')
+    setSearchParams(next)
+  }
 
   const startRow = total === 0 ? 0 : offset + 1
   const endRow = Math.min(offset + limit, total)
@@ -117,6 +171,85 @@ export const ControlPublicationPage: React.FC = () => {
             : 'Citizens see published, non-archived, non-simulated facilities within permitted city policies. Unpartnered facilities remain informational only.'}
         </span>
       </div>
+
+      {targetFacilityId && (
+        targetLoading ? (
+          <Panel>
+            <SectionLoading
+              label={isHi ? 'लक्षित केंद्र लोड हो रहा है' : 'Loading requested facility'}
+              rows={2}
+            />
+          </Panel>
+        ) : targetError ? (
+          <div
+            role="alert"
+            data-testid="publication-target-error"
+            className="px-4 py-3 rounded-lg border border-[var(--qb-err-line)] bg-[var(--qb-err-bg)]/40 text-[var(--qb-err-ink)] text-[12.5px] flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>
+              {isHi
+                ? `लक्षित केंद्र "${targetFacilityId}" उपलब्ध नहीं है: ${targetError}`
+                : `Requested facility "${targetFacilityId}" could not be loaded: ${targetError}`}
+            </span>
+            <button type="button" onClick={clearTargetFacility} className={ctrlBtnSm}>
+              {pt('Clear filter')}
+            </button>
+          </div>
+        ) : targetFacility ? (
+          <Panel
+            className="border-[var(--qb-ok-line)] bg-[var(--qb-accent-soft)]/30"
+          >
+            <div
+              data-testid="publication-target-facility"
+              className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="text-[11px] font-semibold text-[var(--qb-accent-soft-ink)]">
+                  {isHi ? 'चयनित केंद्र' : 'Selected facility'}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/control/directory/facilities/${encodeURIComponent(targetFacility.id)}`}
+                    className="font-semibold text-[14px] text-[var(--qb-text)] hover:underline"
+                  >
+                    {targetFacility.name}
+                  </Link>
+                  <span className="text-xs text-[var(--qb-text-muted)]">
+                    {targetFacility.city}, {targetFacility.state}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <VerificationBadge status={targetFacility.verification_status} />
+                  <PublicationBadge
+                    status={targetFacility.publication_status}
+                    isArchived={targetFacility.is_archived}
+                  />
+                  <PartnershipBadge status={targetFacility.partnership_status} />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setModalFacility(targetFacility)}
+                  className={ctrlBtnSm}
+                >
+                  {targetFacility.publication_status === 'published'
+                    ? pt('Manage')
+                    : targetFacility.is_archived
+                      ? isHi ? 'पुनर्स्थापित / अपडेट करें' : 'Restore / Update'
+                      : targetFacility.data_provenance === 'simulated' ||
+                          targetFacility.verification_status !== 'verified'
+                        ? isHi ? 'पात्रता देखें' : 'Check eligibility'
+                        : isHi ? 'प्रकाशित करें' : 'Publish'}
+                </button>
+                <button type="button" onClick={clearTargetFacility} className={ctrlBtnSm}>
+                  {pt('Clear filter')}
+                </button>
+              </div>
+            </div>
+          </Panel>
+        ) : null
+      )}
 
       <Panel>
         <div className="px-4 py-3 border-b border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-3">
@@ -183,13 +316,17 @@ export const ControlPublicationPage: React.FC = () => {
         </div>
 
         {loading ? (
-          <SectionLoading label="Loading publication records" rows={5} />
+          <SectionLoading label={pt('Loading publication records')} rows={5} />
         ) : error ? (
-          <SectionError title="Unable to load facilities" message={error} onRetry={() => load()} />
+          <SectionError title={pt('Unable to load facilities')} message={error} onRetry={() => load()} />
         ) : items.length === 0 ? (
           <SectionEmpty
-            title="No facilities match this publication filter"
-            description="Adjust the publication state filter or create a new draft facility."
+            title={pt('No facilities match this publication filter')}
+            description={
+              isHi
+                ? 'प्रकाशन स्थिति फ़िल्टर बदलें या नया ड्राफ़्ट केंद्र जोड़ें।'
+                : 'Adjust the publication state filter or create a new draft facility.'
+            }
             action={
               pubFilter ? (
                 <button
@@ -228,7 +365,13 @@ export const ControlPublicationPage: React.FC = () => {
                   {items.map((f) => (
                     <tr
                       key={f.id}
-                      className="hover:bg-[var(--qb-surface-subtle)]/35 transition-colors"
+                      data-testid={`publication-row-${f.id}`}
+                      data-highlighted={f.id === targetFacilityId ? 'true' : 'false'}
+                      className={
+                        f.id === targetFacilityId
+                          ? 'bg-[var(--qb-accent-soft)]/35 transition-colors'
+                          : 'hover:bg-[var(--qb-surface-subtle)]/35 transition-colors'
+                      }
                     >
                       <td className="px-4 py-3 min-w-[200px]">
                         <Link
@@ -260,10 +403,13 @@ export const ControlPublicationPage: React.FC = () => {
                           className={ctrlBtnSm}
                         >
                           {f.publication_status === 'published'
-                            ? 'Manage'
+                            ? pt('Manage')
                             : f.is_archived
-                              ? 'Restore / Update'
-                              : 'Publish'}
+                              ? isHi ? 'पुनर्स्थापित / अपडेट करें' : 'Restore / Update'
+                              : f.data_provenance === 'simulated' ||
+                                  f.verification_status !== 'verified'
+                                ? isHi ? 'पात्रता देखें' : 'Check eligibility'
+                                : isHi ? 'प्रकाशित करें' : 'Publish'}
                         </button>
                       </td>
                     </tr>
@@ -300,7 +446,7 @@ export const ControlPublicationPage: React.FC = () => {
                       onClick={() => setModalFacility(f)}
                       className={ctrlBtnSm}
                     >
-                      Change visibility
+                      {isHi ? 'दृश्यता बदलें' : 'Change visibility'}
                     </button>
                   </div>
                 </div>
@@ -310,7 +456,9 @@ export const ControlPublicationPage: React.FC = () => {
             {/* Pagination */}
             <div className="px-4 py-3 border-t border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--qb-text-muted)]">
               <span className="font-mono-num">
-                Showing {startRow}–{endRow} of {total}
+                {isHi
+                  ? `${total} में से ${startRow}–${endRow} दिखाए जा रहे हैं`
+                  : `Showing ${startRow}–${endRow} of ${total}`}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -319,7 +467,7 @@ export const ControlPublicationPage: React.FC = () => {
                   onClick={() => setOffset(Math.max(0, offset - limit))}
                   className={ctrlBtnSm}
                 >
-                  Previous
+                  {pt('Previous')}
                 </button>
                 <button
                   type="button"
@@ -327,7 +475,7 @@ export const ControlPublicationPage: React.FC = () => {
                   onClick={() => setOffset(offset + limit)}
                   className={ctrlBtnSm}
                 >
-                  Next
+                  {pt('Next')}
                 </button>
               </div>
             </div>
@@ -338,7 +486,12 @@ export const ControlPublicationPage: React.FC = () => {
       <PublicationModal
         facility={modalFacility}
         onClose={() => setModalFacility(null)}
-        onUpdated={() => load()}
+        onUpdated={(updated) => {
+          if (targetFacilityId && updated.id === targetFacilityId) {
+            setTargetFacility(updated)
+          }
+          load()
+        }}
       />
     </div>
   )

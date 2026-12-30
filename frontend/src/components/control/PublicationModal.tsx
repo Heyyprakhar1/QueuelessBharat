@@ -54,11 +54,21 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
         publication_status: target,
         note: note.trim() || null,
       })
-      notify(`Updated "${updated.name}" to ${formatLabel(updated.publication_status)}.`)
+      notify(
+        isHi
+          ? `"${updated.name}" को ${formatLabel(updated.publication_status)} पर अपडेट किया गया।`
+          : `Updated "${updated.name}" to ${formatLabel(updated.publication_status)}.`
+      )
       onUpdated(updated)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update publication status')
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'प्रकाशन स्थिति अपडेट नहीं हो सकी'
+            : 'Unable to update publication status'
+      )
     } finally {
       setSaving(false)
     }
@@ -185,10 +195,21 @@ export const PublicationModal: React.FC<PublicationModalProps> = ({
 
           <div className="px-5 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/50 flex justify-end gap-2">
             <button type="button" onClick={onClose} disabled={saving} className={ctrlBtn}>
-              Cancel
+              {pt('Cancel')}
             </button>
-            <button type="submit" disabled={saving} className={ctrlBtnPrimary}>
-              {saving ? 'Updating…' : 'Confirm update'}
+            <button
+              type="submit"
+              disabled={
+                saving ||
+                (target === 'published' &&
+                  (facility.data_provenance === 'simulated' ||
+                    facility.verification_status !== 'verified'))
+              }
+              className={ctrlBtnPrimary}
+            >
+              {saving
+                ? isHi ? 'अपडेट हो रहा है…' : 'Updating…'
+                : isHi ? 'अपडेट की पुष्टि करें' : 'Confirm update'}
             </button>
           </div>
         </form>

@@ -91,7 +91,7 @@ export const SearchShell: React.FC<SearchShellProps> = ({
 
       <span aria-hidden="true" className="hidden sm:block w-px h-7 bg-[var(--qb-border)] shrink-0" />
 
-      <div className="flex items-center gap-2 px-2.5 py-1.5 border-t sm:border-t-0 border-[var(--qb-border)] sm:max-w-[205px]">
+      <div className="flex items-center gap-2 px-2.5 py-1.5 border-t sm:border-t-0 border-[var(--qb-border)] sm:min-w-[170px] sm:max-w-[230px]">
         <PinIcon className="w-4 h-4 text-[var(--qb-text-muted)] shrink-0" />
         <label htmlFor={citySelectId} className="sr-only">
           {cityAriaLabel}

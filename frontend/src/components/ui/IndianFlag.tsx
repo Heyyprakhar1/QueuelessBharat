@@ -1,4 +1,5 @@
 import type React from 'react'
+import { useOptionalLanguage } from '../../i18n'
 
 interface IndianFlagProps {
   className?: string
@@ -16,6 +17,8 @@ export const IndianFlag: React.FC<IndianFlagProps> = ({
   width,
   height,
 }) => {
+  const langCtx = useOptionalLanguage()
+  const flagLabel = langCtx?.language === 'hi' ? 'भारत का राष्ट्रीय ध्वज' : 'Flag of India'
   // Generate 24 spokes for the Ashoka Chakra
   const spokes = Array.from({ length: 24 }, (_, i) => {
     const angle = (i * 360) / 24
@@ -41,7 +44,7 @@ export const IndianFlag: React.FC<IndianFlagProps> = ({
       className={`inline-block shrink-0 rounded-xs overflow-hidden ${className}`}
       width={width}
       height={height}
-      aria-label="Flag of India"
+      aria-label={flagLabel}
       role="img"
     >
       {/* Saffron band */}

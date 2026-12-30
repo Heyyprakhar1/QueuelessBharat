@@ -1,5 +1,5 @@
 import type React from 'react'
-import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
+import { WORKSPACE_COPY, localizeEnum, useLanguage, usePortalText } from '../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { fetchAdminAnalyticsFacilities, fetchAdminAnalyticsOverview } from '../api/reports'
@@ -41,7 +41,9 @@ const IsolatedProvenanceSection: React.FC<{
   title: string
   description: string
   testId: string
-}> = ({ data, title, description, testId }) => (
+}> = ({ data, title, description, testId }) => {
+  const { isHi, pt } = usePortalText()
+  return (
   <PartnerPanel className="p-4 sm:p-5 space-y-3 border-[var(--qb-warn-line)]/80">
     <div data-testid={testId} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -49,43 +51,55 @@ const IsolatedProvenanceSection: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[14px] font-semibold text-[var(--qb-text)]">{title}</h3>
             <PartnerBadge tone={provenanceTone(data.provenance_classification)}>
-              {formatProvenanceClassLabel(data.provenance_classification)} ·{' '}
-              {formatCount(data.facility_count)} facilit{data.facility_count === 1 ? 'y' : 'ies'}
+              {formatProvenanceClassLabel(data.provenance_classification, isHi)} ·{' '}
+              {formatCount(data.facility_count)}{' '}
+              {isHi ? 'केंद्र' : `facilit${data.facility_count === 1 ? 'y' : 'ies'}`}
             </PartnerBadge>
           </div>
           <p className="text-[12px] text-[var(--qb-text-muted)] mt-0.5">{description}</p>
         </div>
-        <PartnerBadge tone="neutral">Excluded from non-simulated totals</PartnerBadge>
+        <PartnerBadge tone="neutral">
+          {isHi ? 'गैर-सिमुलेटेड योग से बाहर' : 'Excluded from non-simulated totals'}
+        </PartnerBadge>
       </div>
 
       <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-4 gap-2.5">
         <ReportKpiTile
-          label="Issued tokens"
+          label={isHi ? 'जारी टोकन' : 'Issued tokens'}
           value={formatCount(data.intake_cohort.total_issued)}
           basis="issued_date"
-          subline={`Rate ${formatRatePercent(data.intake_cohort.completion_rate.rate)}`}
+          subline={
+            isHi
+              ? `दर ${formatRatePercent(data.intake_cohort.completion_rate.rate)}`
+              : `Rate ${formatRatePercent(data.intake_cohort.completion_rate.rate)}`
+          }
         />
         <ReportKpiTile
-          label="Completed services"
+          label={isHi ? 'पूर्ण सेवाएँ' : 'Completed services'}
           value={formatCount(data.completion_activity.completed_sessions)}
           basis="completed_at"
         />
         <ReportKpiTile
-          label="Avg wait"
+          label={isHi ? 'औसत प्रतीक्षा' : 'Avg wait'}
           value={formatDurationSeconds(data.completion_activity.total_queue_wait.avg_seconds)}
           basis="completed_at"
-          subline={describeMetricStatSubline(data.completion_activity.total_queue_wait)}
+          subline={describeMetricStatSubline(data.completion_activity.total_queue_wait, undefined, isHi)}
         />
         <ReportKpiTile
-          label="Staffed / Active"
+          label={pt('Staffed / Active')}
           value={`${formatCount(data.current_snapshot.staffed_active_counters_now)} / ${formatCount(data.current_snapshot.active_counters_now)}`}
           basis="live"
-          subline={`${formatCount(data.current_snapshot.unstaffed_active_counters_now)} unstaffed`}
+          subline={
+            isHi
+              ? `${formatCount(data.current_snapshot.unstaffed_active_counters_now)} बिना स्टाफ़`
+              : `${formatCount(data.current_snapshot.unstaffed_active_counters_now)} unstaffed`
+          }
         />
       </div>
     </div>
   </PartnerPanel>
-)
+  )
+}
 
 export const ControlAnalyticsPage: React.FC = () => {
   const { language } = useLanguage()
@@ -114,8 +128,10 @@ export const ControlAnalyticsPage: React.FC = () => {
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    document.title = 'Analytics — Control Center — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'एनालिटिक्स — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Analytics — Control Center — QueuelessBharat'
+  }, [isHi])
 
   const applyPreset = (next: DatePreset) => {
     setPreset(next)
@@ -134,12 +150,24 @@ export const ControlAnalyticsPage: React.FC = () => {
   }
 
   const rangeError = useMemo(() => {
-    if (!startDate || !endDate) return 'Both start date and end date are required.'
-    if (startDate > endDate) return 'Start date must not be after end date.'
+    if (!startDate || !endDate) {
+      return isHi
+        ? 'प्रारंभ तिथि और अंतिम तिथि दोनों आवश्यक हैं।'
+        : 'Both start date and end date are required.'
+    }
+    if (startDate > endDate) {
+      return isHi
+        ? 'प्रारंभ तिथि अंतिम तिथि के बाद नहीं हो सकती।'
+        : 'Start date must not be after end date.'
+    }
     const days = inclusiveDaysBetween(startDate, endDate)
-    if (days > 93) return `Date range cannot exceed 93 inclusive days (selected ${days}).`
+    if (days > 93) {
+      return isHi
+        ? `तिथि सीमा अधिकतम 93 दिन हो सकती है (${days} दिन चुने गए)।`
+        : `Date range cannot exceed 93 inclusive days (selected ${days}).`
+    }
     return null
-  }, [startDate, endDate])
+  }, [startDate, endDate, isHi])
 
   const loadAnalytics = useCallback(async () => {
     if (rangeError) return
@@ -184,14 +212,23 @@ export const ControlAnalyticsPage: React.FC = () => {
     } catch (err) {
       if (controller.signal.aborted || seq !== seqRef.current) return
       if (err instanceof ApiError) {
+        const wait = err.retryAfterSeconds ?? 15
         const msg =
           err.status === 429
-            ? `Analytics rate limit reached. Retry in ${err.retryAfterSeconds ?? 15}s.`
-            : err.detail || err.message
+            ? isHi
+              ? `एनालिटिक्स अनुरोध सीमा पार हो गई है। कृपया ${wait} सेकंड बाद पुनः प्रयास करें।`
+              : `Analytics rate limit reached. Retry in ${wait}s.`
+            : isHi
+              ? 'एनालिटिक्स लोड करने में समस्या हुई।'
+              : err.detail || err.message
         setError({ status: err.status, message: msg })
       } else {
         setError({
-          message: err instanceof Error ? err.message : 'Unable to load platform analytics.',
+          message: isHi
+            ? 'प्लेटफ़ॉर्म एनालिटिक्स लोड नहीं हो सका।'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to load platform analytics.',
         })
       }
       setOverview(null)
@@ -209,6 +246,7 @@ export const ControlAnalyticsPage: React.FC = () => {
     publicationFilter,
     provenanceFilter,
     offset,
+    isHi,
   ])
 
   useEffect(() => {
@@ -251,7 +289,7 @@ export const ControlAnalyticsPage: React.FC = () => {
           </div>
           <p className="text-[12.5px] text-[var(--qb-text-secondary)]">
             {isHi
-              ? 'प्रत्येक केंद्र के स्थानीय समय क्षेत्र के अनुसार संचालन गतिविधि। डेवलपमेंट/UAT में गैर-सिम्युलेटेड रिकॉर्ड सत्यापित वास्तविक उपयोग नहीं हैं।'
+              ? 'प्रत्येक केंद्र के स्थानीय समय क्षेत्र के अनुसार संचालन गतिविधि। डेवलपमेंट/UAT में गैर-सिमुलेटेड रिकॉर्ड सत्यापित वास्तविक उपयोग नहीं हैं।'
               : "Cross-facility operational activity honoring each facility's resolved local timezone. Non-simulated records in development/UAT are not verified real-world adoption."}
           </p>
         </div>
@@ -382,18 +420,18 @@ export const ControlAnalyticsPage: React.FC = () => {
           <div role="alert" data-testid="analytics-error" className="space-y-2">
             <div className="text-[14px] font-semibold text-[var(--qb-err-ink)]">
               {error.status === 403
-                ? 'Administrator access required'
+                ? isHi ? 'प्रशासक अनुमति आवश्यक है' : 'Administrator access required'
                 : error.status === 401
-                  ? 'Session expired'
+                  ? pt('Session expired')
                   : error.status === 429
-                    ? 'Rate limit reached'
+                    ? pt('Rate limit reached')
                     : error.status === 503
-                      ? 'Analytics temporarily unavailable'
-                      : 'Unable to load analytics'}
+                      ? isHi ? 'एनालिटिक्स अस्थायी रूप से अनुपलब्ध' : 'Analytics temporarily unavailable'
+                      : isHi ? 'एनालिटिक्स लोड नहीं हो सका' : 'Unable to load analytics'}
             </div>
             <p className="text-[13px] text-[var(--qb-text-secondary)]">{error.message}</p>
             <button type="button" onClick={() => void loadAnalytics()} className={partnerBtnSm}>
-              Retry
+              {pt('Retry')}
             </button>
           </div>
         </PartnerPanel>
@@ -433,15 +471,19 @@ export const ControlAnalyticsPage: React.FC = () => {
                   id="heading-nonsim-totals"
                   className="text-[13px] font-semibold text-[var(--qb-text)]"
                 >
-                  Non-Simulated Operational Totals
+                  {isHi ? 'गैर-सिमुलेटेड संचालन योग' : 'Non-Simulated Operational Totals'}
                 </h2>
                 <PartnerBadge tone="info">
-                  {formatCount(prov.non_simulated_facilities)} non-simulated facilit
-                  {prov.non_simulated_facilities === 1 ? 'y' : 'ies'}
+                  {formatCount(prov.non_simulated_facilities)}{' '}
+                  {isHi
+                    ? 'गैर-सिमुलेटेड केंद्र'
+                    : `non-simulated facilit${prov.non_simulated_facilities === 1 ? 'y' : 'ies'}`}
                 </PartnerBadge>
               </div>
               <span className="text-[11px] text-[var(--qb-text-muted)]">
-                Simulated &amp; mixed-provenance records are never included in these totals.
+                {isHi
+                  ? 'सिमुलेटेड और मिश्रित स्रोत वाले रिकॉर्ड इन योगों में कभी शामिल नहीं किए जाते।'
+                  : 'Simulated & mixed-provenance records are never included in these totals.'}
               </span>
             </div>
 
@@ -451,18 +493,30 @@ export const ControlAnalyticsPage: React.FC = () => {
             >
               <ReportKpiTile
                 testId="admin-kpi-issued"
-                label="Tokens issued"
+                label={isHi ? 'जारी टोकन' : 'Tokens issued'}
                 value={formatCount(intake.total_issued)}
                 basis="issued_date"
-                helpText="Total tokens issued within the selected date window across non-simulated facilities."
-                subline={`${formatCount(intake.in_flight_count)} in flight`}
+                helpText={
+                  isHi
+                    ? 'चुनी गई अवधि में गैर-सिमुलेटेड केंद्रों पर जारी कुल टोकन।'
+                    : 'Total tokens issued within the selected date window across non-simulated facilities.'
+                }
+                subline={
+                  isHi
+                    ? `${formatCount(intake.in_flight_count)} प्रक्रिया में`
+                    : `${formatCount(intake.in_flight_count)} in flight`
+                }
               />
               <ReportKpiTile
                 testId="admin-kpi-completion-rate"
-                label="Completion rate"
+                label={isHi ? 'पूर्णता दर' : 'Completion rate'}
                 value={formatRatePercent(intake.completion_rate.rate)}
                 basis="issued_date"
-                helpText="Denominator: finished outcomes only (Completed + Cancelled + No-show), excluding in-flight tokens."
+                helpText={
+                  isHi
+                    ? 'केवल समाप्त परिणामों (पूर्ण + रद्द + अनुपस्थित) पर आधारित।'
+                    : 'Denominator: finished outcomes only (Completed + Cancelled + No-show), excluding in-flight tokens.'
+                }
                 badge={
                   <MetricStatusBadge
                     status={intake.completion_rate.status}
@@ -471,36 +525,54 @@ export const ControlAnalyticsPage: React.FC = () => {
                 }
                 subline={
                   intake.completion_rate.denominator_terminal === 0
-                    ? 'No finished outcomes'
-                    : `${formatCount(intake.completion_rate.numerator_completed)} ÷ ${formatCount(intake.completion_rate.denominator_terminal)} finished`
+                    ? isHi ? 'कोई समाप्त परिणाम नहीं' : 'No finished outcomes'
+                    : isHi
+                      ? `${formatCount(intake.completion_rate.numerator_completed)} ÷ ${formatCount(intake.completion_rate.denominator_terminal)} समाप्त`
+                      : `${formatCount(intake.completion_rate.numerator_completed)} ÷ ${formatCount(intake.completion_rate.denominator_terminal)} finished`
                 }
               />
               <ReportKpiTile
                 testId="admin-kpi-completed"
-                label="Completed services"
+                label={isHi ? 'पूर्ण सेवाएँ' : 'Completed services'}
                 value={formatCount(comp.completed_sessions)}
                 basis="completed_at"
-                helpText="Sessions completed during the selected window across non-simulated facilities."
+                helpText={
+                  isHi
+                    ? 'चुनी गई अवधि में गैर-सिमुलेटेड केंद्रों पर पूरी हुई सेवाएँ।'
+                    : 'Sessions completed during the selected window across non-simulated facilities.'
+                }
               />
               <ReportKpiTile
-                label="Avg wait"
+                label={pt('Avg Wait')}
                 value={formatDurationSeconds(comp.total_queue_wait.avg_seconds)}
                 basis="completed_at"
-                helpText="Average elapsed queue wait for completed sessions. Low samples can be skewed by outliers."
+                helpText={
+                  isHi
+                    ? 'पूर्ण सत्रों के लिए औसत प्रतीक्षा समय। कम नमूने होने पर परिणाम बदल सकते हैं।'
+                    : 'Average elapsed queue wait for completed sessions. Low samples can be skewed by outliers.'
+                }
                 badge={
                   <MetricStatusBadge
                     status={comp.total_queue_wait.status}
                     sampleCount={comp.total_queue_wait.sample_count}
                   />
                 }
-                subline={describeMetricStatSubline(comp.total_queue_wait)}
+                subline={describeMetricStatSubline(comp.total_queue_wait, undefined, isHi)}
               />
               <ReportKpiTile
-                label="Staffed / Active"
+                label={pt('Staffed / Active')}
                 value={`${formatCount(snap.staffed_active_counters_now)} / ${formatCount(snap.active_counters_now)}`}
                 basis="live"
-                helpText="Present-time count of active counters with authorized assigned staff versus total active counters."
-                subline={`${formatCount(snap.unstaffed_active_counters_now)} unstaffed`}
+                helpText={
+                  isHi
+                    ? 'वर्तमान में अधिकृत स्टाफ़ वाले सक्रिय काउंटर बनाम कुल सक्रिय काउंटर।'
+                    : 'Present-time count of active counters with authorized assigned staff versus total active counters.'
+                }
+                subline={
+                  isHi
+                    ? `${formatCount(snap.unstaffed_active_counters_now)} बिना स्टाफ़`
+                    : `${formatCount(snap.unstaffed_active_counters_now)} unstaffed`
+                }
               />
             </div>
           </section>
@@ -509,55 +581,73 @@ export const ControlAnalyticsPage: React.FC = () => {
           <section aria-labelledby="heading-posture" className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="heading-posture" className="text-[13px] font-semibold text-[var(--qb-text)]">
-                Directory &amp; Partnership Posture
+                {isHi ? 'निर्देशिका और साझेदारी स्थिति' : 'Directory & Partnership Posture'}
               </h2>
               <span className="text-[11px] text-[var(--qb-text-muted)]">
-                Overlapping governance categories — do not sum into a single total.
+                {isHi
+                  ? 'परस्पर अतिव्यापी श्रेणियाँ — इन्हें जोड़कर एक कुल संख्या न मानें।'
+                  : 'Overlapping governance categories — do not sum into a single total.'}
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <ReportKpiTile
-                label="Active partners"
+                label={pt('Active partners')}
                 value={formatCount(posture.active_partners)}
                 basis="posture"
               />
               <ReportKpiTile
-                label="Published listings"
+                label={isHi ? 'प्रकाशित सूचियाँ' : 'Published listings'}
                 value={formatCount(posture.published_listings)}
                 basis="posture"
               />
               <ReportKpiTile
-                label="Verified listings"
+                label={isHi ? 'सत्यापित सूचियाँ' : 'Verified listings'}
                 value={formatCount(posture.verified_listings)}
                 basis="posture"
               />
               <ReportKpiTile
-                label="Onboarding"
+                label={pt('Onboarding')}
                 value={formatCount(posture.onboarding_partners)}
                 basis="posture"
-                subline={`${formatCount(posture.partner_requested)} requested`}
+                subline={
+                  isHi
+                    ? `${formatCount(posture.partner_requested)} अनुरोधित`
+                    : `${formatCount(posture.partner_requested)} requested`
+                }
               />
               <ReportKpiTile
-                label="Draft listings"
+                label={isHi ? 'ड्राफ़्ट सूचियाँ' : 'Draft listings'}
                 value={formatCount(posture.draft_listings)}
                 basis="posture"
-                subline={`${formatCount(posture.archived_listings)} archived`}
+                subline={
+                  isHi
+                    ? `${formatCount(posture.archived_listings)} संग्रहीत`
+                    : `${formatCount(posture.archived_listings)} archived`
+                }
               />
               <ReportKpiTile
-                label="Unpartnered"
+                label={pt('Unpartnered')}
                 value={formatCount(posture.unpartnered_facilities)}
                 basis="posture"
-                subline={`${formatCount(posture.suspended_partners)} suspended`}
+                subline={
+                  isHi
+                    ? `${formatCount(posture.suspended_partners)} निलंबित`
+                    : `${formatCount(posture.suspended_partners)} suspended`
+                }
               />
             </div>
 
             <div className="text-[11.5px] text-[var(--qb-text-muted)] px-1 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>{posture.overlap_note}</span>
+              <span>
+                {isHi
+                  ? 'प्रत्येक केंद्र एक से अधिक प्रशासनिक श्रेणी में आ सकता है।'
+                  : posture.overlap_note}
+              </span>
               <span className="font-mono-num">
-                Inventory by provenance (mutually exclusive): {prov.non_simulated_facilities}{' '}
-                non-simulated · {prov.mixed_provenance_facilities} mixed ·{' '}
-                {prov.fully_simulated_facilities} simulated
+                {isHi
+                  ? `स्रोत के अनुसार केंद्र: ${prov.non_simulated_facilities} गैर-सिमुलेटेड · ${prov.mixed_provenance_facilities} मिश्रित · ${prov.fully_simulated_facilities} सिमुलेटेड`
+                  : `Inventory by provenance (mutually exclusive): ${prov.non_simulated_facilities} non-simulated · ${prov.mixed_provenance_facilities} mixed · ${prov.fully_simulated_facilities} simulated`}
               </span>
             </div>
           </section>
@@ -567,8 +657,12 @@ export const ControlAnalyticsPage: React.FC = () => {
             <IsolatedProvenanceSection
               testId="analytics-simulated-section"
               data={overview.simulated_totals}
-              title="Simulated Fixture Activity"
-              description="Synthetic development/test fixtures only. Never reflects real-world operational usage or customer adoption."
+              title={pt('Simulated Fixture Activity')}
+              description={
+                isHi
+                  ? 'केवल डेवलपमेंट/टेस्टिंग के लिए सिंथेटिक रिकॉर्ड। यह वास्तविक उपयोग नहीं दर्शाता।'
+                  : 'Synthetic development/test fixtures only. Never reflects real-world operational usage or customer adoption.'
+              }
             />
           )}
 
@@ -576,8 +670,12 @@ export const ControlAnalyticsPage: React.FC = () => {
             <IsolatedProvenanceSection
               testId="analytics-mixed-section"
               data={overview.mixed_provenance_totals}
-              title="Mixed-Provenance Facility Activity"
-              description="Facilities mixing simulated and non-simulated service records. Reported separately to avoid distorting operational metrics."
+              title={pt('Mixed-Provenance Facility Activity')}
+              description={
+                isHi
+                  ? 'वे केंद्र जिनमें सिमुलेटेड और गैर-सिमुलेटेड दोनों रिकॉर्ड हैं। वास्तविक आँकड़े न बिगड़ें इसलिए अलग दिखाए गए हैं।'
+                  : 'Facilities mixing simulated and non-simulated service records. Reported separately to avoid distorting operational metrics.'
+              }
             />
           )}
 
@@ -586,17 +684,18 @@ export const ControlAnalyticsPage: React.FC = () => {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <h2 className="text-[14px] font-semibold text-[var(--qb-text)]">
-                  Facility-Level Analytics
+                  {isHi ? 'केंद्र स्तर का एनालिटिक्स' : 'Facility-Level Analytics'}
                 </h2>
                 <p className="text-[12px] text-[var(--qb-text-muted)]">
-                  Each row applies that facility&apos;s resolved local timezone. Capacity reflects
-                  a live snapshot.
+                  {isHi
+                    ? 'प्रत्येक पंक्ति उस केंद्र के स्थानीय समय क्षेत्र का उपयोग करती है। क्षमता वर्तमान लाइव स्थिति है।'
+                    : "Each row applies that facility's resolved local timezone. Capacity reflects a live snapshot."}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <select
-                  aria-label="Filter by partnership status"
+                  aria-label={pt('Filter by partnership status')}
                   value={partnershipFilter}
                   onChange={(e) => {
                     setPartnershipFilter(e.target.value)
@@ -604,15 +703,17 @@ export const ControlAnalyticsPage: React.FC = () => {
                   }}
                   className={`${partnerSelect} min-h-[32px]`}
                 >
-                  <option value="">All partnerships</option>
-                  <option value="active_partner">Active partner</option>
-                  <option value="onboarding">Onboarding</option>
-                  <option value="partner_requested">Partner requested</option>
-                  <option value="suspended">Suspended</option>
-                  <option value="unpartnered">Unpartnered</option>
+                  <option value="">{pt('All partnerships')}</option>
+                  <option value="active_partner">{pt('Active partner')}</option>
+                  <option value="onboarding">{pt('Onboarding')}</option>
+                  <option value="partner_requested">{pt('Partner requested')}</option>
+                  <option value="suspended">{pt('Suspended')}</option>
+                  <option value="unpartnered">{pt('Unpartnered')}</option>
                 </select>
                 <select
-                  aria-label="Filter by publication status"
+                  aria-label={
+                    isHi ? 'प्रकाशन स्थिति से फ़िल्टर करें' : 'Filter by publication status'
+                  }
                   value={publicationFilter}
                   onChange={(e) => {
                     setPublicationFilter(e.target.value)
@@ -620,13 +721,13 @@ export const ControlAnalyticsPage: React.FC = () => {
                   }}
                   className={`${partnerSelect} min-h-[32px]`}
                 >
-                  <option value="">All publication</option>
-                  <option value="published">Published</option>
-                  <option value="draft">Draft</option>
-                  <option value="archived">Archived</option>
+                  <option value="">{pt('All publication')}</option>
+                  <option value="published">{pt('Published')}</option>
+                  <option value="draft">{pt('Draft')}</option>
+                  <option value="archived">{pt('Archived')}</option>
                 </select>
                 <select
-                  aria-label="Filter by data provenance"
+                  aria-label={isHi ? 'डेटा स्रोत से फ़िल्टर करें' : 'Filter by data provenance'}
                   value={provenanceFilter}
                   onChange={(e) => {
                     setProvenanceFilter(e.target.value)
@@ -634,20 +735,25 @@ export const ControlAnalyticsPage: React.FC = () => {
                   }}
                   className={`${partnerSelect} min-h-[32px]`}
                 >
-                  <option value="">All provenance</option>
-                  <option value="verified_source">Verified source</option>
-                  <option value="manually_maintained">Manually maintained</option>
-                  <option value="unverified">Unverified</option>
-                  <option value="simulated">Simulated</option>
+                  <option value="">{isHi ? 'सभी स्रोत' : 'All provenance'}</option>
+                  <option value="verified_source">{pt('Verified source')}</option>
+                  <option value="manually_maintained">{pt('Manually maintained')}</option>
+                  <option value="unverified">{pt('Unverified')}</option>
+                  <option value="simulated">{pt('Simulated')}</option>
                 </select>
               </div>
             </div>
 
             {/* Mobile card layout for improved density and readability */}
-            <div className="md:hidden space-y-2.5" aria-label="Facility-level analytics cards">
+            <div
+              className="md:hidden space-y-2.5"
+              aria-label={isHi ? 'केंद्र स्तर के एनालिटिक्स कार्ड' : 'Facility-level analytics cards'}
+            >
               {!facilities || facilities.items.length === 0 ? (
                 <div className="py-6 px-3 text-center text-[12.5px] text-[var(--qb-text-muted)] border border-[var(--qb-border)] rounded-[8px]">
-                  No facilities match the current provenance and status filters.
+                  {isHi
+                    ? 'वर्तमान स्रोत और स्थिति फ़िल्टर से कोई केंद्र मेल नहीं खाता।'
+                    : 'No facilities match the current provenance and status filters.'}
                 </div>
               ) : (
                 facilities.items.map((f) => (
@@ -661,35 +767,35 @@ export const ControlAnalyticsPage: React.FC = () => {
                           {f.name}
                         </div>
                         <div className="text-[11px] text-[var(--qb-text-muted)]">
-                          {f.city}, {f.state} · {f.partnership_status.replace(/_/g, ' ')} ·{' '}
-                          {f.publication_status}
+                          {f.city}, {f.state} · {localizeEnum('partnership', f.partnership_status, language)} ·{' '}
+                          {localizeEnum('publication', f.publication_status, language)}
                         </div>
                       </div>
                       <PartnerBadge tone={provenanceTone(f.provenance_classification)}>
-                        {formatProvenanceClassLabel(f.provenance_classification)}
+                        {formatProvenanceClassLabel(f.provenance_classification, isHi)}
                       </PartnerBadge>
                     </div>
                     <dl className="grid grid-cols-3 gap-2 text-[11.5px] pt-1 border-t border-[var(--qb-border)]">
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Issued</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{isHi ? 'जारी' : 'Issued'}</dt>
                         <dd className="font-mono-num font-semibold text-[var(--qb-text)]">
                           {formatCount(f.intake_issued_count)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Rate</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{isHi ? 'दर' : 'Rate'}</dt>
                         <dd className="font-mono-num font-semibold text-[var(--qb-text)]">
                           {formatRatePercent(f.intake_completion_rate.rate)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Completed</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{pt('Completed')}</dt>
                         <dd className="font-mono-num font-semibold text-[var(--qb-text)]">
                           {formatCount(f.completed_activity_count)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Avg Wait</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{pt('Avg Wait')}</dt>
                         <dd className="font-mono-num text-[var(--qb-text)]">
                           {formatDurationSeconds(f.total_queue_wait.avg_seconds)}{' '}
                           <span className="text-[10px] text-[var(--qb-text-muted)]">
@@ -698,17 +804,17 @@ export const ControlAnalyticsPage: React.FC = () => {
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Staffed</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{pt('Staffed')}</dt>
                         <dd className="font-mono-num text-[var(--qb-text)]">
                           {formatCount(f.staffed_active_counters_now)} /{' '}
                           {formatCount(f.active_counters_now)}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[var(--qb-text-muted)]">Timezone</dt>
+                        <dt className="text-[var(--qb-text-muted)]">{pt('Timezone')}</dt>
                         <dd className="font-mono-num text-[10.5px] text-[var(--qb-text-secondary)] truncate">
                           {f.resolved_timezone}
-                          {f.timezone_fallback_applied ? ' (fb)' : ''}
+                          {f.timezone_fallback_applied ? (isHi ? ' (फ़ॉलबैक)' : ' (fb)') : ''}
                         </dd>
                       </div>
                     </dl>
@@ -720,7 +826,7 @@ export const ControlAnalyticsPage: React.FC = () => {
             <div
               className="hidden md:block overflow-x-auto border border-[var(--qb-border)] rounded-[8px]"
               role="region"
-              aria-label="Facility-level analytics table"
+              aria-label={isHi ? 'केंद्र स्तर की एनालिटिक्स तालिका' : 'Facility-level analytics table'}
               tabIndex={0}
             >
               <table
@@ -728,26 +834,29 @@ export const ControlAnalyticsPage: React.FC = () => {
                 className="w-full text-left text-[12px] border-collapse"
               >
                 <caption className="sr-only">
-                  Per-facility operational metrics using each facility&apos;s resolved local
-                  timezone
+                  {isHi
+                    ? 'प्रत्येक केंद्र के स्थानीय समय क्षेत्र के अनुसार संचालन आँकड़े'
+                    : "Per-facility operational metrics using each facility's resolved local timezone"}
                 </caption>
                 <thead className="bg-[var(--qb-surface-subtle)] text-[var(--qb-text-secondary)]">
                   <tr>
-                    <th scope="col" className="py-2 px-3 font-medium">Facility</th>
-                    <th scope="col" className="py-2 px-3 font-medium">Timezone</th>
-                    <th scope="col" className="py-2 px-3 font-medium">Source type</th>
-                    <th scope="col" className="py-2 px-3 font-medium text-right">Issued</th>
+                    <th scope="col" className="py-2 px-3 font-medium">{pt('Facility')}</th>
+                    <th scope="col" className="py-2 px-3 font-medium">{pt('Timezone')}</th>
+                    <th scope="col" className="py-2 px-3 font-medium">{isHi ? 'स्रोत प्रकार' : 'Source type'}</th>
+                    <th scope="col" className="py-2 px-3 font-medium text-right">{isHi ? 'जारी' : 'Issued'}</th>
                     <th scope="col" className="py-2 px-3 font-medium text-right">
                       <span className="inline-flex items-center gap-1 justify-end">
-                        Rate
-                        <MetricHelpTip label="Facility Completion Rate">
-                          Completed ÷ finished outcomes (excludes in-flight tokens).
+                        {isHi ? 'दर' : 'Rate'}
+                        <MetricHelpTip label={isHi ? 'केंद्र पूर्णता दर' : 'Facility Completion Rate'}>
+                          {isHi
+                            ? 'पूर्ण ÷ समाप्त परिणाम (प्रक्रिया में चल रहे टोकन बाहर)।'
+                            : 'Completed ÷ finished outcomes (excludes in-flight tokens).'}
                         </MetricHelpTip>
                       </span>
                     </th>
-                    <th scope="col" className="py-2 px-3 font-medium text-right">Completed</th>
-                    <th scope="col" className="py-2 px-3 font-medium text-right">Avg Wait</th>
-                    <th scope="col" className="py-2 px-3 font-medium text-right">Staffed / Active</th>
+                    <th scope="col" className="py-2 px-3 font-medium text-right">{pt('Completed')}</th>
+                    <th scope="col" className="py-2 px-3 font-medium text-right">{pt('Avg Wait')}</th>
+                    <th scope="col" className="py-2 px-3 font-medium text-right">{pt('Staffed / Active')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--qb-border)]">
@@ -757,7 +866,9 @@ export const ControlAnalyticsPage: React.FC = () => {
                         colSpan={8}
                         className="py-6 px-3 text-center text-[var(--qb-text-muted)]"
                       >
-                        No facilities match the current provenance and status filters.
+                        {isHi
+                          ? 'वर्तमान स्रोत और स्थिति फ़िल्टर से कोई केंद्र मेल नहीं खाता।'
+                          : 'No facilities match the current provenance and status filters.'}
                       </td>
                     </tr>
                   ) : (
@@ -766,19 +877,21 @@ export const ControlAnalyticsPage: React.FC = () => {
                         <th scope="row" className="py-2.5 px-3 font-normal text-left">
                           <div className="font-medium text-[var(--qb-text)]">{f.name}</div>
                           <div className="text-[11px] text-[var(--qb-text-muted)]">
-                            {f.city}, {f.state} · {f.partnership_status.replace(/_/g, ' ')} ·{' '}
-                            {f.publication_status}
+                            {f.city}, {f.state} · {localizeEnum('partnership', f.partnership_status, language)} ·{' '}
+                            {localizeEnum('publication', f.publication_status, language)}
                           </div>
                         </th>
                         <td className="py-2.5 px-3 font-mono-num text-[11.5px] whitespace-nowrap">
                           {f.resolved_timezone}
                           {f.timezone_fallback_applied && (
-                            <span className="ml-1 text-[var(--qb-warn-ink)]">(fallback)</span>
+                            <span className="ml-1 text-[var(--qb-warn-ink)]">
+                              {isHi ? '(फ़ॉलबैक)' : '(fallback)'}
+                            </span>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
                           <PartnerBadge tone={provenanceTone(f.provenance_classification)}>
-                            {formatProvenanceClassLabel(f.provenance_classification)}
+                            {formatProvenanceClassLabel(f.provenance_classification, isHi)}
                           </PartnerBadge>
                         </td>
                         <td className="py-2.5 px-3 font-mono-num text-right">
@@ -810,9 +923,9 @@ export const ControlAnalyticsPage: React.FC = () => {
             {facilities && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--qb-text-muted)]">
                 <span className="font-mono-num">
-                  Showing {facilities.total === 0 ? 0 : offset + 1}–
-                  {Math.min(offset + facilities.items.length, facilities.total)} of{' '}
-                  {facilities.total}
+                  {isHi
+                    ? `${facilities.total} में से ${facilities.total === 0 ? 0 : offset + 1}–${Math.min(offset + facilities.items.length, facilities.total)} दिखाए जा रहे हैं`
+                    : `Showing ${facilities.total === 0 ? 0 : offset + 1}–${Math.min(offset + facilities.items.length, facilities.total)} of ${facilities.total}`}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -821,7 +934,7 @@ export const ControlAnalyticsPage: React.FC = () => {
                     disabled={offset === 0}
                     onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
                   >
-                    Previous
+                    {pt('Previous')}
                   </button>
                   <button
                     type="button"
@@ -829,7 +942,7 @@ export const ControlAnalyticsPage: React.FC = () => {
                     disabled={offset + PAGE_SIZE >= facilities.total}
                     onClick={() => setOffset(offset + PAGE_SIZE)}
                   >
-                    Next
+                    {pt('Next')}
                   </button>
                 </div>
               </div>

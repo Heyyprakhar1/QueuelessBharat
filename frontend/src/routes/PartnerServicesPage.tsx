@@ -1,11 +1,12 @@
 import type React from 'react'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchFacilityServices,
   updateServiceAvailability,
   updateServiceSettings,
 } from '../api/operations'
+import type { QrPosterTarget } from '../components/partner/QrPosterDialog'
 import {
   AvailabilityStateBadge,
   PartnerBadge,
@@ -21,11 +22,16 @@ import { ActionMenu } from '../components/ui/ActionMenu'
 import { usePartner } from '../context/PartnerContext'
 import type { FacilityServiceSummaryItem, ServiceAvailabilityStatus } from '../types/operations'
 
+const QrPosterDialog = lazy(() =>
+  import('../components/partner/QrPosterDialog').then((m) => ({ default: m.QrPosterDialog }))
+)
+
 export const PartnerServicesPage: React.FC = () => {
   const { language } = useLanguage()
   const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].partner.pages
-  const { selectedFacilityId, canManageFacility, refreshSummary } = usePartner()
+  const { selectedFacilityId, canManageFacility, refreshSummary, summary, isSimulatedFacility } =
+    usePartner()
 
   const [services, setServices] = useState<FacilityServiceSummaryItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -35,28 +41,78 @@ export const PartnerServicesPage: React.FC = () => {
 
   const [prefixTarget, setPrefixTarget] = useState<FacilityServiceSummaryItem | null>(null)
   const [prefixDraft, setPrefixDraft] = useState('')
+  const [qrTarget, setQrTarget] = useState<QrPosterTarget | null>(null)
+
+  const loadSeqRef = useRef(0)
+  const activeFacilityRef = useRef(selectedFacilityId)
+  const abortRef = useRef<AbortController | null>(null)
+  const isHiRef = useRef(isHi)
+
+  useEffect(() => {
+    activeFacilityRef.current = selectedFacilityId
+  }, [selectedFacilityId])
+
+  useEffect(() => {
+    isHiRef.current = isHi
+  }, [isHi])
 
   const loadServices = useCallback(async () => {
-    if (!selectedFacilityId || !canManageFacility) {
+    abortRef.current?.abort()
+    const targetFacilityId = selectedFacilityId
+    if (!targetFacilityId || !canManageFacility) {
       setServices([])
+      setError(null)
       setLoading(false)
       return
     }
+    const controller = new AbortController()
+    abortRef.current = controller
+    const seq = ++loadSeqRef.current
     setLoading(true)
     setError(null)
     try {
-      const data = await fetchFacilityServices(selectedFacilityId)
+      const data = await fetchFacilityServices(targetFacilityId, controller.signal)
+      if (seq !== loadSeqRef.current || activeFacilityRef.current !== targetFacilityId) return
       setServices(data)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load facility services')
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        seq !== loadSeqRef.current ||
+        activeFacilityRef.current !== targetFacilityId
+      ) {
+        return
+      }
+      const isHindi = isHiRef.current
+      setError(
+        err instanceof Error
+          ? err.message
+          : isHindi
+            ? 'केंद्र सेवाएँ लोड नहीं हो सकीं'
+            : 'Unable to load facility services'
+      )
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }, [selectedFacilityId, canManageFacility])
 
   useEffect(() => {
-    document.title = 'Services — Partner Portal — QueuelessBharat'
+    document.title = isHi
+      ? 'सेवाएँ — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Services — Partner Portal — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
+    setServices([])
+    setError(null)
+    setNotice(null)
+    setPrefixTarget(null)
+    setQrTarget(null)
     void loadServices()
+    return () => {
+      loadSeqRef.current += 1
+      abortRef.current?.abort()
+    }
   }, [loadServices])
 
   if (!canManageFacility) {
@@ -132,10 +188,38 @@ export const PartnerServicesPage: React.FC = () => {
             {wc.servicesSubtitle}
           </p>
         </div>
-        <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
-          {PartnerIcon.refresh('w-3.5 h-3.5')}
-          <span>{pt('Refresh')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {summary?.facility.slug && (
+            <button
+              type="button"
+              id="btn-facility-qr"
+              onClick={() =>
+                setQrTarget({
+                  kind: 'facility',
+                  facilityName: summary.facility.name,
+                  facilitySlug: summary.facility.slug,
+                  facilityCity: summary.facility.city,
+                  isSimulated: isSimulatedFacility || summary.facility.data_provenance === 'simulated',
+                  isLiveQueueOpen: summary.facility.is_live_queue_eligible,
+                  isPublished: summary.facility.publication_status === 'published',
+                  isVerified: summary.facility.verification_status === 'verified',
+                  partnershipStatus: summary.facility.partnership_status,
+                  publicAppBaseUrl: summary.public_app_base_url,
+                  publicAppOriginStatus: summary.public_app_origin_status,
+                  publicAppOriginWarning: summary.public_app_origin_warning,
+                })
+              }
+              className={partnerBtn}
+            >
+              {PartnerIcon.tv('w-3.5 h-3.5')}
+              <span>{pt('Facility QR poster')}</span>
+            </button>
+          )}
+          <button type="button" onClick={() => void loadServices()} className={partnerBtn}>
+            {PartnerIcon.refresh('w-3.5 h-3.5')}
+            <span>{pt('Refresh')}</span>
+          </button>
+        </div>
       </div>
 
       <div className="px-3.5 py-2.5 rounded-lg bg-[var(--ctrl-info-bg)] border border-[var(--ctrl-info-line)] text-[var(--ctrl-info-ink)] text-[12.5px] flex items-start gap-2.5">
@@ -267,13 +351,52 @@ export const PartnerServicesPage: React.FC = () => {
                             </button>
                           )}
                           <ActionMenu
-                            ariaLabel={`More actions for ${s.name}`}
+                            ariaLabel={
+                              isHi ? `${s.name} के लिए अधिक कार्रवाइयाँ` : `More actions for ${s.name}`
+                            }
                             disabled={isBusy}
                             items={[
+                              ...(summary?.facility.slug
+                                ? [
+                                    {
+                                      id: 'qr-poster',
+                                      label: pt('Printable QR poster'),
+                                      description: pt('Public service link only (no credentials).'),
+                                      onSelect: () =>
+                                        setQrTarget({
+                                          kind: 'service',
+                                          facilityName: summary.facility.name,
+                                          facilitySlug: summary.facility.slug,
+                                          facilityCity: summary.facility.city,
+                                          serviceId: s.id,
+                                          serviceName: s.name,
+                                          isSimulated:
+                                            isSimulatedFacility ||
+                                            summary.facility.data_provenance === 'simulated' ||
+                                            s.data_provenance === 'simulated',
+                                          isLiveQueueOpen:
+                                            s.is_live_queue_eligible &&
+                                            s.availability_status === 'available',
+                                          isPublished:
+                                            summary.facility.publication_status === 'published' &&
+                                            s.publication_status === 'published',
+                                          isVerified:
+                                            summary.facility.verification_status === 'verified' &&
+                                            s.verification_status === 'verified',
+                                          partnershipStatus: summary.facility.partnership_status,
+                                          publicAppBaseUrl: summary.public_app_base_url,
+                                          publicAppOriginStatus: summary.public_app_origin_status,
+                                          publicAppOriginWarning: summary.public_app_origin_warning,
+                                        }),
+                                    },
+                                  ]
+                                : []),
                               {
                                 id: 'prefix',
-                                label: 'Configure token prefix',
-                                description: 'Applies strictly to future issued tokens.',
+                                label: isHi ? 'टोकन उपसर्ग कॉन्फ़िगर करें' : 'Configure token prefix',
+                                description: isHi
+                                  ? 'केवल भविष्य में जारी होने वाले टोकन पर लागू होता है।'
+                                  : 'Applies strictly to future issued tokens.',
                                 onSelect: () => {
                                   setPrefixTarget(s)
                                   setPrefixDraft(s.token_prefix || '')
@@ -283,8 +406,12 @@ export const PartnerServicesPage: React.FC = () => {
                                 ? [
                                     {
                                       id: 'temp-unavail',
-                                      label: 'Mark temporarily unavailable',
-                                      description: 'Blocks new check-ins; queue can drain.',
+                                      label: isHi
+                                        ? 'अस्थायी रूप से अनुपलब्ध चिह्नित करें'
+                                        : 'Mark temporarily unavailable',
+                                      description: isHi
+                                        ? 'नए चेक-इन रोकता है; मौजूदा कतार पूरी हो सकती है।'
+                                        : 'Blocks new check-ins; queue can drain.',
                                       onSelect: () =>
                                         void handleAvailability(s, 'temporarily_unavailable'),
                                     },
@@ -347,6 +474,12 @@ export const PartnerServicesPage: React.FC = () => {
           </form>
         )}
       </Dialog>
+
+      {qrTarget && (
+        <Suspense fallback={null}>
+          <QrPosterDialog target={qrTarget} onClose={() => setQrTarget(null)} />
+        </Suspense>
+      )}
     </div>
   )
 }

@@ -58,7 +58,7 @@ export const PartnerBadge: React.FC<{
   children: React.ReactNode
 }> = ({ tone = 'neutral', dot = false, className = '', children }) => (
   <span
-    className={`inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full border text-[11px] font-semibold whitespace-nowrap ${TONE_CLASSES[tone]} ${className}`}
+    className={`inline-flex items-center gap-1.5 px-2 py-[2px] rounded-full border text-[11.5px] font-semibold whitespace-nowrap ${TONE_CLASSES[tone]} ${className}`}
   >
     {dot && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current opacity-85" />}
     {children}
@@ -160,18 +160,18 @@ export const PartnerFreshnessPill: React.FC<{
   )
 }
 
-export function formatPartnershipLabel(status: PartnershipStatus | string): string {
+export function formatPartnershipLabel(status: PartnershipStatus | string, isHi = false): string {
   switch (status) {
     case 'active_partner':
-      return 'Active partner'
+      return isHi ? 'सक्रिय पार्टनर' : 'Active partner'
     case 'onboarding':
-      return 'Onboarding'
+      return isHi ? 'ऑनबोर्डिंग' : 'Onboarding'
     case 'partner_requested':
-      return 'Requested'
+      return isHi ? 'अनुरोधित' : 'Requested'
     case 'suspended':
-      return 'Suspended'
+      return isHi ? 'निलंबित' : 'Suspended'
     default:
-      return 'Unpartnered'
+      return isHi ? 'गैर-पार्टनर' : 'Unpartnered'
   }
 }
 
@@ -319,36 +319,24 @@ export function getTodayIsoDate(timezone = 'Asia/Kolkata'): string {
   }
 }
 
-export function formatRoleLabel(role: string): string {
-  if (role === 'FACILITY_MANAGER') return 'Facility Manager'
-  if (role === 'OPERATOR') return 'Operator'
-  if (role === 'ADMIN') return 'Platform Admin'
+export function formatRoleLabel(role: string, isHi = false): string {
+  if (role === 'FACILITY_MANAGER') return isHi ? 'केंद्र प्रबंधक' : 'Facility Manager'
+  if (role === 'OPERATOR') return isHi ? 'ऑपरेटर' : 'Operator'
+  if (role === 'ADMIN') return isHi ? 'प्लेटफ़ॉर्म प्रशासक' : 'Platform Admin'
   return role
 }
 
-export function formatProvenanceLabel(provenance: string): string {
-  if (provenance === 'simulated') return 'Simulated fixture (development only)'
-  if (provenance === 'official') return 'Official source record'
-  if (provenance === 'verified') return 'Verified source record'
-  if (provenance === 'unverified') return 'Unverified source record'
+export function formatProvenanceLabel(provenance: string, isHi = false): string {
+  if (provenance === 'simulated') {
+    return isHi ? 'सिमुलेटेड फ़िक्सचर (केवल डेव)' : 'Simulated fixture (development only)'
+  }
+  if (provenance === 'official') return isHi ? 'आधिकारिक स्रोत रिकॉर्ड' : 'Official source record'
+  if (provenance === 'verified') return isHi ? 'सत्यापित स्रोत रिकॉर्ड' : 'Verified source record'
+  if (provenance === 'unverified') return isHi ? 'असत्यापित स्रोत रिकॉर्ड' : 'Unverified source record'
   return provenance
 }
 
-export function formatReadinessDetail(code: string, detail: string): string {
-  if (code === 'non_simulated_facility') {
-    if (detail.includes('unverified')) return 'Facility source record is non-simulated.'
-    if (detail.includes('simulated')) {
-      return 'Simulated fixtures can never be activated as real operational partners.'
-    }
-  }
-  if (detail.includes('publication_status=draft')) {
-    return 'Not yet published in the public directory (Draft).'
-  }
-  if (detail.includes('publication_status=archived')) {
-    return 'Listing is archived and hidden from the public directory.'
-  }
-  return detail
-}
+export { formatReadinessDetail } from '../../utils/readinessPresentation'
 
 const iconProps = (cls = 'w-4 h-4') => ({
   className: cls,

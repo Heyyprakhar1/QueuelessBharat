@@ -381,7 +381,7 @@ export const ControlShell: React.FC = () => {
                       </span>
                       <span
                         id="auth-role-badge"
-                        className="font-mono-num text-[9.5px] font-semibold px-1 py-0.5 rounded bg-[var(--qb-accent-soft)] text-[var(--qb-accent-soft-ink)] shrink-0"
+                        className="font-mono-num text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[var(--qb-accent-soft)] text-[var(--qb-accent-soft-ink)] shrink-0"
                       >
                         {currentUser.role}
                       </span>
@@ -493,7 +493,7 @@ export const ControlShell: React.FC = () => {
 
           <main
             id="main-content"
-            className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-7 py-5 sm:py-6 space-y-5 min-w-0"
+            className="flex-1 w-full max-w-[var(--qb-max-workspace)] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 min-w-0"
           >
             <Outlet />
           </main>

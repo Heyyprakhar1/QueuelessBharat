@@ -39,118 +39,135 @@
 
 :root {
   --qb-font-display:
-    'Bricolage Grotesque',
+    'Noto Sans Display',
+    'Noto Sans',
     'Noto Sans Devanagari',
     'Kohinoor Devanagari',
     'Nirmala UI',
     system-ui,
     sans-serif;
   --qb-font-body:
-    'Inter',
+    'Noto Sans',
     'Noto Sans Devanagari',
     'Kohinoor Devanagari',
     'Devanagari Sangam MN',
     'Nirmala UI',
-    'Mangal',
+    'Ubuntu Sans',
     system-ui,
     -apple-system,
     sans-serif;
-  --qb-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --qb-font-mono:
+    'Noto Sans Mono',
+    'Ubuntu Mono',
+    'DejaVu Sans Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 
   font-family: var(--qb-font-body);
   color-scheme: light;
 
-  /* Light Theme Tokens (measured WCAG 2.2 AA contrast >= 5.8:1) */
-  --qb-bg: #f7f6f2;
+  /* Layout width & motion tokens */
+  --qb-max-citizen: 1280px;
+  --qb-max-reading: 820px;
+  --qb-max-workspace: 1600px;
+  --qb-motion-fast: 140ms;
+  --qb-motion-base: 180ms;
+
+  /* Light Theme Tokens (WCAG 2.2 AA contrast verified) */
+  --qb-bg: #f6f6f3;
   --qb-surface: #ffffff;
-  --qb-surface-subtle: #efece6;
-  --qb-surface-inset: #e7e3db;
-  --qb-border: rgba(16, 20, 23, 0.11);
-  --qb-border-subtle: rgba(16, 20, 23, 0.08);
-  --qb-border-strong: rgba(16, 20, 23, 0.22);
-  --qb-text: #101417;
-  --qb-text-secondary: #353f47;
-  --qb-text-muted: #4b545c;
+  --qb-surface-subtle: #eeece7;
+  --qb-surface-inset: #e5e2db;
+  --qb-border: rgba(18, 22, 26, 0.11);
+  --qb-border-subtle: rgba(18, 22, 26, 0.08);
+  --qb-border-strong: rgba(18, 22, 26, 0.21);
+  --qb-text: #12161a;
+  --qb-text-secondary: #374047;
+  --qb-text-muted: #505860;
   --qb-accent: #0a5749;
-  --qb-accent-hover: #074137;
+  --qb-accent-hover: #074238;
   --qb-accent-ink: #ffffff;
   --qb-accent-soft: #e3f0ed;
-  --qb-accent-soft-ink: #074137;
+  --qb-accent-soft-ink: #074238;
   --qb-warn-bg: #fbf4e4;
-  --qb-warn-line: #e0c485;
+  --qb-warn-line: #dfc280;
   --qb-warn-ink: #644206;
   --qb-ok-bg: #e6f4ee;
-  --qb-ok-line: #a5d5be;
+  --qb-ok-line: #a4d4bd;
   --qb-ok-ink: #0a4d33;
   --qb-err-bg: #fdf0ee;
-  --qb-err-line: #e5b4ae;
+  --qb-err-line: #e4b2ac;
   --qb-err-ink: #8a241c;
-  --ctrl-sidebar-bg: #f1efe9;
+  --ctrl-sidebar-bg: #efede8;
   --ctrl-info-bg: #edf1f5;
   --ctrl-info-line: rgba(39, 55, 72, 0.18);
   --ctrl-info-ink: #273748;
-  --qb-btn-dark-bg: #11161b;
-  --qb-btn-dark-ink: #f7f6f2;
-  --qb-pass-bg: #11161b;
-  --qb-pass-stub: #171e24;
+  --qb-btn-dark-bg: #171b1f;
+  --qb-btn-dark-ink: #f6f6f3;
+  --qb-pass-bg: #171b1f;
+  --qb-pass-stub: #1e2328;
   --qb-pass-ink: #f4f3ee;
-  --qb-pass-muted: #b6c0c8;
+  --qb-pass-muted: #bcc5cc;
   --qb-pass-line: rgba(244, 243, 238, 0.16);
   --qb-pass-accent: #47c5ad;
   --qb-pass-amber: #e5ba67;
   --qb-saffron: #e5ba67;
   --qb-ring: #0a5749;
-  --qb-ring-offset: #f7f6f2;
+  --qb-ring-offset: #f6f6f3;
   --qb-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --qb-shadow-float: 0 1px 2px rgba(16, 20, 23, 0.04), 0 12px 32px rgba(16, 20, 23, 0.08);
+  --qb-shadow-card: 0 1px 2px rgba(18, 22, 26, 0.04);
+  --qb-shadow-float: 0 1px 2px rgba(18, 22, 26, 0.04), 0 10px 28px rgba(18, 22, 26, 0.08);
 }
 
 :root.dark,
 .dark {
   color-scheme: dark;
 
-  /* Dark Theme Tokens (measured WCAG 2.2 AA contrast >= 6.6:1) */
-  --qb-bg: #0a0e11;
-  --qb-surface: #11161b;
-  --qb-surface-subtle: #182026;
-  --qb-surface-inset: #1f2931;
+  /* Refined Neutral Charcoal Dark Theme (WCAG 2.2 AA contrast, no harsh pure black or saturated navy) */
+  --qb-bg: #121518;
+  --qb-surface: #191d21;
+  --qb-surface-subtle: #22272c;
+  --qb-surface-inset: #2b3138;
   --qb-border: rgba(242, 241, 237, 0.11);
-  --qb-border-subtle: rgba(242, 241, 237, 0.08);
-  --qb-border-strong: rgba(242, 241, 237, 0.22);
-  --qb-text: #f2f1ed;
-  --qb-text-secondary: #cdd5dc;
-  --qb-text-muted: #aab6c0;
+  --qb-border-subtle: rgba(242, 241, 237, 0.07);
+  --qb-border-strong: rgba(242, 241, 237, 0.21);
+  --qb-text: #f1f0ec;
+  --qb-text-secondary: #d0d5da;
+  --qb-text-muted: #a6afb8;
   --qb-accent: #47c5ad;
-  --qb-accent-hover: #6adac4;
-  --qb-accent-ink: #071714;
+  --qb-accent-hover: #64d7c1;
+  --qb-accent-ink: #071915;
   --qb-accent-soft: rgba(71, 197, 173, 0.14);
-  --qb-accent-soft-ink: #8ce5d4;
-  --qb-warn-bg: rgba(229, 186, 103, 0.12);
+  --qb-accent-soft-ink: #8fe6d5;
+  --qb-warn-bg: rgba(229, 186, 103, 0.13);
   --qb-warn-line: rgba(229, 186, 103, 0.34);
-  --qb-warn-ink: #f5d58e;
+  --qb-warn-ink: #f4d48c;
   --qb-ok-bg: rgba(71, 197, 173, 0.13);
   --qb-ok-line: rgba(71, 197, 173, 0.34);
-  --qb-ok-ink: #91e6d6;
-  --qb-err-bg: rgba(242, 139, 130, 0.12);
+  --qb-ok-ink: #8fe6d5;
+  --qb-err-bg: rgba(242, 139, 130, 0.13);
   --qb-err-line: rgba(242, 139, 130, 0.34);
-  --qb-err-ink: #f7a8a0;
-  --ctrl-sidebar-bg: #0d1216;
-  --ctrl-info-bg: rgba(148, 174, 200, 0.11);
-  --ctrl-info-line: rgba(148, 174, 200, 0.24);
-  --ctrl-info-ink: #c6daee;
-  --qb-btn-dark-bg: #f2f1ed;
-  --qb-btn-dark-ink: #0a0e11;
-  --qb-pass-bg: #13191f;
-  --qb-pass-stub: #1a222a;
-  --qb-pass-ink: #f5f4ef;
-  --qb-pass-muted: #c4ced6;
-  --qb-pass-line: rgba(245, 244, 239, 0.16);
+  --qb-err-ink: #f7aaa2;
+  --ctrl-sidebar-bg: #15191d;
+  --ctrl-info-bg: rgba(164, 184, 204, 0.12);
+  --ctrl-info-line: rgba(164, 184, 204, 0.26);
+  --ctrl-info-ink: #d0e0f0;
+  --qb-btn-dark-bg: #f1f0ec;
+  --qb-btn-dark-ink: #121518;
+  --qb-pass-bg: #1a1f24;
+  --qb-pass-stub: #22282e;
+  --qb-pass-ink: #f4f3ef;
+  --qb-pass-muted: #c2c9d0;
+  --qb-pass-line: rgba(244, 243, 239, 0.16);
   --qb-pass-accent: #63d9c2;
-  --qb-pass-amber: #f5d58e;
+  --qb-pass-amber: #f4d48c;
   --qb-saffron: #e5ba67;
   --qb-ring: #47c5ad;
-  --qb-ring-offset: #0a0e11;
-  --qb-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.35), 0 18px 40px rgba(0, 0, 0, 0.45);
+  --qb-ring-offset: #121518;
+  --qb-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.26);
+  --qb-shadow-float: 0 2px 8px rgba(0, 0, 0, 0.32), 0 16px 36px rgba(0, 0, 0, 0.42);
 }
 
 html,
@@ -174,11 +191,35 @@ body {
 }
 
 /* Devanagari line-height & tracking safeguard for matra clarity */
+:lang(hi) {
+  line-height: 1.55;
+}
+
 :lang(hi) .font-display,
 :lang(hi) h1,
-:lang(hi) h2 {
-  line-height: 1.3 !important;
+:lang(hi) h2,
+:lang(hi) h3 {
+  line-height: 1.35 !important;
   letter-spacing: 0 !important;
+}
+
+:lang(hi) button,
+:lang(hi) label,
+:lang(hi) th,
+:lang(hi) td,
+:lang(hi) .uppercase,
+:lang(hi) [class*='tracking-'] {
+  letter-spacing: 0 !important;
+}
+
+:lang(hi) button,
+:lang(hi) [role='tab'] {
+  line-height: 1.35;
+}
+
+:lang(hi) .leading-none,
+:lang(hi) .leading-tight {
+  line-height: 1.35 !important;
 }
 
 .tabular-nums {
@@ -301,29 +342,29 @@ body {
   background:
     linear-gradient(
       92deg,
-      rgba(10, 14, 17, 0.96) 0%,
-      rgba(10, 14, 17, 0.86) 46%,
-      rgba(10, 14, 17, 0.34) 76%,
-      rgba(10, 14, 17, 0.16) 100%
+      rgba(18, 21, 24, 0.96) 0%,
+      rgba(18, 21, 24, 0.86) 46%,
+      rgba(18, 21, 24, 0.34) 76%,
+      rgba(18, 21, 24, 0.16) 100%
     ),
-    linear-gradient(180deg, transparent 68%, rgba(10, 14, 17, 0.36) 100%);
+    linear-gradient(180deg, transparent 68%, rgba(18, 21, 24, 0.36) 100%);
 }
 @media (max-width: 767px) {
   .qb-hero-veil {
     background: linear-gradient(
       180deg,
-      rgba(247, 246, 242, 0.95) 0%,
-      rgba(247, 246, 242, 0.89) 65%,
-      rgba(247, 246, 242, 0.72) 100%
+      rgba(246, 246, 243, 0.95) 0%,
+      rgba(246, 246, 243, 0.89) 65%,
+      rgba(246, 246, 243, 0.72) 100%
     );
   }
   :root.dark .qb-hero-veil,
   .dark .qb-hero-veil {
     background: linear-gradient(
       180deg,
-      rgba(10, 14, 17, 0.95) 0%,
-      rgba(10, 14, 17, 0.89) 65%,
-      rgba(10, 14, 17, 0.74) 100%
+      rgba(18, 21, 24, 0.95) 0%,
+      rgba(18, 21, 24, 0.89) 65%,
+      rgba(18, 21, 24, 0.74) 100%
     );
   }
 }
@@ -337,5 +378,28 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Printable QR poster rules — print only the poster card cleanly */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .qb-no-print {
+    display: none !important;
+  }
+  .qb-qr-print-root,
+  .qb-qr-print-root * {
+    visibility: visible !important;
+  }
+  .qb-qr-print-root {
+    position: fixed !important;
+    inset: 16mm !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: 1.5px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    page-break-inside: avoid;
   }
 }

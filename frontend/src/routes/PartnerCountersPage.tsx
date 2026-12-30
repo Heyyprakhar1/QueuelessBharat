@@ -1,6 +1,7 @@
 import type React from 'react'
 import { WORKSPACE_COPY, useLanguage, usePortalText } from '../i18n'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../api/client'
 import {
   createCounter,
   createCounterAssignment,
@@ -39,15 +40,44 @@ export const PartnerCountersPage: React.FC = () => {
   const { language } = useLanguage()
   const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].partner.pages
-  const { selectedFacilityId, canManageFacility, isUnassigned, refreshSummary } = usePartner()
+  const {
+    selectedFacilityId,
+    canManageFacility,
+    isUnassigned,
+    refreshSummary,
+    operatorReadRetryUntil,
+    operatorReadRetrySeconds,
+    operatorReadVersion,
+    reportOperatorReadRateLimit,
+  } = usePartner()
 
   const [counters, setCounters] = useState<FacilityCounterSummaryItem[]>([])
   const [services, setServices] = useState<FacilityServiceSummaryItem[]>([])
   const [memberships, setMemberships] = useState<FacilityMembershipItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [errorKind, setErrorKind] = useState<
+    'none' | 'rate_limited' | 'unavailable' | 'auth' | 'network'
+  >('none')
   const [notice, setNotice] = useState<{ msg: string; isError: boolean } | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  const loadSeqRef = useRef(0)
+  const inFlightFacilityRef = useRef<string | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const activeFacilityRef = useRef(selectedFacilityId)
+  const hasLoadedRef = useRef(false)
+  const needsRateLimitRecoveryRef = useRef(false)
+  const retryUntilRef = useRef<number | null>(operatorReadRetryUntil)
+  const handledRecoveryVersionRef = useRef(operatorReadVersion)
+
+  useEffect(() => {
+    retryUntilRef.current = operatorReadRetryUntil
+  }, [operatorReadRetryUntil])
+
+  useEffect(() => {
+    activeFacilityRef.current = selectedFacilityId
+  }, [selectedFacilityId])
 
   const [createOpen, setCreateOpen] = useState(false)
   const [newName, setNewName] = useState('')
@@ -66,26 +96,73 @@ export const PartnerCountersPage: React.FC = () => {
 
   const loadAll = useCallback(async () => {
     if (!selectedFacilityId) {
+      abortRef.current?.abort()
+      abortRef.current = null
+      inFlightFacilityRef.current = null
+      hasLoadedRef.current = false
+      needsRateLimitRecoveryRef.current = false
       setCounters([])
       setServices([])
       setMemberships([])
+      setError(null)
+      setErrorKind('none')
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (retryUntilRef.current && Date.now() < retryUntilRef.current) {
+      needsRateLimitRecoveryRef.current = true
+      setErrorKind('rate_limited')
+      setError(
+        isHi
+          ? 'अनुरोध सीमा पार हो गई है। कूलडाउन समाप्त होने की प्रतीक्षा है।'
+          : 'Rate limit reached. Waiting for cooldown to finish.'
+      )
+      setLoading(false)
+      return
+    }
+    if (inFlightFacilityRef.current === selectedFacilityId) {
+      return
+    }
+    if (inFlightFacilityRef.current !== null) {
+      abortRef.current?.abort()
+    }
+    const controller = new AbortController()
+    abortRef.current = controller
+    inFlightFacilityRef.current = selectedFacilityId
+    const seq = ++loadSeqRef.current
+    if (!hasLoadedRef.current) setLoading(true)
     setError(null)
+    setErrorKind('none')
     try {
       const [ctrList, svcList] = await Promise.all([
-        fetchFacilityCounters(selectedFacilityId),
-        fetchFacilityServices(selectedFacilityId),
+        fetchFacilityCounters(selectedFacilityId, controller.signal),
+        fetchFacilityServices(selectedFacilityId, controller.signal),
       ])
+      if (seq !== loadSeqRef.current || activeFacilityRef.current !== selectedFacilityId) return
       setCounters(ctrList)
       setServices(svcList)
+      hasLoadedRef.current = true
+      needsRateLimitRecoveryRef.current = false
+      setError(null)
+      setErrorKind('none')
+      setNotice((prev) => (prev?.isError ? null : prev))
       if (canManageFacility) {
         try {
-          const mResp = await fetchFacilityMemberships(selectedFacilityId, false)
+          const mResp = await fetchFacilityMemberships(selectedFacilityId, false, controller.signal)
+          if (seq !== loadSeqRef.current || activeFacilityRef.current !== selectedFacilityId) return
           setMemberships(mResp.items)
-        } catch {
+        } catch (memberErr) {
+          if (memberErr instanceof DOMException && memberErr.name === 'AbortError') return
+          if (memberErr instanceof ApiError && memberErr.status === 429) {
+            reportOperatorReadRateLimit(memberErr.retryAfterSeconds)
+            needsRateLimitRecoveryRef.current = true
+            setErrorKind('rate_limited')
+            setError(
+              isHi
+                ? 'स्टाफ़ सूची लोड करते समय अनुरोध सीमा पार हो गई।'
+                : 'Rate limit reached while loading staff roster.'
+            )
+          }
           setMemberships([])
         }
       } else {
@@ -93,16 +170,96 @@ export const PartnerCountersPage: React.FC = () => {
       }
       setNewServiceId((prev) => prev || svcList[0]?.id || '')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load counters')
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError') ||
+        seq !== loadSeqRef.current ||
+        activeFacilityRef.current !== selectedFacilityId
+      ) {
+        return
+      }
+      if (err instanceof ApiError) {
+        if (err.status === 429) {
+          needsRateLimitRecoveryRef.current = true
+          reportOperatorReadRateLimit(err.retryAfterSeconds)
+          setErrorKind('rate_limited')
+          setError(
+            isHi
+              ? 'अनुरोध सीमा पार हो गई है। कूलडाउन समाप्त होने की प्रतीक्षा है।'
+              : 'Rate limit reached. Waiting for cooldown to finish.'
+          )
+        } else if (err.status === 503) {
+          setErrorKind('unavailable')
+          setError(
+            isHi
+              ? 'काउंटर सेवा अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर में पुनः प्रयास करें।'
+              : 'Counter service is temporarily unavailable. Please retry shortly.'
+          )
+        } else if (err.status === 401 || err.status === 403) {
+          setErrorKind('auth')
+          setError(err.message)
+        } else {
+          setErrorKind('network')
+          setError(
+            err.message || (isHi ? 'काउंटर लोड नहीं हो सके' : 'Unable to load counters')
+          )
+        }
+      } else {
+        setErrorKind('network')
+        setError(
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'काउंटर लोड नहीं हो सके'
+              : 'Unable to load counters'
+        )
+      }
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) {
+        inFlightFacilityRef.current = null
+        abortRef.current = null
+        setLoading(false)
+      }
     }
-  }, [selectedFacilityId, canManageFacility])
+  }, [selectedFacilityId, canManageFacility, reportOperatorReadRateLimit, isHi])
 
   useEffect(() => {
-    document.title = 'Counters — Partner Portal — QueuelessBharat'
+    document.title = isHi
+      ? 'काउंटर — पार्टनर पोर्टल — QueuelessBharat'
+      : 'Counters — Partner Portal — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
+    hasLoadedRef.current = false
+    needsRateLimitRecoveryRef.current = false
+    setCounters([])
+    setServices([])
+    setMemberships([])
+    setError(null)
+    setErrorKind('none')
     void loadAll()
+    return () => {
+      loadSeqRef.current += 1
+      abortRef.current?.abort()
+      abortRef.current = null
+      inFlightFacilityRef.current = null
+    }
   }, [loadAll])
+
+  // Automatically perform one controlled recovery attempt when shared operator_read cooldown expires.
+  useEffect(() => {
+    if (operatorReadVersion === handledRecoveryVersionRef.current) return
+    handledRecoveryVersionRef.current = operatorReadVersion
+    if (
+      needsRateLimitRecoveryRef.current &&
+      selectedFacilityId &&
+      !operatorReadRetryUntil &&
+      !document.hidden
+    ) {
+      needsRateLimitRecoveryRef.current = false
+      void loadAll()
+    }
+  }, [operatorReadVersion, operatorReadRetryUntil, selectedFacilityId, loadAll])
 
   const handleStatusChange = async (
     counter: FacilityCounterSummaryItem,
@@ -253,7 +410,9 @@ export const PartnerCountersPage: React.FC = () => {
         role="status"
         className="p-5 rounded-[10px] border border-[var(--qb-warn-line)] bg-[var(--qb-warn-bg)] text-[var(--qb-warn-ink)]"
       >
-        No service desk is assigned to your account.
+        {isHi
+          ? 'आपके खाते को कोई सेवा डेस्क असाइन नहीं है।'
+          : 'No service desk is assigned to your account.'}
       </div>
     )
   }
@@ -286,7 +445,9 @@ export const PartnerCountersPage: React.FC = () => {
   const buildRowActions = (c: FacilityCounterSummaryItem) => {
     const isOccupied = Boolean(c.active_session)
     const isStaffed = Boolean(c.assigned_operator)
-    const occupiedReason = 'Complete, cancel, or hand off active token first.'
+    const occupiedReason = isHi
+      ? 'पहले सक्रिय टोकन को पूर्ण, रद्द या हैंड ऑफ़ करें।'
+      : 'Complete, cancel, or hand off active token first.'
 
     let primaryLabel: string
     let primaryAction: () => void
@@ -294,7 +455,7 @@ export const PartnerCountersPage: React.FC = () => {
 
     if (isOccupied) {
       primaryKind = 'handoff'
-      primaryLabel = 'Hand off'
+      primaryLabel = pt('Hand off')
       primaryAction = () => {
         setHandoffTarget(c)
         setHandoffDestId('')
@@ -302,18 +463,18 @@ export const PartnerCountersPage: React.FC = () => {
       }
     } else if (c.status === 'paused' || c.status === 'maintenance' || c.status === 'inactive') {
       primaryKind = 'resume'
-      primaryLabel = 'Resume'
+      primaryLabel = isHi ? 'फिर से शुरू करें' : 'Resume'
       primaryAction = () => void handleStatusChange(c, 'active')
     } else if (!isStaffed) {
       primaryKind = 'assign'
-      primaryLabel = 'Assign operator'
+      primaryLabel = isHi ? 'ऑपरेटर असाइन करें' : 'Assign operator'
       primaryAction = () => {
         setAssignTarget(c)
         setSelectedMembershipId('')
       }
     } else {
       primaryKind = 'pause'
-      primaryLabel = 'Pause'
+      primaryLabel = isHi ? 'रोकें' : 'Pause'
       primaryAction = () => void handleStatusChange(c, 'paused')
     }
 
@@ -322,7 +483,7 @@ export const PartnerCountersPage: React.FC = () => {
     if (primaryKind !== 'assign' && !isStaffed) {
       menuItems.push({
         id: 'assign',
-        label: 'Assign operator',
+        label: isHi ? 'ऑपरेटर असाइन करें' : 'Assign operator',
         onSelect: () => {
           setAssignTarget(c)
           setSelectedMembershipId('')
@@ -332,8 +493,12 @@ export const PartnerCountersPage: React.FC = () => {
     if (isStaffed) {
       menuItems.push({
         id: 'release',
-        label: 'Release operator',
-        description: c.assigned_operator ? `Currently: ${c.assigned_operator.user_full_name}` : undefined,
+        label: isHi ? 'ऑपरेटर मुक्त करें' : 'Release operator',
+        description: c.assigned_operator
+          ? isHi
+            ? `वर्तमान में: ${c.assigned_operator.user_full_name}`
+            : `Currently: ${c.assigned_operator.user_full_name}`
+          : undefined,
         disabled: isOccupied,
         disabledReason: isOccupied ? occupiedReason : undefined,
         destructive: !isOccupied,
@@ -343,15 +508,19 @@ export const PartnerCountersPage: React.FC = () => {
     if (primaryKind !== 'pause' && c.status === 'active') {
       menuItems.push({
         id: 'pause',
-        label: 'Pause counter',
-        description: 'Stops new calls; existing session can finish.',
+        label: isHi ? 'काउंटर रोकें' : 'Pause counter',
+        description: isHi
+          ? 'नई कॉल रुकती हैं; मौजूदा सत्र पूरा हो सकता है।'
+          : 'Stops new calls; existing session can finish.',
         onSelect: () => void handleStatusChange(c, 'paused'),
       })
     }
     menuItems.push({
       id: 'edit',
-      label: 'Edit counter',
-      description: 'Rename or move to same-facility service.',
+      label: isHi ? 'काउंटर संपादित करें' : 'Edit counter',
+      description: isHi
+        ? 'नाम बदलें या इसी केंद्र की दूसरी सेवा में ले जाएँ।'
+        : 'Rename or move to same-facility service.',
       onSelect: () => {
         setEditTarget(c)
         setEditName(c.name)
@@ -361,7 +530,7 @@ export const PartnerCountersPage: React.FC = () => {
     if (c.status !== 'maintenance') {
       menuItems.push({
         id: 'maintenance',
-        label: 'Move to maintenance',
+        label: isHi ? 'रखरखाव में भेजें' : 'Move to maintenance',
         disabled: isOccupied,
         disabledReason: isOccupied ? occupiedReason : undefined,
         onSelect: () => void handleStatusChange(c, 'maintenance'),
@@ -370,7 +539,7 @@ export const PartnerCountersPage: React.FC = () => {
     if (c.status !== 'inactive') {
       menuItems.push({
         id: 'deactivate',
-        label: 'Deactivate counter',
+        label: isHi ? 'काउंटर निष्क्रिय करें' : 'Deactivate counter',
         disabled: isOccupied,
         disabledReason: isOccupied ? occupiedReason : undefined,
         destructive: !isOccupied,
@@ -394,9 +563,20 @@ export const PartnerCountersPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
+          <button
+            type="button"
+            disabled={Boolean(operatorReadRetrySeconds)}
+            onClick={() => void loadAll()}
+            className={partnerBtn}
+          >
             {PartnerIcon.refresh('w-3.5 h-3.5')}
-            <span>{pt('Refresh')}</span>
+            <span>
+              {operatorReadRetrySeconds
+                ? isHi
+                  ? `पुनः प्रयास (${operatorReadRetrySeconds} से.)`
+                  : `Retry (${operatorReadRetrySeconds}s)`
+                : pt('Refresh')}
+            </span>
           </button>
           {canManageFacility && services.length > 0 && (
             <button
@@ -447,16 +627,69 @@ export const PartnerCountersPage: React.FC = () => {
         </div>
       )}
 
+      {error && counters.length > 0 && (
+        <div
+          role="alert"
+          className={`px-3.5 py-2.5 rounded-lg border text-[13px] flex flex-wrap items-center justify-between gap-2 ${
+            errorKind === 'rate_limited' || errorKind === 'unavailable'
+              ? 'bg-[var(--qb-warn-bg)] border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)]'
+              : 'bg-[var(--qb-err-bg)] border-[var(--qb-err-line)] text-[var(--qb-err-ink)]'
+          }`}
+        >
+          <span>
+            {errorKind === 'rate_limited'
+              ? isHi
+                ? `अनुरोध सीमा पार हो गई है।${operatorReadRetrySeconds ? ` ${operatorReadRetrySeconds} सेकंड में पुनः प्रयास करें।` : ' कूलडाउन समाप्त होने पर स्वतः पुनः लोड होगा।'}`
+                : `Rate limit reached.${operatorReadRetrySeconds ? ` Retrying automatically in ${operatorReadRetrySeconds}s.` : ' Waiting for cooldown to expire.'}`
+              : error}
+          </span>
+          <button
+            type="button"
+            disabled={Boolean(operatorReadRetrySeconds)}
+            onClick={() => void loadAll()}
+            className={partnerBtnSm}
+          >
+            {operatorReadRetrySeconds
+              ? isHi
+                ? `${operatorReadRetrySeconds} से.`
+                : `${operatorReadRetrySeconds}s`
+              : pt('Retry')}
+          </button>
+        </div>
+      )}
+
       <PartnerPanel>
-        {loading ? (
+        {loading && counters.length === 0 ? (
           <div className="p-8 text-center text-[13px] text-[var(--qb-text-muted)]">
             {pt('Loading counters…')}
           </div>
-        ) : error ? (
-          <div className="p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--qb-err-ink)]">
-            <span>{error}</span>
-            <button type="button" onClick={() => void loadAll()} className={partnerBtn}>
-              {pt('Retry')}
+        ) : error && counters.length === 0 ? (
+          <div
+            role="alert"
+            className={`p-5 flex flex-wrap items-center justify-between gap-2 text-[13px] ${
+              errorKind === 'rate_limited' || errorKind === 'unavailable'
+                ? 'text-[var(--qb-warn-ink)]'
+                : 'text-[var(--qb-err-ink)]'
+            }`}
+          >
+            <span>
+              {errorKind === 'rate_limited'
+                ? isHi
+                  ? `अनुरोध सीमा पार हो गई है।${operatorReadRetrySeconds ? ` ${operatorReadRetrySeconds} सेकंड में पुनः प्रयास करें।` : ' कूलडाउन समाप्त होने पर स्वतः पुनः लोड होगा।'}`
+                  : `Rate limit reached.${operatorReadRetrySeconds ? ` Retrying automatically in ${operatorReadRetrySeconds}s.` : ' Waiting for cooldown to expire.'}`
+                : error}
+            </span>
+            <button
+              type="button"
+              disabled={Boolean(operatorReadRetrySeconds)}
+              onClick={() => void loadAll()}
+              className={partnerBtn}
+            >
+              {operatorReadRetrySeconds
+                ? isHi
+                  ? `${operatorReadRetrySeconds} से.`
+                  : `${operatorReadRetrySeconds}s`
+                : pt('Retry')}
             </button>
           </div>
         ) : counters.length === 0 ? (
@@ -535,7 +768,11 @@ export const PartnerCountersPage: React.FC = () => {
                               {rowActions.primaryLabel}
                             </button>
                             <ActionMenu
-                              ariaLabel={`More actions for ${c.name}`}
+                              ariaLabel={
+                                isHi
+                                  ? `${c.name} के लिए अधिक कार्रवाइयाँ`
+                                  : `More actions for ${c.name}`
+                              }
                               testId={`counter-menu-${c.name.toLowerCase().replace(/\s+/g, '-')}`}
                               disabled={isBusy}
                               items={rowActions.menuItems}
@@ -615,11 +852,13 @@ export const PartnerCountersPage: React.FC = () => {
         {editTarget && (
           <form onSubmit={(e) => void handleSaveEdit(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="edit-counter-title" className="text-[15px] font-semibold">
-              Edit counter — {editTarget.name}
+              {isHi
+                ? `काउंटर संपादित करें — ${editTarget.name}`
+                : `Edit counter — ${editTarget.name}`}
             </h3>
             <div className="space-y-1">
               <label htmlFor="edit-counter-name" className="block text-xs font-semibold">
-                Counter name *
+                {isHi ? 'काउंटर का नाम *' : 'Counter name *'}
               </label>
               <input
                 id="edit-counter-name"
@@ -632,7 +871,7 @@ export const PartnerCountersPage: React.FC = () => {
             </div>
             <div className="space-y-1">
               <label htmlFor="edit-counter-service" className="block text-xs font-semibold">
-                Same-facility service
+                {isHi ? 'इसी केंद्र की सेवा' : 'Same-facility service'}
               </label>
               <select
                 id="edit-counter-service"
@@ -647,15 +886,17 @@ export const PartnerCountersPage: React.FC = () => {
                 ))}
               </select>
               <p className="text-[11px] text-[var(--qb-text-muted)]">
-                Moving a counter requires no active session and no active operator assignment.
+                {isHi
+                  ? 'काउंटर को स्थानांतरित करने के लिए कोई सक्रिय सत्र या सक्रिय ऑपरेटर असाइनमेंट नहीं होना चाहिए।'
+                  : 'Moving a counter requires no active session and no active operator assignment.'}
               </p>
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setEditTarget(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button type="submit" disabled={busyId === editTarget.id} className={partnerBtnPrimary}>
-                Save changes
+                {pt('Save changes')}
               </button>
             </div>
           </form>
@@ -672,17 +913,20 @@ export const PartnerCountersPage: React.FC = () => {
         {assignTarget && (
           <form onSubmit={(e) => void handleAssign(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="assign-counter-title" className="text-[15px] font-semibold">
-              Assign operator — {assignTarget.name}
+              {isHi
+                ? `ऑपरेटर असाइन करें — ${assignTarget.name}`
+                : `Assign operator — ${assignTarget.name}`}
             </h3>
             {eligibleMembersForCounter(assignTarget).length === 0 ? (
               <p className="text-[12.5px] text-[var(--qb-warn-ink)] p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)]">
-                No active staff memberships match this counter&apos;s service. Add or update a
-                membership under Staff first.
+                {isHi
+                  ? 'इस काउंटर की सेवा से कोई सक्रिय स्टाफ़ सदस्यता मेल नहीं खाती। पहले स्टाफ़ अनुभाग में सदस्यता जोड़ें या अपडेट करें।'
+                  : "No active staff memberships match this counter's service. Add or update a membership under Staff first."}
               </p>
             ) : (
               <div className="space-y-1">
                 <label htmlFor="assign-member-select" className="block text-xs font-semibold">
-                  Staff member *
+                  {isHi ? 'स्टाफ़ सदस्य *' : 'Staff member *'}
                 </label>
                 <select
                   id="assign-member-select"
@@ -690,34 +934,48 @@ export const PartnerCountersPage: React.FC = () => {
                   onChange={(e) => setSelectedMembershipId(e.target.value)}
                   className={`${partnerSelect} w-full h-[38px]`}
                 >
-                  <option value="">-- Select staff member --</option>
+                  <option value="">
+                    {isHi ? '-- स्टाफ़ सदस्य चुनें --' : '-- Select staff member --'}
+                  </option>
                   {eligibleMembersForCounter(assignTarget).map((m) => {
                     const currentCtr = memberCurrentCounter(m.id)
                     const alreadyElsewhere = Boolean(currentCtr && currentCtr.id !== assignTarget.id)
+                    const roleText =
+                      m.facility_role === 'FACILITY_MANAGER'
+                        ? isHi ? 'प्रबंधक' : 'Manager'
+                        : isHi ? 'ऑपरेटर' : 'Operator'
+                    const statusText = alreadyElsewhere
+                      ? isHi
+                        ? ` — ${currentCtr?.name} पर असाइन`
+                        : ` — Assigned to ${currentCtr?.name}`
+                      : isHi
+                        ? ' — उपलब्ध'
+                        : ' — Available'
                     return (
                       <option key={m.id} value={m.id} disabled={alreadyElsewhere}>
-                        {m.user_full_name} ({m.facility_role === 'FACILITY_MANAGER' ? 'Manager' : 'Operator'})
-                        {alreadyElsewhere ? ` — Assigned to ${currentCtr?.name}` : ' — Available'}
+                        {m.user_full_name} ({roleText})
+                        {statusText}
                       </option>
                     )
                   })}
                 </select>
                 <p className="text-[11px] text-[var(--qb-text-muted)]">
-                  Staff already assigned to another counter must be released first to avoid silent
-                  displacement.
+                  {isHi
+                    ? 'अन्य काउंटर पर असाइन स्टाफ़ को अनजाने विस्थापन से बचाने के लिए पहले मुक्त करना आवश्यक है।'
+                    : 'Staff already assigned to another counter must be released first to avoid silent displacement.'}
                 </p>
               </div>
             )}
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setAssignTarget(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={!selectedMembershipId || busyId === assignTarget.id}
                 className={partnerBtnPrimary}
               >
-                Assign operator
+                {isHi ? 'ऑपरेटर असाइन करें' : 'Assign operator'}
               </button>
             </div>
           </form>
@@ -734,21 +992,34 @@ export const PartnerCountersPage: React.FC = () => {
         {handoffTarget?.active_session && (
           <form onSubmit={(e) => void handleHandoff(e)} className="p-6 space-y-4 bg-[var(--qb-surface)]">
             <h3 id="ctr-handoff-title" className="text-[15px] font-semibold">
-              Hand off token{' '}
-              <span className="font-mono-num text-[var(--qb-accent)]">
-                {handoffTarget.active_session.token_code}
-              </span>
+              {isHi ? (
+                <>
+                  टोकन{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {handoffTarget.active_session.token_code}
+                  </span>{' '}
+                  हैंड ऑफ़ करें
+                </>
+              ) : (
+                <>
+                  Hand off token{' '}
+                  <span className="font-mono-num text-[var(--qb-accent)]">
+                    {handoffTarget.active_session.token_code}
+                  </span>
+                </>
+              )}
             </h3>
             {destCountersFor(handoffTarget).length === 0 ? (
               <div className="p-3 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px]">
-                No unoccupied active destination counters exist for {handoffTarget.service_name}.
-                Open another counter first before moving this session.
+                {isHi
+                  ? `${handoffTarget.service_name} के लिए कोई खाली सक्रिय गंतव्य काउंटर उपलब्ध नहीं है। इस सत्र को स्थानांतरित करने से पहले कोई अन्य काउंटर खोलें।`
+                  : `No unoccupied active destination counters exist for ${handoffTarget.service_name}. Open another counter first before moving this session.`}
               </div>
             ) : (
               <>
                 <div className="space-y-1">
                   <label htmlFor="ctr-handoff-dest" className="block text-xs font-semibold">
-                    Destination counter *
+                    {isHi ? 'गंतव्य काउंटर *' : 'Destination counter *'}
                   </label>
                   <select
                     id="ctr-handoff-dest"
@@ -756,27 +1027,37 @@ export const PartnerCountersPage: React.FC = () => {
                     onChange={(e) => setHandoffDestId(e.target.value)}
                     className={`${partnerSelect} w-full h-[38px]`}
                   >
-                    <option value="">-- Select destination counter --</option>
+                    <option value="">
+                      {isHi ? '-- गंतव्य काउंटर चुनें --' : '-- Select destination counter --'}
+                    </option>
                     {destCountersFor(handoffTarget).map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
                         {d.assigned_operator
-                          ? ` — Staffed (${d.assigned_operator.user_full_name})`
-                          : ' — Unstaffed'}
+                          ? isHi
+                            ? ` — स्टाफ़ तैनात (${d.assigned_operator.user_full_name})`
+                            : ` — Staffed (${d.assigned_operator.user_full_name})`
+                          : isHi
+                            ? ' — बिना स्टाफ़'
+                            : ' — Unstaffed'}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="ctr-handoff-reason" className="block text-xs font-semibold">
-                    Reason
+                    {pt('Reason')}
                   </label>
                   <input
                     id="ctr-handoff-reason"
                     type="text"
                     value={handoffReason}
                     onChange={(e) => setHandoffReason(e.target.value)}
-                    placeholder="e.g. Moving source counter to maintenance"
+                    placeholder={
+                      isHi
+                        ? 'उदा. रखरखाव के लिए इस काउंटर को स्थानांतरित किया जा रहा है'
+                        : 'e.g. Moving source counter to maintenance'
+                    }
                     className={partnerInput}
                   />
                 </div>
@@ -784,14 +1065,14 @@ export const PartnerCountersPage: React.FC = () => {
             )}
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setHandoffTarget(null)} className={partnerBtn}>
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={!handoffDestId || busyId === handoffTarget.id}
                 className={partnerBtnDanger}
               >
-                Confirm handoff
+                {isHi ? 'हैंड ऑफ़ की पुष्टि करें' : 'Confirm handoff'}
               </button>
             </div>
           </form>

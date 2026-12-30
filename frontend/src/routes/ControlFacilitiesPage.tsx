@@ -46,7 +46,7 @@ const CATEGORIES: LocationCategory[] = [
 
 export const ControlFacilitiesPage: React.FC = () => {
   const { language } = useLanguage()
-  const { pt } = usePortalText()
+  const { pt, isHi } = usePortalText()
   const wc = WORKSPACE_COPY[language].control.pages
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
@@ -78,8 +78,10 @@ export const ControlFacilitiesPage: React.FC = () => {
   const [nonce, setNonce] = useState(0)
 
   useEffect(() => {
-    document.title = 'Facilities — Startup Control Center — QueuelessBharat'
-  }, [])
+    document.title = isHi
+      ? 'केंद्र — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Facilities — Startup Control Center — QueuelessBharat'
+  }, [isHi])
 
   useEffect(() => {
     setQInput(urlQ)
@@ -142,11 +144,17 @@ export const ControlFacilitiesPage: React.FC = () => {
         if (controller.signal.aborted) return
         setItems([])
         setTotal(0)
-        setError(err instanceof Error ? err.message : 'Unable to load facilities')
+        setError(
+          err instanceof Error
+            ? err.message
+            : isHi
+              ? 'केंद्र लोड नहीं हो सके'
+              : 'Unable to load facilities'
+        )
         setLoading(false)
       })
     return () => controller.abort()
-  }, [urlQ, urlCity, urlCat, urlOwn, urlVerif, urlPub, urlPartner, urlProv, urlArchived, urlSimulated, urlOffset, nonce])
+  }, [urlQ, urlCity, urlCat, urlOwn, urlVerif, urlPub, urlPartner, urlProv, urlArchived, urlSimulated, urlOffset, nonce, isHi])
 
   const chips: Array<[string, string]> = []
   if (urlQ) chips.push(['q', `Search: "${urlQ}"`])
@@ -195,8 +203,10 @@ export const ControlFacilitiesPage: React.FC = () => {
         >
           <span className="mt-0.5 shrink-0">{CtrlIcon.alert('w-4 h-4')}</span>
           <span>
-            <strong>Development-only view:</strong> Simulated fixtures are included in this list.
-            They remain excluded from real KPIs, public discovery, and live queues.
+            <strong>{isHi ? 'केवल डेवलपमेंट दृश्य:' : 'Development-only view:'}</strong>{' '}
+            {isHi
+              ? 'इस सूची में सिमुलेटेड रिकॉर्ड शामिल हैं। ये वास्तविक आँकड़ों, सार्वजनिक खोज और लाइव कतारों से बाहर रहते हैं।'
+              : 'Simulated fixtures are included in this list. They remain excluded from real KPIs, public discovery, and live queues.'}
           </span>
         </div>
       )}
@@ -223,7 +233,7 @@ export const ControlFacilitiesPage: React.FC = () => {
             </div>
 
             <select
-              aria-label="Filter by verification status"
+              aria-label={isHi ? 'सत्यापन स्थिति से फ़िल्टर करें' : 'Filter by verification status'}
               value={urlVerif}
               onChange={(e) => updateParams({ verification: e.target.value || null })}
               className={ctrlSelect}
@@ -257,7 +267,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                 className="flex items-center gap-1.5"
               >
                 <label htmlFor="admin-fac-city" className="sr-only">
-                  Filter by city name
+                  {isHi ? 'शहर के नाम से फ़िल्टर करें' : 'Filter by city name'}
                 </label>
                 <input
                   id="admin-fac-city"
@@ -267,18 +277,18 @@ export const ControlFacilitiesPage: React.FC = () => {
                   onBlur={() => {
                     if (cityInput.trim() !== urlCity) updateParams({ city: cityInput.trim() || null })
                   }}
-                  placeholder="City filter"
+                  placeholder={isHi ? 'शहर फ़िल्टर' : 'City filter'}
                   className="h-[36px] w-[140px] px-2.5 rounded-[7px] border border-[var(--qb-border-strong)] bg-[var(--qb-surface)] text-[12.5px]"
                 />
               </form>
 
               <select
-                aria-label="Filter by category"
+                aria-label={isHi ? 'श्रेणी से फ़िल्टर करें' : 'Filter by category'}
                 value={urlCat}
                 onChange={(e) => updateParams({ category: e.target.value || null })}
                 className={ctrlSelect}
               >
-                <option value="">Any category</option>
+                <option value="">{isHi ? 'सभी श्रेणियाँ' : 'Any category'}</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {formatLabel(c)}
@@ -287,55 +297,55 @@ export const ControlFacilitiesPage: React.FC = () => {
               </select>
 
               <select
-                aria-label="Filter by ownership"
+                aria-label={isHi ? 'स्वामित्व से फ़िल्टर करें' : 'Filter by ownership'}
                 value={urlOwn}
                 onChange={(e) => updateParams({ ownership: e.target.value || null })}
                 className={ctrlSelect}
               >
-                <option value="">Any ownership</option>
-                <option value="government">Government</option>
-                <option value="private">Private</option>
-                <option value="ppp">PPP</option>
-                <option value="unknown">Unknown</option>
+                <option value="">{isHi ? 'सभी स्वामित्व' : 'Any ownership'}</option>
+                <option value="government">{pt('Government')}</option>
+                <option value="private">{pt('Private')}</option>
+                <option value="ppp">{pt('PPP')}</option>
+                <option value="unknown">{pt('Unknown')}</option>
               </select>
 
               <select
-                aria-label="Filter by publication"
+                aria-label={isHi ? 'प्रकाशन स्थिति से फ़िल्टर करें' : 'Filter by publication'}
                 value={urlPub}
                 onChange={(e) => updateParams({ publication: e.target.value || null })}
                 className={ctrlSelect}
               >
-                <option value="">Any publication</option>
-                <option value="draft">Draft</option>
-                <option value="published">Published</option>
-                <option value="archived">Archived</option>
+                <option value="">{isHi ? 'सभी प्रकाशन स्थितियाँ' : 'Any publication'}</option>
+                <option value="draft">{pt('Draft')}</option>
+                <option value="published">{pt('Published')}</option>
+                <option value="archived">{pt('Archived')}</option>
               </select>
 
               <select
-                aria-label="Filter by partnership"
+                aria-label={isHi ? 'साझेदारी स्थिति से फ़िल्टर करें' : 'Filter by partnership'}
                 value={urlPartner}
                 onChange={(e) => updateParams({ partnership: e.target.value || null })}
                 className={ctrlSelect}
               >
-                <option value="">Any partnership</option>
-                <option value="unpartnered">Unpartnered</option>
-                <option value="partner_requested">Partner requested</option>
-                <option value="onboarding">Onboarding</option>
-                <option value="active_partner">Active partner</option>
-                <option value="suspended">Suspended</option>
+                <option value="">{isHi ? 'सभी साझेदारी स्थितियाँ' : 'Any partnership'}</option>
+                <option value="unpartnered">{pt('Unpartnered')}</option>
+                <option value="partner_requested">{pt('Partner requested')}</option>
+                <option value="onboarding">{pt('Onboarding')}</option>
+                <option value="active_partner">{pt('Active partner')}</option>
+                <option value="suspended">{pt('Suspended')}</option>
               </select>
 
               <select
-                aria-label="Filter by source provenance"
+                aria-label={isHi ? 'डेटा स्रोत से फ़िल्टर करें' : 'Filter by source provenance'}
                 value={urlProv}
                 onChange={(e) => updateParams({ provenance: e.target.value || null })}
                 className={ctrlSelect}
               >
-                <option value="">Any provenance</option>
-                <option value="verified_source">Verified source</option>
-                <option value="manually_maintained">Maintained</option>
-                <option value="unverified">Unverified</option>
-                {devSimulationEnabled && <option value="simulated">Simulated (dev)</option>}
+                <option value="">{isHi ? 'सभी स्रोत' : 'Any provenance'}</option>
+                <option value="verified_source">{pt('Verified source')}</option>
+                <option value="manually_maintained">{pt('Maintained')}</option>
+                <option value="unverified">{pt('Unverified')}</option>
+                {devSimulationEnabled && <option value="simulated">{pt('Simulated (dev)')}</option>}
               </select>
 
               <label className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--qb-text-secondary)] cursor-pointer px-1">
@@ -345,7 +355,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                   onChange={(e) => updateParams({ archived: e.target.checked ? '1' : null })}
                   className="accent-[#0A5749] dark:accent-[#47C5AD]"
                 />
-                <span>Include archived</span>
+                <span>{pt('Include archived')}</span>
               </label>
 
               {devSimulationEnabled && (
@@ -357,7 +367,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                     onChange={(e) => updateParams({ simulated: e.target.checked ? '1' : null })}
                     className="accent-[#B87B18]"
                   />
-                  <span>Include simulated (dev)</span>
+                  <span>{pt('Include simulated (dev)')}</span>
                 </label>
               )}
             </div>
@@ -373,7 +383,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                   <span>{label}</span>
                   <button
                     type="button"
-                    aria-label={`Remove filter ${label}`}
+                    aria-label={isHi ? `फ़िल्टर हटाएँ ${label}` : `Remove filter ${label}`}
                     onClick={() => updateParams({ [key]: null })}
                     className="font-bold cursor-pointer leading-none"
                   >
@@ -386,37 +396,37 @@ export const ControlFacilitiesPage: React.FC = () => {
                 onClick={resetAll}
                 className="text-xs font-semibold text-[var(--qb-accent)] hover:underline ml-1 cursor-pointer"
               >
-                Reset all
+                {pt('Reset all')}
               </button>
             </div>
           )}
         </div>
 
         {loading ? (
-          <SectionLoading label="Loading facilities" rows={5} />
+          <SectionLoading label={pt('Loading facilities')} rows={5} />
         ) : error ? (
           <SectionError
-            title="Unable to load facilities"
+            title={pt('Unable to load facilities')}
             message={error}
             onRetry={() => setNonce((n) => n + 1)}
           />
         ) : items.length === 0 ? (
           <SectionEmpty
-            title={chips.length > 0 ? 'No matching facilities' : 'No facilities added yet'}
+            title={chips.length > 0 ? pt('No matching facilities') : pt('No facilities added yet')}
             description={
               chips.length > 0
-                ? 'Adjust your search query or reset active filters.'
-                : 'Create a draft facility to start source verification and directory setup.'
+                ? isHi ? 'खोज बदलें या लागू फ़िल्टर रीसेट करें।' : 'Adjust your search query or reset active filters.'
+                : isHi ? 'स्रोत सत्यापन और निर्देशिका सेटअप शुरू करने के लिए एक ड्राफ़्ट केंद्र जोड़ें।' : 'Create a draft facility to start source verification and directory setup.'
             }
             action={
               chips.length > 0 ? (
                 <button type="button" onClick={resetAll} className={ctrlBtnSm}>
-                  Reset filters
+                  {pt('Reset filters')}
                 </button>
               ) : (
                 <Link to="/control/directory/facilities/new" className={ctrlBtnPrimary}>
                   {CtrlIcon.plus()}
-                  <span>Create facility</span>
+                  <span>{pt('Create facility')}</span>
                 </Link>
               )
             }
@@ -484,7 +494,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                           state={{ fromSearch: location.search }}
                           className={ctrlBtnSm}
                         >
-                          Manage &rarr;
+                          {pt('Manage')} &rarr;
                         </Link>
                       </td>
                     </tr>
@@ -511,7 +521,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                       state={{ fromSearch: location.search }}
                       className={ctrlBtnSm}
                     >
-                      Open
+                      {pt('Open')}
                     </Link>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -526,7 +536,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                     )}
                   </div>
                   <div className="text-[11.5px] text-[var(--qb-text-muted)] font-mono-num">
-                    Last reviewed: {formatShortDate(fac.last_verified_at)}
+                    {pt('Last reviewed')}: {formatShortDate(fac.last_verified_at)}
                   </div>
                 </div>
               ))}
@@ -535,7 +545,9 @@ export const ControlFacilitiesPage: React.FC = () => {
             {/* Pagination */}
             <div className="px-4 py-2.5 border-t border-[var(--qb-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--qb-text-muted)]">
               <span className="tabular-nums">
-                Showing {startIdx}–{endIdx} of {total}
+                {isHi
+                  ? `${total} में से ${startIdx}–${endIdx} दिखाए जा रहे हैं`
+                  : `Showing ${startIdx}–${endIdx} of ${total}`}
               </span>
               <div className="flex gap-1.5">
                 <button
@@ -546,7 +558,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                   }
                   className={ctrlBtnSm}
                 >
-                  Previous
+                  {pt('Previous')}
                 </button>
                 <button
                   type="button"
@@ -554,7 +566,7 @@ export const ControlFacilitiesPage: React.FC = () => {
                   onClick={() => updateParams({ offset: String(urlOffset + PAGE_SIZE) })}
                   className={ctrlBtnSm}
                 >
-                  Next
+                  {pt('Next')}
                 </button>
               </div>
             </div>

@@ -28,7 +28,8 @@ const scrollToTarget = (targetId: string) => {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ activeTokenCount = 0 }) => {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const isHi = language === 'hi'
   const location = useLocation()
   const navigate = useNavigate()
   const isTokensRoute = location.pathname === '/tokens'
@@ -107,12 +108,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTokenCount = 0 }) => {
     <>
       {/* Desktop Left Navigation Rail */}
       <aside
-        aria-label="Civic Navigation"
+        aria-label={isHi ? 'नागरिक नेविगेशन' : 'Civic Navigation'}
         className="hidden lg:flex flex-col justify-between w-52 xl:w-56 shrink-0 border-r border-[#D8E0DC] dark:border-[#1E354D] bg-white/60 dark:bg-[#0B1B2B]/60 p-4"
       >
         <nav className="space-y-1">
           <div className="text-xs font-medium text-[#5A6778] dark:text-[#8EA3B8] px-3 pb-2">
-            Navigation
+            {isHi ? 'मेनू' : 'Navigation'}
           </div>
           {navItems.map((item) => {
             const active = isItemActive(item.id)
@@ -145,17 +146,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTokenCount = 0 }) => {
         <div className="pt-4 border-t border-[#E7ECE9] dark:border-[#1E354D] px-2 space-y-1">
           <div className="flex items-center gap-2 text-[11px] font-medium text-[#5A6778] dark:text-[#8EA3B8]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D99B45] shrink-0" aria-hidden="true" />
-            <span>Demo catalog mode</span>
+            <span>
+              {isHi ? 'डेमो निर्देशिका मोड' : 'Demo catalog mode'}
+            </span>
           </div>
           <p className="text-[11px] text-[#5A6778] dark:text-[#6B8299] leading-snug">
-            Simulated telemetry for evaluation
+            {isHi
+              ? 'केवल परीक्षण के लिए सिमुलेटेड डेटा'
+              : 'Simulated telemetry for evaluation'}
           </p>
         </div>
       </aside>
 
       {/* Mobile / Tablet Horizontal Nav Strip */}
       <nav
-        aria-label="Mobile Civic Navigation"
+        aria-label={isHi ? 'मोबाइल नागरिक नेविगेशन' : 'Mobile Civic Navigation'}
         className="flex lg:hidden overflow-x-auto no-scrollbar gap-1.5 px-3 py-2 bg-white dark:bg-[#0D1E30] border-b border-[#D8E0DC] dark:border-[#1E354D]"
       >
         {navItems.map((item) => {

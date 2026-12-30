@@ -140,7 +140,12 @@ export const ControlServicesPage: React.FC = () => {
   )
 
   useEffect(() => {
-    document.title = 'Services — Startup Control Center — QueuelessBharat'
+    document.title = isHi
+      ? 'सेवाएँ — कंट्रोल सेंटर — QueuelessBharat'
+      : 'Services — Startup Control Center — QueuelessBharat'
+  }, [isHi])
+
+  useEffect(() => {
     const controller = new AbortController()
     loadFacilities(controller.signal)
     return () => controller.abort()
@@ -159,7 +164,7 @@ export const ControlServicesPage: React.FC = () => {
     e.preventDefault()
     if (!selectedFacilityId || creating) return
     if (!newName.trim()) {
-      setCreateError('Service name is required.')
+      setCreateError(isHi ? 'सेवा का नाम आवश्यक है।' : 'Service name is required.')
       return
     }
     setCreating(true)
@@ -173,7 +178,11 @@ export const ControlServicesPage: React.FC = () => {
         source_url: newSourceUrl.trim() || null,
         note: newNote.trim() || null,
       })
-      notify(`Created draft service "${created.name}".`)
+      notify(
+        isHi
+          ? `ड्राफ़्ट सेवा "${created.name}" बनाई गई।`
+          : `Created draft service "${created.name}".`
+      )
       setNewName('')
       setNewDesc('')
       setNewAvail('unknown')
@@ -183,7 +192,13 @@ export const ControlServicesPage: React.FC = () => {
       setCreateOpen(false)
       loadServices(selectedFacilityId)
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Unable to create service')
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'सेवा नहीं बन सकी'
+            : 'Unable to create service'
+      )
     } finally {
       setCreating(false)
     }
@@ -196,12 +211,25 @@ export const ControlServicesPage: React.FC = () => {
         verification_status: status,
         source_title: svc.source_title,
         source_url: svc.source_url,
-        note: `Updated via Control Center Services (${status})`,
+        note: isHi
+          ? `कंट्रोल सेंटर सेवाओं से अपडेट (${status})`
+          : `Updated via Control Center Services (${status})`,
       })
-      notify(`Marked "${svc.name}" as ${formatLabel(status)}.`)
+      notify(
+        isHi
+          ? `"${svc.name}" को ${formatLabel(status)} चिह्नित किया गया।`
+          : `Marked "${svc.name}" as ${formatLabel(status)}.`
+      )
       loadServices(selectedFacilityId)
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to update verification', 'error')
+      notify(
+        err instanceof Error
+          ? err.message
+          : isHi
+            ? 'सत्यापन अपडेट नहीं हो सका'
+            : 'Unable to update verification',
+        'error'
+      )
     } finally {
       setActionBusyId(null)
     }
@@ -217,7 +245,11 @@ export const ControlServicesPage: React.FC = () => {
         publication_status: pubChoice,
         note: pubNote.trim() || null,
       })
-      notify(`Updated "${pubTargetService.name}" to ${formatLabel(pubChoice)}.`)
+      notify(
+        isHi
+          ? `"${pubTargetService.name}" को ${formatLabel(pubChoice)} पर अपडेट किया गया।`
+          : `Updated "${pubTargetService.name}" to ${formatLabel(pubChoice)}.`
+      )
       setPubTargetService(null)
       setPubNote('')
       loadServices(selectedFacilityId)
@@ -308,9 +340,19 @@ export const ControlServicesPage: React.FC = () => {
         <div className="px-3.5 py-2.5 rounded-lg bg-[var(--qb-warn-bg)] border border-[var(--qb-warn-line)] text-[var(--qb-warn-ink)] text-[12.5px] flex items-start gap-2.5">
           <span className="mt-0.5 shrink-0">{CtrlIcon.alert('w-4 h-4')}</span>
           <span>
-            Online queue actions remain unavailable for services at{' '}
-            <strong>{activeFacility.name}</strong> while its partnership status is{' '}
-            {formatLabel(activeFacility.partnership_status)}.
+            {isHi ? (
+              <>
+                <strong>{activeFacility.name}</strong> की साझेदारी स्थिति{' '}
+                {formatLabel(activeFacility.partnership_status)} होने के कारण इसकी सेवाओं के लिए
+                ऑनलाइन कतार अभी बंद है।
+              </>
+            ) : (
+              <>
+                Online queue actions remain unavailable for services at{' '}
+                <strong>{activeFacility.name}</strong> while its partnership status is{' '}
+                {formatLabel(activeFacility.partnership_status)}.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -318,7 +360,7 @@ export const ControlServicesPage: React.FC = () => {
       {facError ? (
         <Panel>
           <SectionError
-            title="Unable to load facilities"
+            title={pt('Unable to load facilities')}
             message={facError}
             onRetry={() => loadFacilities()}
           />
@@ -326,11 +368,11 @@ export const ControlServicesPage: React.FC = () => {
       ) : !selectedFacilityId && !facLoading ? (
         <Panel>
           <SectionEmpty
-            title="Select or create a facility first"
-            description="Services belong to a parent facility record."
+            title={isHi ? 'पहले कोई केंद्र चुनें या बनाएँ' : 'Select or create a facility first'}
+            description={isHi ? 'सेवाएँ किसी मुख्य केंद्र रिकॉर्ड से जुड़ी होती हैं।' : 'Services belong to a parent facility record.'}
             action={
               <Link to="/control/directory/facilities/new" className={ctrlBtnPrimary}>
-                Create facility
+                {pt('Create facility')}
               </Link>
             }
           />
@@ -339,7 +381,7 @@ export const ControlServicesPage: React.FC = () => {
         <Panel>
           <div className="px-4 py-3 border-b border-[var(--qb-border)] flex items-center justify-between gap-2">
             <h2 className="text-[13.5px] font-semibold">
-              {activeFacility ? activeFacility.name : 'Facility services'}{' '}
+              {activeFacility ? activeFacility.name : isHi ? 'केंद्र की सेवाएँ' : 'Facility services'}{' '}
               <span className="font-mono-num text-[var(--qb-text-muted)] font-normal">
                 ({svcTotal})
               </span>
@@ -349,26 +391,30 @@ export const ControlServicesPage: React.FC = () => {
                 to={`/control/directory/facilities/${encodeURIComponent(activeFacility.id)}`}
                 className="text-xs font-semibold text-[var(--qb-accent)] hover:underline"
               >
-                Facility profile &rarr;
+                {isHi ? 'केंद्र प्रोफ़ाइल →' : 'Facility profile →'}
               </Link>
             )}
           </div>
 
           {svcLoading ? (
-            <SectionLoading label="Loading services" rows={4} />
+            <SectionLoading label={pt('Loading services')} rows={4} />
           ) : svcError ? (
             <SectionError
-              title="Unable to load services"
+              title={isHi ? 'सेवाएँ लोड नहीं हो सकीं' : 'Unable to load services'}
               message={svcError}
               onRetry={() => loadServices(selectedFacilityId)}
             />
           ) : services.length === 0 ? (
             <SectionEmpty
-              title="No services match current filters"
-              description="Add a new draft service under this facility or adjust archived/simulated visibility."
+              title={pt('No services match current filters')}
+              description={
+                isHi
+                  ? 'इस केंद्र में नई ड्राफ़्ट सेवा जोड़ें या संग्रहीत/सिमुलेटेड फ़िल्टर बदलें।'
+                  : 'Add a new draft service under this facility or adjust archived/simulated visibility.'
+              }
               action={
                 <button type="button" onClick={() => setCreateOpen(true)} className={ctrlBtnPrimary}>
-                  Add service
+                  {pt('Add service')}
                 </button>
               }
             />
@@ -420,7 +466,7 @@ export const ControlServicesPage: React.FC = () => {
                               onClick={() => void handleQuickReview(s, 'in_review')}
                               className={ctrlBtnSm}
                             >
-                              Mark in review
+                              {isHi ? 'समीक्षा में डालें' : 'Mark in review'}
                             </button>
                           )}
                           <button
@@ -436,7 +482,7 @@ export const ControlServicesPage: React.FC = () => {
                             }}
                             className={ctrlBtnSm}
                           >
-                            Publication
+                            {pt('Publication')}
                           </button>
                         </td>
                       </tr>
@@ -468,7 +514,7 @@ export const ControlServicesPage: React.FC = () => {
                         }}
                         className={ctrlBtnSm}
                       >
-                        Publication
+                        {pt('Publication')}
                       </button>
                     </div>
                   </div>
@@ -489,12 +535,14 @@ export const ControlServicesPage: React.FC = () => {
         <form onSubmit={(e) => void handleCreateService(e)}>
           <div className="px-5 py-3.5 border-b border-[var(--qb-border)] flex items-center justify-between gap-2 bg-[var(--qb-surface)]">
             <h2 id="create-svc-title" className="text-[15px] font-semibold text-[var(--qb-text)]">
-              Add service to {activeFacility?.name}
+              {isHi
+                ? `${activeFacility?.name} में सेवा जोड़ें`
+                : `Add service to ${activeFacility?.name}`}
             </h2>
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
-              aria-label="Close dialog"
+              aria-label={pt('Close dialog')}
               className="w-8 h-8 rounded-md border border-[var(--qb-border)] grid place-items-center text-[var(--qb-text-secondary)] cursor-pointer"
             >
               {CtrlIcon.x('w-4 h-4')}
@@ -511,32 +559,32 @@ export const ControlServicesPage: React.FC = () => {
             )}
             <div className="space-y-1">
               <label htmlFor="ns-name" className="block text-xs font-semibold">
-                Service name *
+                {isHi ? 'सेवा का नाम *' : 'Service name *'}
               </label>
               <input
                 id="ns-name"
                 required
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. Driving licence renewal"
+                placeholder={isHi ? 'उदा. ड्राइविंग लाइसेंस नवीनीकरण' : 'e.g. Driving licence renewal'}
                 className={ctrlInput}
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="ns-desc" className="block text-xs font-semibold">
-                Description
+                {isHi ? 'विवरण' : 'Description'}
               </label>
               <input
                 id="ns-desc"
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
-                placeholder="Short plain-language summary"
+                placeholder={isHi ? 'सरल भाषा में संक्षिप्त जानकारी' : 'Short plain-language summary'}
                 className={ctrlInput}
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="ns-avail" className="block text-xs font-semibold">
-                Availability status
+                {isHi ? 'उपलब्धता स्थिति' : 'Availability status'}
               </label>
               <select
                 id="ns-avail"
@@ -544,16 +592,16 @@ export const ControlServicesPage: React.FC = () => {
                 onChange={(e) => setNewAvail(e.target.value as ServiceAvailabilityStatus)}
                 className={`${ctrlSelect} w-full h-[38px]`}
               >
-                <option value="unknown">Unknown</option>
-                <option value="available">Available</option>
-                <option value="temporarily_unavailable">Temporarily unavailable</option>
-                <option value="discontinued">Discontinued</option>
+                <option value="unknown">{pt('Unknown')}</option>
+                <option value="available">{pt('Available')}</option>
+                <option value="temporarily_unavailable">{pt('Temporarily unavailable')}</option>
+                <option value="discontinued">{pt('Discontinued')}</option>
               </select>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label htmlFor="ns-src-title" className="block text-xs font-semibold">
-                  Source title
+                  {isHi ? 'स्रोत शीर्षक' : 'Source title'}
                 </label>
                 <input
                   id="ns-src-title"
@@ -564,7 +612,7 @@ export const ControlServicesPage: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <label htmlFor="ns-src-url" className="block text-xs font-semibold">
-                  Source URL
+                  {isHi ? 'स्रोत URL' : 'Source URL'}
                 </label>
                 <input
                   id="ns-src-url"
@@ -578,7 +626,7 @@ export const ControlServicesPage: React.FC = () => {
             </div>
             <div className="space-y-1">
               <label htmlFor="ns-note" className="block text-xs font-semibold">
-                Audit note
+                {isHi ? 'ऑडिट टिप्पणी' : 'Audit note'}
               </label>
               <input
                 id="ns-note"
@@ -590,10 +638,12 @@ export const ControlServicesPage: React.FC = () => {
           </div>
           <div className="px-5 py-3 border-t border-[var(--qb-border)] bg-[var(--qb-surface-subtle)]/50 flex justify-end gap-2">
             <button type="button" onClick={() => setCreateOpen(false)} className={ctrlBtn}>
-              Cancel
+              {pt('Cancel')}
             </button>
             <button type="submit" disabled={creating} className={ctrlBtnPrimary}>
-              {creating ? 'Creating…' : 'Create draft service'}
+              {creating
+                ? isHi ? 'बन रहा है…' : 'Creating…'
+                : isHi ? 'ड्राफ़्ट सेवा बनाएँ' : 'Create draft service'}
             </button>
           </div>
         </form>
@@ -610,12 +660,12 @@ export const ControlServicesPage: React.FC = () => {
           <form onSubmit={(e) => void handleSavePub(e)}>
             <div className="px-5 py-3.5 border-b border-[var(--qb-border)] flex items-center justify-between gap-2 bg-[var(--qb-surface)]">
               <h2 id="svc-pub-title" className="text-[15px] font-semibold truncate">
-                Publication — {pubTargetService.name}
+                {pt('Publication')} — {pubTargetService.name}
               </h2>
               <button
                 type="button"
                 onClick={() => setPubTargetService(null)}
-                aria-label="Close dialog"
+                aria-label={pt('Close dialog')}
                 className="w-8 h-8 rounded-md border border-[var(--qb-border)] grid place-items-center text-[var(--qb-text-secondary)] cursor-pointer"
               >
                 {CtrlIcon.x('w-4 h-4')}
@@ -632,7 +682,7 @@ export const ControlServicesPage: React.FC = () => {
               )}
               <div className="space-y-1">
                 <label htmlFor="svc-pub-select" className="block text-xs font-semibold">
-                  New visibility
+                  {isHi ? 'नई दृश्यता स्थिति' : 'New visibility'}
                 </label>
                 <select
                   id="svc-pub-select"
@@ -640,14 +690,14 @@ export const ControlServicesPage: React.FC = () => {
                   onChange={(e) => setPubChoice(e.target.value as PublicationStatus)}
                   className={`${ctrlSelect} w-full h-[38px]`}
                 >
-                  <option value="draft">Draft</option>
-                  <option value="published">Published</option>
-                  <option value="archived">Archived</option>
+                  <option value="draft">{pt('Draft')}</option>
+                  <option value="published">{pt('Published')}</option>
+                  <option value="archived">{pt('Archived')}</option>
                 </select>
               </div>
               <div className="space-y-1">
                 <label htmlFor="svc-pub-note" className="block text-xs font-semibold">
-                  Audit note
+                  {isHi ? 'ऑडिट टिप्पणी' : 'Audit note'}
                 </label>
                 <input
                   id="svc-pub-note"
@@ -663,14 +713,14 @@ export const ControlServicesPage: React.FC = () => {
                 onClick={() => setPubTargetService(null)}
                 className={ctrlBtn}
               >
-                Cancel
+                {pt('Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={actionBusyId === pubTargetService.id}
                 className={ctrlBtnPrimary}
               >
-                Confirm update
+                {isHi ? 'बदलाव की पुष्टि करें' : 'Confirm update'}
               </button>
             </div>
           </form>

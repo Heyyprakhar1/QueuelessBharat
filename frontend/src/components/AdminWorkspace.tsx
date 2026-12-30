@@ -38,7 +38,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   onSelectCity,
   onRefreshData,
 }) => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const isHi = language === 'hi'
 
   const [users, setUsers] = useState<User[]>([])
   const [loadingUsers, setLoadingUsers] = useState(false)
@@ -316,7 +317,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               size="sm"
               onClick={() => setFilterPendingOnly(!filterPendingOnly)}
             >
-              {filterPendingOnly ? 'Showing pending only' : `Show pending (${pendingCount})`}
+              {filterPendingOnly
+                ? isHi ? 'केवल लंबित दिख रहे हैं' : 'Showing pending only'
+                : isHi ? `लंबित दिखाएँ (${pendingCount})` : `Show pending (${pendingCount})`}
             </Button>
             <Button
               type="button"
@@ -360,7 +363,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   required
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
-                  placeholder="e.g. Officer Sharma"
+                  placeholder={isHi ? 'उदा. अधिकारी शर्मा' : 'e.g. Officer Sharma'}
                 />
               </div>
               <div>
@@ -408,17 +411,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             {newRole === 'OPERATOR' && (
               <div>
                 <FieldLabel htmlFor="provision-service-desk">
-                  Assigned service desk counter
+                  {isHi ? 'निर्धारित सेवा डेस्क काउंटर' : 'Assigned service desk counter'}
                 </FieldLabel>
                 <Select
                   id="provision-service-desk"
                   value={provisionServiceId}
                   onChange={(e) => setProvisionServiceId(e.target.value)}
                 >
-                  <option value="">-- Select service desk (optional) --</option>
+                  <option value="">
+                    {isHi ? '-- सेवा डेस्क चुनें (वैकल्पिक) --' : '-- Select service desk (optional) --'}
+                  </option>
                   {services.map((svc) => (
                     <option key={svc.id} value={svc.id}>
-                      {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
+                      {svc.name} ({facilityLookup.get(svc.location_id) || (isHi ? 'नागरिक केंद्र' : 'Civic Center')})
                     </option>
                   ))}
                 </Select>
@@ -440,9 +445,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 size="sm"
                 disabled={isProvisioning}
                 isLoading={isProvisioning}
-                loadingText="Creating..."
+                loadingText={isHi ? 'बनाया जा रहा है…' : 'Creating...'}
               >
-                Provision staff account
+                {isHi ? 'स्टाफ़ खाता बनाएँ' : 'Provision staff account'}
               </Button>
             </div>
           </form>
@@ -457,7 +462,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <th className="px-4 py-2.5">{t('admin.colStaffEmail')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffRole')}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffStatus')}</th>
-                <th className="px-4 py-2.5">Assigned service desk</th>
+                <th className="px-4 py-2.5">{isHi ? 'निर्धारित सेवा डेस्क' : 'Assigned service desk'}</th>
                 <th className="px-4 py-2.5">{t('admin.colStaffAction')}</th>
               </tr>
             </DataTableHead>
@@ -465,7 +470,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               {loadingUsers ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-[#5A6778] dark:text-[#8EA3B8]">
-                    Loading accounts...
+                    {isHi ? 'खाते लोड हो रहे हैं…' : 'Loading accounts...'}
                   </td>
                 </tr>
               ) : displayedUsers.length === 0 ? (
@@ -483,9 +488,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     <td className="px-4 py-2.5 font-medium text-[#0B2035] dark:text-[#EDF2F6]">
                       {u.full_name?.trim() ||
                         (u.role === 'OPERATOR'
-                          ? 'Operator'
+                          ? isHi ? 'ऑपरेटर' : 'Operator'
                           : u.role === 'ADMIN'
-                            ? 'Administrator'
+                            ? isHi ? 'प्रशासक' : 'Administrator'
                             : '—')}
                     </td>
                     <td className="px-4 py-2.5 text-[#5A6778] dark:text-[#8EA3B8] font-mono text-[11px]">
@@ -525,7 +530,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         <Select
                           id={`select-service-${u.id}`}
                           data-testid={`select-service-${u.id}`}
-                          aria-label={`Assign service desk for ${u.email}`}
+                          aria-label={
+                            isHi ? `${u.email} के लिए सेवा डेस्क असाइन करें` : `Assign service desk for ${u.email}`
+                          }
                           value={inlineSelectedService[u.id] || ''}
                           onChange={(e) =>
                             setInlineSelectedService((prev) => ({
@@ -535,10 +542,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                           }
                           className="text-xs py-1 px-2"
                         >
-                          <option value="">Select service desk...</option>
+                          <option value="">{isHi ? 'सेवा डेस्क चुनें…' : 'Select service desk...'}</option>
                           {services.map((svc) => (
                             <option key={svc.id} value={svc.id}>
-                              {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
+                              {svc.name} ({facilityLookup.get(svc.location_id) || (isHi ? 'नागरिक केंद्र' : 'Civic Center')})
                             </option>
                           ))}
                         </Select>
@@ -561,7 +568,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                         </Button>
                       ) : (
                         <span className="text-[#067647] dark:text-[#75E0A7] font-medium text-[11px]">
-                          Active
+                          {isHi ? 'सक्रिय' : 'Active'}
                         </span>
                       )}
                     </td>
@@ -580,7 +587,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             {t('admin.configuredFacilities', { city: selectedCity })}
           </h3>
           <Select
-            aria-label="Filter facilities by city"
+            aria-label={isHi ? 'शहर के अनुसार केंद्र फ़िल्टर करें' : 'Filter facilities by city'}
             value={selectedCity}
             onChange={(e) => onSelectCity(e.target.value)}
             disabled={cities.length === 0}
@@ -588,7 +595,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           >
             {cities.length === 0 ? (
               <option value="" disabled>
-                No registered cities
+                {isHi ? 'कोई पंजीकृत शहर नहीं' : 'No registered cities'}
               </option>
             ) : (
               cities.map((c) => (
@@ -614,7 +621,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               {facilities.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-6 text-center text-[#5A6778] dark:text-[#8EA3B8]">
-                    No registered facilities in {selectedCity}.
+                    {isHi
+                      ? `${selectedCity} में कोई पंजीकृत केंद्र नहीं है।`
+                      : `No registered facilities in ${selectedCity}.`}
                   </td>
                 </tr>
               ) : (
@@ -673,7 +682,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 id="approval-modal-title"
                 className="text-base font-semibold text-[#0B2035] dark:text-[#EDF2F6]"
               >
-                Approve Staff Operator &amp; Assign Service Desk
+                {isHi
+                  ? 'स्टाफ़ ऑपरेटर स्वीकृत करें और सेवा डेस्क असाइन करें'
+                  : 'Approve Staff Operator & Assign Service Desk'}
               </h3>
               <button
                 type="button"
@@ -696,19 +707,25 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
             <div className="p-3.5 rounded-lg bg-[#F8FAF7] dark:bg-[#12273D]/60 border border-[#D8E0DC] dark:border-[#1E354D] space-y-2 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Operator name:</span>
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">
+                  {isHi ? 'ऑपरेटर का नाम:' : 'Operator name:'}
+                </span>
                 <strong className="text-[#0B2035] dark:text-[#EDF2F6]">
-                  {approvingUser.full_name?.trim() || 'Staff Member'}
+                  {approvingUser.full_name?.trim() || (isHi ? 'स्टाफ़ सदस्य' : 'Staff Member')}
                 </strong>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Operator email:</span>
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">
+                  {isHi ? 'ऑपरेटर ईमेल:' : 'Operator email:'}
+                </span>
                 <span className="font-mono text-[#344054] dark:text-[#C4D1DE]">
                   {approvingUser.email}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[#5A6778] dark:text-[#8EA3B8]">Assigned role:</span>
+                <span className="text-[#5A6778] dark:text-[#8EA3B8]">
+                  {isHi ? 'निर्धारित भूमिका:' : 'Assigned role:'}
+                </span>
                 <Badge variant="primary" size="xs">
                   {approvingUser.role}
                 </Badge>
@@ -717,7 +734,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
             <div className="space-y-1.5">
               <FieldLabel htmlFor="select-operator-service">
-                Assign service desk counter <span className="text-[#B42318]">*</span>
+                {isHi ? 'सेवा डेस्क काउंटर असाइन करें' : 'Assign service desk counter'}{' '}
+                <span className="text-[#B42318]">*</span>
               </FieldLabel>
               <Select
                 id="select-operator-service"
@@ -728,15 +746,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   setModalError(null)
                 }}
               >
-                <option value="">-- Select an operational service desk --</option>
+                <option value="">
+                  {isHi ? '-- एक संचालन सेवा डेस्क चुनें --' : '-- Select an operational service desk --'}
+                </option>
                 {services.map((svc) => (
                   <option key={svc.id} value={svc.id}>
-                    {svc.name} ({facilityLookup.get(svc.location_id) || 'Civic Center'})
+                    {svc.name} ({facilityLookup.get(svc.location_id) || (isHi ? 'नागरिक केंद्र' : 'Civic Center')})
                   </option>
                 ))}
               </Select>
               <p className="text-[11px] text-[#5A6778] dark:text-[#8EA3B8]">
-                Account activation and service assignment are committed in one database transaction.
+                {isHi
+                  ? 'खाता सक्रियण और सेवा असाइनमेंट एक ही डेटाबेस लेनदेन में दर्ज किए जाते हैं।'
+                  : 'Account activation and service assignment are committed in one database transaction.'}
               </p>
             </div>
 
@@ -759,10 +781,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 size="sm"
                 disabled={isApproving}
                 isLoading={isApproving}
-                loadingText="Activating..."
+                loadingText={isHi ? 'सक्रिय किया जा रहा है…' : 'Activating...'}
                 onClick={() => void handleConfirmApproval()}
               >
-                Confirm &amp; Activate Operator
+                {isHi ? 'पुष्टि करें और ऑपरेटर सक्रिय करें' : 'Confirm & Activate Operator'}
               </Button>
             </div>
           </div>
