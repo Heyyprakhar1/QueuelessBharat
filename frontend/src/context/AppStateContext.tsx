@@ -892,9 +892,13 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setCitizenError(null)
           navigate('/partner')
         } else {
-          // Preserve permitted public routes (/simulation, /discover, /facilities/*, /tokens, etc.)
-          // and never auto-issue a token after sign-in.
-          if (pathname === '/auth') {
+          // Preserve permitted public routes (/simulation, /discover, /facilities/*, /tokens, etc.),
+          // never auto-issue a token, and redirect out of auth/restricted staff routes.
+          if (
+            pathname === '/auth' ||
+            pathname.startsWith('/partner') ||
+            pathname.startsWith('/control')
+          ) {
             navigateRef.current('/', { replace: true })
           }
         }
